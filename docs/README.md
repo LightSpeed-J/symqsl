@@ -1,0 +1,19 @@
+# symqsl プロジェクト文書
+
+このディレクトリ配下の7種類の文書群を総称して「プロジェクト文書」と呼びます。文書種別ごとにディレクトリを分離して管理しています。
+
+| ディレクトリ | 文書 | 主な読者 | 目的 |
+|---|---|---|---|
+| [project-management/](project-management/project-charter.md) | プロジェクト管理文書 | プロジェクト関係者 | プロジェクト自体の目的・スコープ・意思決定・課題を管理する（[品質保証プロセス](project-management/quality-assurance.md)を含む） |
+| [requirements/](requirements/requirements.md) | 要求仕様書 | 第三者・関係者 | システムの機能概要を第三者にも分かる形で示す |
+| [architecture/](architecture/architecture.md) | アーキテクチャ設計書 | アーキテクト・技術者 | システム構成、成果物の範囲、クラウドへのデプロイ方法、ネットワーク要件など外形を示す |
+| [external-design/](external-design/external-design.md) | 外部設計書 | 連携先の開発者 | ソフトウェアのインタフェース仕様（API仕様）を示す |
+| [internal-design/](internal-design/internal-design.md) | 内部設計書 | 実装担当（Claude Code含む） | ソフトウェア内部の仕様を管理する |
+| [technical-guide/](technical-guide/technical-guide.md) | 技術者向けの文書 | 導入・運用する技術者 | システム構成・外部仕様を理解し、事前準備・デプロイ・運用を行うための情報を提供する |
+| [user-guide/](user-guide/user-guide.md) | エンドユーザ向けの文書 | エンドユーザ（アマチュア無線家） | エンドユーザが事前準備・操作を理解するための情報を提供する |
+
+## 位置づけ
+
+- リポジトリ直下の `README.md` は開発者向けのクイックスタートであり、詳細はここに置く各文書を参照します。
+- `CLAUDE.md` はClaude Codeがこのリポジトリで作業する際の実務的な手引きであり、[内部設計書](internal-design/internal-design.md)の要点を実装作業向けに凝縮したものです。仕様の正本（source of truth）は本ディレクトリの各文書です。
+- 各文書は現在のプロジェクトの段階（テストネット限定のMVPスキャフォールド）を反映しています。フェーズが進むごとに更新してください。

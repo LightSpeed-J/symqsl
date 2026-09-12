@@ -1,0 +1,31 @@
+/** The QSL card data exchanged between two amateur radio stations after a contact (QSO). */
+export interface QslCardData {
+  /** Callsign of the station issuing the card (e.g. "JA1ZZZ"). */
+  fromCallsign: string;
+  /** Callsign of the contacted station (e.g. "JA2YYY"). */
+  toCallsign: string;
+  /** UTC date/time of the QSO, ISO 8601 (e.g. "2026-09-12T10:00:00Z"). */
+  qsoDateTimeUtc: string;
+  /** Band, e.g. "7MHz", "144MHz". */
+  band: string;
+  /** Mode, e.g. "CW", "SSB", "FT8". */
+  mode: string;
+  /** Report sent to the other station, e.g. "599". */
+  rstSent: string;
+  /** Report received from the other station, e.g. "599". */
+  rstReceived: string;
+  /** Maidenhead grid locator of the sending station, if known. */
+  gridLocator?: string;
+  /** Free-form remarks. */
+  comment?: string;
+}
+
+export type QslCardState = 'awaiting_approval' | 'approved' | 'rejected_or_expired';
+
+export interface QslCardView {
+  aggregateTransactionHash: string;
+  state: QslCardState;
+  /** Block height at which the card was confirmed on-chain, present only once approved. */
+  confirmedAtHeight?: string;
+  data?: QslCardData;
+}

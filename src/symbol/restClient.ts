@@ -1,0 +1,93 @@
+import { config } from '../config.js';
+
+export type TransactionGroup = 'confirmed' | 'unconfirmed' | 'partial' | 'failed';
+
+export interface TransactionStatus {
+  group: TransactionGroup;
+  code?: string;
+  hash: string;
+  height?: string;
+}
+
+/** Thrown when the Symbol REST gateway returns a non-2xx response; `status` mirrors its HTTP status. */
+export class SymbolRestError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'SymbolRestError';
+  }
+}
+
+async function restRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${config.symbolNodeUrl}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    throw new SymbolRestError(
+      response.status,
+      `Symbol REST ${init?.method ?? 'GET'} ${path} failed (${response.status}): ${body}`,
+    );
+  }
+
+  if (response.status === 202 || response.status === 204) {
+    return undefined as T;
+  }
+  return response.json() as Promise<T>;
+}
+
+/** Announces a normal or aggregate *complete* transaction. Body is the JSON string from `attachSignature`. */
+export function announceTransaction(payloadJson: string): Promise<void> {
+  return restRequest('/transactions', { method: 'PUT', body: payloadJson });
+}
+
+/** Announces an aggregate *bonded* transaction, which is held pending until it collects all cosignatures. */
+export function announcePartialTransaction(payloadJson: string): Promise<void> {
+  return restRequest('/transactions/partial', { method: 'PUT', body: payloadJson });
+}
+
+export interface CosignatureJson {
+  version: string;
+  signerPublicKey: string;
+  signature: string;
+  parentHash: string;
+}
+
+/** Announces a cosignature for a pending aggregate bonded transaction. */
+export function announceCosignature(cosignature: CosignatureJson): Promise<void> {
+  return restRequest('/transactions/cosignature', { method: 'PUT', body: JSON.stringify(cosignature) });
+}
+
+export function getTransactionStatus(hash: string): Promise<TransactionStatus> {
+  return restRequest(`/transactionStatus/${hash}`);
+}
+
+/** Fetches a still-pending aggregate bonded transaction, before it has collected all cosignatures. */
+export function getPartialTransaction(hash: string): Promise<Record<string, unknown>> {
+  return restRequest(`/transactions/partial/${hash}`);
+}
+
+export function getConfirmedTransaction(hash: string): Promise<Record<string, unknown>> {
+  return restRequest(`/transactions/confirmed/${hash}`);
+}
+
+export interface NetworkFees {
+  averageFeeMultiplier: number;
+  medianFeeMultiplier: number;
+  highestFeeMultiplier: number;
+  lowestFeeMultiplier: number;
+  minFeeMultiplier: number;
+}
+
+export function getTransactionFees(): Promise<NetworkFees> {
+  return restRequest('/network/fees/transaction');
+}
+
+export interface NetworkProperties {
+  chain: { currencyMosaicId: string };
+}
+
+export function getNetworkProperties(): Promise<NetworkProperties> {
+  return restRequest('/network/properties');
+}
