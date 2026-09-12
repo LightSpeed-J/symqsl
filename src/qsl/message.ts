@@ -12,8 +12,11 @@ export function encodeQslMessage(data: QslCardData): Uint8Array {
 
 export function decodeQslMessage(messageHex: string): QslCardData {
   const bytes = Uint8Array.from(Buffer.from(messageHex, 'hex'));
+  if (bytes.length === 0) {
+    throw new Error('QSL message is empty');
+  }
   if (bytes[0] !== PLAIN_MESSAGE_MARKER) {
-    throw new Error(`Unsupported QSL message marker byte: 0x${bytes[0]?.toString(16)}`);
+    throw new Error(`Unsupported QSL message marker byte: 0x${bytes[0].toString(16)}`);
   }
   const json = new TextDecoder().decode(bytes.subarray(1));
   return JSON.parse(json) as QslCardData;

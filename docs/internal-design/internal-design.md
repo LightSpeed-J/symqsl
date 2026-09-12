@@ -16,7 +16,9 @@ src/
   config.ts            環境変数の読み込み
   app.ts               Expressアプリの組み立て、エラーハンドラ
   index.ts             サーバー起動エントリポイント
-  routes/qsl.ts         HTTPルーティング
+  routes/
+    qsl.ts               HTTPルーティング
+    validation.ts        リクエスト入力値の検証（ValidationError）
   qsl/
     types.ts            QslCardData / QslCardView 型定義
     message.ts           QslCardData ⇔ SYMBOLメッセージバイト列の相互変換
@@ -24,7 +26,7 @@ src/
   symbol/
     facade.ts             SymbolFacadeのシングルトン取得
     restClient.ts          Symbol REST Gatewayへのfetchラッパー
-    networkInfo.ts          通貨モザイクID・推奨手数料乗数のキャッシュ取得
+    networkInfo.ts          通貨モザイクIDのキャッシュ取得、推奨手数料乗数の都度取得
     transactionBuilder.ts    トランザクションの構築・署名
 ```
 
@@ -93,8 +95,9 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 ## 6. エラーハンドリング方針
 
 - `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。
-- `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスをそのままクライアントに返し、それ以外の例外は`502`にマップする。
-- 入力値のフォーマット検証（トランザクションハッシュの形式チェック等）はアプリケーション層では行わず、Symbol REST Gateway側のバリデーションエラー（`409 InvalidArgument`等）をそのまま透過する。
+- `src/routes/validation.ts`は、リクエストボディ・パスパラメータの形式（64桁16進数の鍵・ハッシュ、`qslData`の必須フィールド）を各ルートハンドラの先頭で検証し、不正な場合は`ValidationError`を送出する。
+- `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を返し、それ以外の例外は`502`にマップする。
+- `validation.ts`が検出しない種類の不正入力（symqslの事前検証を通過したがSymbol REST Gateway側で不正と判断されるもの）は、そのバリデーションエラーをそのまま透過する。
 
 ## 7. テスト方針
 

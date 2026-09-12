@@ -48,7 +48,7 @@ export function buildQslAggregateBonded(params: {
   const deadline = facade.now().addHours(DEADLINE_HOURS).timestamp;
 
   const aggregate = facade.transactionFactory.create({
-    type: 'aggregate_bonded_transaction_v2',
+    type: 'aggregate_bonded_transaction_v3',
     signerPublicKey: senderKeyPair.publicKey,
     fee: 0n,
     deadline,

@@ -39,7 +39,7 @@ The QSL lifecycle (create → approve → store → reference) maps directly ont
 - `src/symbol/` — all blockchain plumbing, kept out of domain code:
   - `facade.ts` — a single shared `SymbolFacade('testnet')`. This SDK version (`symbol-sdk` v3, the catbuffer/facade-based rewrite) has no `RepositoryFactory`/HTTP client built in — the facade only builds and signs transactions.
   - `restClient.ts` — a thin `fetch` wrapper for the Symbol REST Gateway (`/transactions`, `/transactions/partial`, `/transactions/cosignature`, `/transactionStatus/:hash`, `/transactions/confirmed/:hash`, `/network/properties`, `/network/fees/transaction`). Throws `SymbolRestError` (carries the HTTP status) so route handlers can map it straight to a response code.
-  - `networkInfo.ts` — process-lifetime cache for the currency mosaic ID and recommended fee multiplier (fetched from the node; rarely change).
+  - `networkInfo.ts` — process-lifetime cache for the currency mosaic ID (rarely changes); the recommended fee multiplier is deliberately fetched fresh every call since it tracks network congestion.
   - `transactionBuilder.ts` — builds/signs the aggregate bonded QSL transaction, the hash lock transaction, and the approval cosignature.
 - `src/qsl/` — domain logic, no direct SDK/network imports beyond what `qslService.ts` needs:
   - `types.ts` — `QslCardData` (the QSO fields) and `QslCardView` (`awaiting_approval` / `approved` / `rejected_or_expired`).

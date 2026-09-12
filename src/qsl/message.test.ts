@@ -26,4 +26,8 @@ describe('QSL message encoding', () => {
     const encryptedMarkerMessage = Buffer.from([1, 0xff]).toString('hex');
     expect(() => decodeQslMessage(encryptedMarkerMessage)).toThrow();
   });
+
+  it('rejects an empty message with a clear error rather than "0xundefined"', () => {
+    expect(() => decodeQslMessage('')).toThrow('QSL message is empty');
+  });
 });

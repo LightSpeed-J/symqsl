@@ -12,6 +12,7 @@
 | TODO-004 | ハッシュロック期限切れ時の運用ルール策定 | 未着手 | 低 | 2026-09-12 | 2026-09-12 | 交信相手局が承認しないままハッシュロックが期限切れになった場合の、承認督促や再発行の運用手順を決める | [プロジェクト管理文書 リスクR3](../docs/project-management/project-charter.md#6-リスク課題一覧) |
 | TODO-005 | Dockerfileの実ビルド・起動検証 | 未着手 | 中 | 2026-09-12 | 2026-09-12 | 開発環境にDockerが未導入のため、`Dockerfile`のビルド・起動はこれまで未検証。実際のDocker環境で疎通確認を行う | [アーキテクチャ設計書 4.2](../docs/architecture/architecture.md#42-コンテナ構成) |
 | TODO-006 | GitHubリポジトリの公開判断 | 未着手 | 低 | 2026-09-12 | 2026-09-12 | 現在は非公開（プライベート）で運用中。公開判断の目安（G1〜G4）に照らして、公開のタイミングを判断する | [プロジェクト管理文書 7章](../docs/project-management/project-charter.md#7-githubリポジトリの公開基準) |
+| TODO-007 | `symbol-crypto-wasm-node`のライセンス確認 | 未着手 | 低 | 2026-09-12 | 2026-09-12 | `symbol-sdk`の直接依存だがpackage.json・LICENSEファイルともにライセンス表記がない。upstream（symbol/symbol）への確認、または代替手段の要否を検討する | [プロジェクト管理文書 リスクR5](../docs/project-management/project-charter.md#6-リスク課題一覧) |
 
 ## 保留
 

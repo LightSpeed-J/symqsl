@@ -63,11 +63,6 @@ export function getTransactionStatus(hash: string): Promise<TransactionStatus> {
   return restRequest(`/transactionStatus/${hash}`);
 }
 
-/** Fetches a still-pending aggregate bonded transaction, before it has collected all cosignatures. */
-export function getPartialTransaction(hash: string): Promise<Record<string, unknown>> {
-  return restRequest(`/transactions/partial/${hash}`);
-}
-
 export function getConfirmedTransaction(hash: string): Promise<Record<string, unknown>> {
   return restRequest(`/transactions/confirmed/${hash}`);
 }
