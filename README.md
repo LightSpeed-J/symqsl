@@ -22,6 +22,8 @@ npm run dev
 - `npm run typecheck` — サーバー（`src/`）の型チェックのみ実行
 - `npm run typecheck:client` — CLIクライアント（`client/`）の型チェックのみ実行
 - `npm test` — vitest によるユニットテスト実行（単体テストは `npm test -- <ファイル名>` のように絞り込み可能）
+- `npm run lint` / `npm run lint:fix` — ESLint（型情報を使った規則を含む）によるコード品質チェック
+- `npm run format` / `npm run format:check` — Prettierによるフォーマット統一（対象はソースコードのみ、ドキュメントは対象外）
 
 ## CLIクライアント（`client/`）
 

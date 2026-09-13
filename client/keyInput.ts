@@ -21,6 +21,7 @@ function promptMasked(prompt: string): Promise<string> {
     // @ts-expect-error - `_writeToOutput` is an undocumented readline internal, used here to
     // suppress echoing the typed characters; there is no public API for masked prompts in Node's
     // readline module.
+    // eslint-disable-next-line @typescript-eslint/no-empty-function -- deliberately a no-op, to suppress echo
     rl._writeToOutput = () => {};
     rl.question('', (answer) => {
       rl.close();

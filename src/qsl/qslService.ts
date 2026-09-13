@@ -40,10 +40,7 @@ export interface NetworkParams {
  * multiplier, and the hash lock bond amount/duration this server's `createQslCard` expects.
  */
 export async function getNetworkParams(): Promise<NetworkParams> {
-  const [currencyMosaicId, feeMultiplier] = await Promise.all([
-    getCurrencyMosaicId(),
-    getRecommendedFeeMultiplier(),
-  ]);
+  const [currencyMosaicId, feeMultiplier] = await Promise.all([getCurrencyMosaicId(), getRecommendedFeeMultiplier()]);
   return {
     currencyMosaicId: currencyMosaicId.toString(),
     feeMultiplier: feeMultiplier.toString(),
@@ -95,7 +92,7 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
 }
 
 function extractQslData(confirmedTransactionJson: Record<string, unknown>): QslCardData {
-  const transaction = confirmedTransactionJson.transaction as { transactions: Array<{ transaction: { message: string } }> };
+  const transaction = confirmedTransactionJson.transaction as { transactions: { transaction: { message: string } }[] };
   const [embedded] = transaction.transactions;
   if (!embedded) {
     throw new Error('QSL aggregate transaction has no embedded transfer');

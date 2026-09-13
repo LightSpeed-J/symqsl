@@ -1,0 +1,7 @@
+dist
+node_modules
+package-lock.json
+
+# Prettier here targets source code style (TypeScript/JSON), not prose. Project documentation is
+# hand-formatted (table alignment, Japanese line-wrapping choices) and out of scope for this tool.
+*.md

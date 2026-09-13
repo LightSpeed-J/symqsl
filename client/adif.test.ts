@@ -29,7 +29,8 @@ describe('parseAdifRecords', () => {
   });
 
   it('parses a headerless file (starts directly with a QSO record)', () => {
-    const headerless = '<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:4>1000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>599<EOR>';
+    const headerless =
+      '<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:4>1000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>599<EOR>';
     const records = parseAdifRecords(headerless);
     expect(records).toHaveLength(1);
     expect(records[0].CALL).toBe('JA2YYY');

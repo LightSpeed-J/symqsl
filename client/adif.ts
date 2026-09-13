@@ -44,7 +44,9 @@ export function parseAdifRecords(adifText: string): AdifRecord[] {
     const valueStart = TAG_PATTERN.lastIndex;
     const valueEnd = valueStart + length;
     if (valueEnd > buffer.length) {
-      throw new Error(`Malformed ADIF: field <${match[1]}${match[2] !== undefined ? `:${length}` : ''}> declares a length that runs past the end of the input`);
+      throw new Error(
+        `Malformed ADIF: field <${match[1]}${match[2] !== undefined ? `:${length}` : ''}> declares a length that runs past the end of the input`,
+      );
     }
     const value = buffer.subarray(valueStart, valueEnd).toString('utf8');
     index = valueEnd;
@@ -75,7 +77,7 @@ function adifDateTimeToIso(qsoDate: string, timeOn: string): string {
 }
 
 function isoToAdifDateTime(qsoDateTimeUtc: string): { qsoDate: string; timeOn: string } {
-  const match = qsoDateTimeUtc.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(qsoDateTimeUtc);
   if (!match) {
     throw new Error(`qsoDateTimeUtc is not a recognizable ISO 8601 UTC timestamp: ${qsoDateTimeUtc}`);
   }
@@ -124,7 +126,7 @@ export function qslCardDataFromAdifRecord(record: AdifRecord, options: { fromCal
 /** The reverse of {@link qslCardDataFromAdifRecord}: renders one ADIF record (no file header). */
 export function qslCardDataToAdifRecord(data: QslCardData): string {
   const { qsoDate, timeOn } = isoToAdifDateTime(data.qsoDateTimeUtc);
-  const fields: Array<[string, string | undefined]> = [
+  const fields: [string, string | undefined][] = [
     ['STATION_CALLSIGN', data.fromCallsign],
     ['CALL', data.toCallsign],
     ['QSO_DATE', qsoDate],

@@ -5,7 +5,12 @@ import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } 
 import { getNetworkParams, getQslCard, submitApproval, submitQslCard } from './apiClient.js';
 import { getFacade } from './facade.js';
 import { readPrivateKey } from './keyInput.js';
-import { accountFromPrivateKey, buildHashLockTransaction, buildQslAggregateBonded, buildQslApprovalCosignature } from './transactionBuilder.js';
+import {
+  accountFromPrivateKey,
+  buildHashLockTransaction,
+  buildQslAggregateBonded,
+  buildQslApprovalCosignature,
+} from './transactionBuilder.js';
 
 const MICRO_XYM_PER_XYM = 1_000_000n;
 
@@ -36,7 +41,7 @@ function loadQslData(flags: Record<string, string>): QslCardData {
     return JSON.parse(readFileSync(qslDataPath, 'utf8')) as QslCardData;
   }
 
-  const records = parseAdifRecords(readFileSync(adifFilePath!, 'utf8'));
+  const records = parseAdifRecords(readFileSync(adifFilePath, 'utf8'));
   if (records.length !== 1) {
     throw new Error(
       `--adif-file must contain exactly one QSO record (found ${records.length}); symqsl does not support batch creation`,
@@ -52,7 +57,10 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     throw new Error('create requires --recipient-public-key <hex>');
   }
   const qslData = loadQslData(flags);
-  const senderPrivateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', "Issuing station's private key");
+  const senderPrivateKey = await readPrivateKey(
+    flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
+    "Issuing station's private key",
+  );
 
   const params = await getNetworkParams(serverUrl);
   const facade = getFacade();
@@ -90,7 +98,10 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   if (!aggregateTransactionHash) {
     throw new Error('approve requires <aggregateTransactionHash>');
   }
-  const cosignerPrivateKey = await readPrivateKey(flags['key-env'] ?? 'COSIGNER_PRIVATE_KEY', "Contacted station's private key");
+  const cosignerPrivateKey = await readPrivateKey(
+    flags['key-env'] ?? 'COSIGNER_PRIVATE_KEY',
+    "Contacted station's private key",
+  );
 
   const facade = getFacade();
   const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
@@ -118,7 +129,9 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   }
 
   if (!card.data) {
-    throw new Error(`QSL card ${aggregateTransactionHash} is "${card.state}", not approved — cannot export as ADIF yet`);
+    throw new Error(
+      `QSL card ${aggregateTransactionHash} is "${card.state}", not approved — cannot export as ADIF yet`,
+    );
   }
   process.stdout.write(qslCardDataToAdifRecord(card.data));
 }

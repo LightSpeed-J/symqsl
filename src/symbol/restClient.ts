@@ -11,7 +11,10 @@ export interface TransactionStatus {
 
 /** Thrown when the Symbol REST gateway returns a non-2xx response; `status` mirrors its HTTP status. */
 export class SymbolRestError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
     super(message);
     this.name = 'SymbolRestError';
   }

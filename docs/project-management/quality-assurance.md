@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.2.0 |
+| バージョン | 0.3.0 |
 | 最終更新日 | 2026-09-13 |
 | 対象システム | symqsl |
 
@@ -85,6 +85,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-09-13 | クライアント側署名への移行（TODO-003）: `client/`新設、`src/qsl/qslService.ts`・`src/routes/qsl.ts`・`src/routes/validation.ts`・`src/app.ts`の変更、`docs/requirements/`・`docs/external-design/`・`docs/architecture/`・`docs/internal-design/`・`project-charter.md`・`CLAUDE.md`・`README.md`・`docs/technical-guide/`・`docs/user-guide/`・`todo/TODO.md`の更新 | 2 | ラウンド1: Critical 0件・High 2件（`client/keyInput.ts`のマスク入力プロンプトがラベル文字列自体を表示していなかった／外部設計書の節番号繰り下げに伴う`§3.2`参照の追従漏れ）とMedium 1件（`symbol-sdk`がサーバー用途では不要になったのに`dependencies`に残っていた）・Low 1件（ハッシュロック量が非整数だと`BigInt`変換でクラッシュしうる）を発見、全て即時修正・自己検証。ラウンド2（再レビュー）: 上記4件は全てResolvedと確認。新規Low 1件（`cli.ts`の引数パーサーが値なしフラグで`undefined`を許してしまう）を発見、即時修正 | 2件→0件（ラウンド1で発見したHigh 2件を即時修正し、ラウンド2で解消を確認） | なし。T1（Critical/High 0件）に到達したため合格。TODO-003は完了 |
 | 2026-09-13 | ADIFインポート/エクスポート機能（TODO-009, TODO-010）: 新規`client/adif.ts`・`client/adif.test.ts`、`client/cli.ts`の変更、`docs/requirements/`・`docs/internal-design/`・`CLAUDE.md`・`README.md`・`docs/user-guide/`・`todo/TODO.md`の更新 | 2 | ラウンド1: Critical 0件・High 1件（ADIFの`LENGTH`をJS文字列の文字数として扱っており、日本語等マルチバイト文字を含む`COMMENT`等でサイレントにデータが破損・消失しうる。以前作り込んだ「`<EOR>`/`<EOH>`の裸タグ見落とし」バグと同種の失敗モード）とMedium 1件（同シナリオのテスト不足）・Low 1件（エンドユーザ向け文書にADIF機能の言及がない）を発見。`LENGTH`をバイト数として正しく扱うようパーサー・エンコーダともにバイト列ベースに書き直し（境界超過は明確なエラーに）、日本語コメントのラウンドトリップテストを追加、エンドユーザ向け文書に1文追記。ラウンド2（再レビュー）: 上記3件は全てResolvedと確認 | 1件→0件（ラウンド1で発見したHigh 1件を即時修正し、ラウンド2で解消を確認） | なし。T1（Critical/High 0件）に到達したため合格。TODO-009・TODO-010は完了 |
 | 2026-09-13 | ディレクター体制の4名拡張（`security-critic`・`sustainability-critic`の新設、`qa-critic`・`product-critic`の観点追加）: `.claude/agents/`4ファイル、`docs/project-management/`の新規2文書＋既存3文書、`CLAUDE.md`・`docs/README.md`・`todo/TODO.md`の更新 | 2 | ラウンド1: Critical 0件・High 1件（`todo/TODO.md`のTODO-006が新設のG6・G7に追従せず「G1〜G5」のまま残っていた。以前作り込んだ「節番号・参照の追従漏れ」と同種の失敗モード）を発見、即時修正。ラウンド2（再レビュー）: 上記1件はResolvedと確認、他に新規指摘なし | 1件→0件（ラウンド1で発見したHigh 1件を即時修正し、ラウンド2で解消を確認） | なし。T1（Critical/High 0件）に到達したため合格 |
+| 2026-09-13 | コーディングスタイル方針の導入（TODO-013）: `qa-critic`への観点追加、新規`eslint.config.js`・`tsconfig.eslint.json`・`.prettierrc.json`・`.prettierignore`、`client/`・`src/`の実指摘修正（6ファイル）、`typescript`を`~6.0.3`へダウングレード、`docs/internal-design/`（新規§10）・`project-charter.md`・`CLAUDE.md`・`README.md`・`todo/TODO.md`の更新 | 1（再レビュー未実施） | Critical 0件・High 0件。Medium 1件（`eslint.config.js`のコメントが、テストファイルを除外しているのは実際にはルートの`tsconfig.json`のみ（`client/tsconfig.json`は既に自身のテストファイルを含んでいた）にもかかわらず「ビルド用tsconfigが（複数形で）除外している」と誇張していた）を発見、即時修正 | 1件→1件（Medium 1件はT1合格に影響しないため修正のみで再レビューは実施せず） | なし。T1（Critical/High 0件）に到達したため合格。TODO-013は完了 |
 
 ## 9. 変更履歴
 
@@ -92,3 +93,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 |---|---|---|
 | 0.1.0 | 2026-09-12 | 初版作成 |
 | 0.2.0 | 2026-09-13 | 体制改善（ディレクター4名体制）に伴い、`qa-critic`の観点に「外部仕様・プロトコルへの適合性」を追加（`.claude/agents/qa-critic.md`参照） |
+| 0.3.0 | 2026-09-13 | コーディングスタイル方針の決定に伴い、`qa-critic`の観点に「Idiomatic style & effective language use」を追加（`.claude/agents/qa-critic.md`参照）。ESLint/Prettierによる機械的強制と併用する（[内部設計書 §10](../internal-design/internal-design.md#10-コーディングスタイル方針)参照） |

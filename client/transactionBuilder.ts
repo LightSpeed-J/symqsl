@@ -1,6 +1,6 @@
 import { Hash256, PrivateKey, PublicKey } from 'symbol-sdk';
 import { SymbolFacade, calculateTransactionFee, models as sc } from 'symbol-sdk/symbol';
-import type { KeyPair } from 'symbol-sdk/symbol';
+import type { Address, KeyPair } from 'symbol-sdk/symbol';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
 
@@ -43,7 +43,12 @@ export function buildQslAggregateBonded(params: {
   feeMultiplier: bigint;
 }): BuiltTransaction {
   const { facade, senderKeyPair, recipientPublicKeyHex, qslData, feeMultiplier } = params;
-  const recipientAddress = facade.network.publicKeyToAddress(new PublicKey(recipientPublicKeyHex));
+  // `Network.publicKeyToAddress`'s declared return type is an unconstrained generic that resolves
+  // to `any` for the base `Network` type `facade.network` carries — assert the type explicitly
+  // since we know from the SDK's docs that a Symbol facade's network always produces a Symbol
+  // `Address` (a plain type annotation on `recipientAddress` wouldn't suppress the `any` leak,
+  // since the assignment is unsafe at the expression itself, not just the variable's declared type).
+  const recipientAddress = facade.network.publicKeyToAddress(new PublicKey(recipientPublicKeyHex)) as Address;
 
   const embeddedTransfer = facade.transactionFactory.createEmbedded({
     type: 'transfer_transaction_v1',
@@ -119,10 +124,6 @@ export function buildQslApprovalCosignature(params: {
   aggregateTransactionHash: string;
 }): CosignatureJson {
   const { cosignerKeyPair, aggregateTransactionHash } = params;
-  const cosignature = SymbolFacade.cosignTransactionHash(
-    cosignerKeyPair,
-    new Hash256(aggregateTransactionHash),
-    true,
-  );
+  const cosignature = SymbolFacade.cosignTransactionHash(cosignerKeyPair, new Hash256(aggregateTransactionHash), true);
   return cosignature.toJson() as CosignatureJson;
 }

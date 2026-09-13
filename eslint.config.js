@@ -1,0 +1,34 @@
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+import eslintConfigPrettier from 'eslint-config-prettier';
+
+// Lint-only tsconfig (tsconfig.eslint.json) covers both src/ and client/, including
+// src/qsl/message.test.ts and src/routes/validation.test.ts — the only two test files not part of
+// any type-checked project otherwise (the root tsconfig.json deliberately excludes *.test.ts from
+// the build; client/tsconfig.json already includes its own test files). See
+// docs/internal-design/internal-design.md's coding-style section for the full rationale.
+// Type-aware rules only apply to **/*.ts: this file itself (eslint.config.js) is plain JS and
+// isn't part of that tsconfig.
+export default tseslint.config(
+  { ignores: ['dist/**', 'node_modules/**'] },
+  js.configs.recommended,
+  {
+    files: ['**/*.ts'],
+    extends: [...tseslint.configs.recommendedTypeChecked, ...tseslint.configs.stylisticTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        project: './tsconfig.eslint.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      // Prefer the TS-aware version of this rule over core `no-unused-vars` (from
+      // js.configs.recommended above), and allow a leading underscore to mark a parameter as
+      // intentionally unused — e.g. Express error-handler middleware, which must keep a 4th
+      // `next` parameter to be recognized as an error handler even when it's never called.
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  },
+  eslintConfigPrettier,
+);

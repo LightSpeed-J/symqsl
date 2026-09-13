@@ -23,9 +23,17 @@ npm run typecheck:client  # tsc --noEmit -p client/tsconfig.json (CLI client, cl
 npm run client -- <args>  # run the CLI client (tsx client/cli.ts) — see `client/cli.ts` usage output
 npm test                  # vitest run
 npx vitest run src/qsl/message.test.ts   # run a single test file
+npm run lint              # eslint . (type-aware; see docs/internal-design/internal-design.md §10)
+npm run lint:fix          # eslint . --fix
+npm run format            # prettier --write . (source code only, not docs/*.md)
+npm run format:check      # prettier --check .
 ```
 
 `.env` (copy from `.env.example`) configures `SYMBOL_NODE_URL`, `PORT`, `HASH_LOCK_AMOUNT_XYM`, `HASH_LOCK_DURATION_BLOCKS`.
+
+## Coding style
+
+Code should follow the idiomatic style and effective feature use recommended for whatever language it's written in — this is checked two ways: mechanically by ESLint (`typescript-eslint`'s type-checked rule sets) + Prettier, and by `qa-critic`'s "Idiomatic style & effective language use" review angle for what a linter can't pattern-match (e.g. reaching for `any` where the type system already has the answer). Run `npm run lint` and `npm run format:check` before considering TypeScript changes done. See `docs/internal-design/internal-design.md` §10 for the full policy, including why `typescript` is pinned to `~6.0.3` rather than the newer native-compiler 7.x line (`typescript-eslint` doesn't support TS 7 yet).
 
 ## Architecture
 

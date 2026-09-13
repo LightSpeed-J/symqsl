@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.3.0 |
+| バージョン | 0.4.0 |
 | 最終更新日 | 2026-09-13 |
 | 対象システム | symqsl |
 
@@ -144,10 +144,31 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 - `SymbolFacade.cosignTransactionHash`は静的メソッド。
 - テストネットの`/network/properties`が返す`currencyMosaicId`はアポストロフィ区切り（例: `"0x72C0'212E'67A0'8BCE"`）を含むため、`BigInt`変換前に除去する。
 
-## 10. 変更履歴
+## 10. コーディングスタイル方針
+
+「使用する言語で推奨される適切なスタイルに沿うこと、言語機能を適切かつ効果的に使用すること」をコード品質の方針として掲げる。これは正当性（バグが無いか）とは別の観点であり、`qa-critic`のレビュー観点「Idiomatic style & effective language use」（`.claude/agents/qa-critic.md`）として運用する。
+
+### 10.1 機械的な強制（リンター・フォーマッター）
+
+TypeScriptエコシステムの事実上の標準に合わせ、以下を導入している。
+
+- **ESLint**（`eslint.config.js`）: [`typescript-eslint`](https://typescript-eslint.io/)の`recommendedTypeChecked`＋`stylisticTypeChecked`（型情報を使った規則セット）を採用。`any`の暗黙的な混入、Promiseの誤用、非nullish合体演算子の未使用等、LLMレビューだけでは見落としやすい機械的にチェック可能な項目をここで担保する。lintのみに使う`tsconfig.eslint.json`（`noEmit`、`src/`・`client/`両方とテストファイルを含む）を使用し、ビルド用の`tsconfig.json`・`client/tsconfig.json`には影響しない。
+- **Prettier**（`.prettierrc.json`）: フォーマット（改行・引用符・末尾カンマ等）の一貫性を機械的に強制する。対象はソースコード（TypeScript）のみで、プロジェクト文書（Markdown）は対象外（`.prettierignore`で`*.md`を除外。文書は表組みの整形等、人手による意図的な体裁を優先する）。
+- コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
+
+### 10.2 `typescript-eslint`とTypeScript 7系の非互換について
+
+本プロジェクトはTypeScriptのネイティブコンパイラ版（7系）を採用していたが、2026-09-13時点で`typescript-eslint`はTS 7系を明示的に非サポートとしている（実行時エラーで拒否される。[typescript-eslint/typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)で対応が追跡されている）。型情報を使ったリンタールール（`any`乱用検出等、本方針の中核）を機能させるため、`typescript`パッケージを`typescript-eslint`が対応する最新の6.0系（`~6.0.3`）に一時的にダウングレードしている。上記Issueで7系対応が入り次第、7系への復帰を検討する（[プロジェクト管理文書 決定ログ](../project-management/project-charter.md#5-意思決定ログ)参照）。
+
+### 10.3 LLMレビュー（`qa-critic`）が担う範囲
+
+リンターは構文パターンで検出できる項目に限られる。`qa-critic`は、型システムの表現力を活かせていない箇所（`any`・型アサーションへの安易な逃避で本来ある判別可能なユニオン型や`readonly`を使っていない等）や、このプロジェクトの既存の慣習（クラスを使わずプレーンな関数・モジュールで表現する等、`CLAUDE.md`参照）に反する設計判断など、機械的なルールだけでは拾えない「イディオムとして自然か」を判断する。リンターがクリーンな状態であることを前提に、その先の判断を担う。
+
+## 11. 変更履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1.0 | 2026-09-12 | 初版作成 |
 | 0.2.0 | 2026-09-13 | クライアント側署名への移行: `facade.ts`・`transactionBuilder.ts`を`src/symbol/`から`client/`へ移動し、モジュール構成図・§4・§5・§6を更新 |
 | 0.3.0 | 2026-09-13 | ADIFインポート/エクスポート（`client/adif.ts`）を追加。新規§5として挿入し、以降の節番号を1つずつ繰り下げ |
+| 0.4.0 | 2026-09-13 | コーディングスタイル方針（新規§10）を追加。ESLint（`typescript-eslint`）・Prettier導入、および`typescript-eslint`のTS7非対応に伴う`typescript`の6.0系への一時ダウングレードを記録 |

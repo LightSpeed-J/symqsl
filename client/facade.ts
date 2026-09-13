@@ -6,8 +6,6 @@ import { SymbolFacade } from 'symbol-sdk/symbol';
 let facade: SymbolFacade | undefined;
 
 export function getFacade(): SymbolFacade {
-  if (!facade) {
-    facade = new SymbolFacade('testnet');
-  }
+  facade ??= new SymbolFacade('testnet');
   return facade;
 }
