@@ -30,10 +30,23 @@ export interface BuiltTransaction {
 }
 
 /**
- * Builds and signs the aggregate bonded transaction that *is* the QSL card: a transfer from the
- * issuing station to the contacted station whose message carries the QSL data as JSON. Because
- * it's bonded (not complete), it only becomes permanent once the recipient cosigns it — that
- * cosignature is the "approval" step in create -> approve -> store -> reference.
+ * Builds and signs the aggregate bonded transaction that *is* the QSL card. It embeds two transfer
+ * transactions:
+ *
+ * 1. The QSL data transfer, signed by the issuing station, carrying the QSL data as JSON in its
+ *    message (sender -> recipient).
+ * 2. A zero-value "acknowledgement" transfer, signed by the *contacted* station, carrying no
+ *    mosaics and no message (recipient -> sender).
+ *
+ * Symbol determines an aggregate's required cosigners from the *signers* of its embedded
+ * transactions — a plain transfer's recipient is never a required signer of anything, only its
+ * sender is (see https://docs.symbol.dev/concepts/aggregate-transaction.html). A single
+ * sender-signed transfer would therefore have no required cosigner beyond the sender, who already
+ * signs the aggregate itself — meaning the "approval" step would be purely cosmetic and the
+ * aggregate could confirm the moment the hash lock clears, with the named contact never having
+ * consented. Embedding transaction 2, whose only job is to force the recipient to be a required
+ * cosigner, is what makes the recipient's cosignature (the "approval" step in
+ * create -> approve -> store -> reference) actually load-bearing on-chain rather than cosmetic.
  */
 export function buildQslAggregateBonded(params: {
   facade: SymbolFacade;
@@ -43,21 +56,31 @@ export function buildQslAggregateBonded(params: {
   feeMultiplier: bigint;
 }): BuiltTransaction {
   const { facade, senderKeyPair, recipientPublicKeyHex, qslData, feeMultiplier } = params;
+  const recipientPublicKey = new PublicKey(recipientPublicKeyHex);
   // `Network.publicKeyToAddress`'s declared return type is an unconstrained generic that resolves
   // to `any` for the base `Network` type `facade.network` carries — assert the type explicitly
   // since we know from the SDK's docs that a Symbol facade's network always produces a Symbol
-  // `Address` (a plain type annotation on `recipientAddress` wouldn't suppress the `any` leak,
-  // since the assignment is unsafe at the expression itself, not just the variable's declared type).
-  const recipientAddress = facade.network.publicKeyToAddress(new PublicKey(recipientPublicKeyHex)) as Address;
+  // `Address` (a plain type annotation on the variable wouldn't suppress the `any` leak, since the
+  // assignment is unsafe at the expression itself, not just the variable's declared type).
+  const recipientAddress = facade.network.publicKeyToAddress(recipientPublicKey) as Address;
+  const senderAddress = facade.network.publicKeyToAddress(senderKeyPair.publicKey) as Address;
 
-  const embeddedTransfer = facade.transactionFactory.createEmbedded({
+  const qslDataTransfer = facade.transactionFactory.createEmbedded({
     type: 'transfer_transaction_v1',
     signerPublicKey: senderKeyPair.publicKey,
     recipientAddress,
     message: encodeQslMessage(qslData),
   });
 
-  const transactionsHash = SymbolFacade.hashEmbeddedTransactions([embeddedTransfer]);
+  const acknowledgementTransfer = facade.transactionFactory.createEmbedded({
+    type: 'transfer_transaction_v1',
+    signerPublicKey: recipientPublicKey,
+    recipientAddress: senderAddress,
+    mosaics: [],
+  });
+
+  const embeddedTransactions = [qslDataTransfer, acknowledgementTransfer];
+  const transactionsHash = SymbolFacade.hashEmbeddedTransactions(embeddedTransactions);
   const deadline = facade.now().addHours(DEADLINE_HOURS).timestamp;
 
   const aggregate = facade.transactionFactory.create({
@@ -66,7 +89,7 @@ export function buildQslAggregateBonded(params: {
     fee: 0n,
     deadline,
     transactionsHash,
-    transactions: [embeddedTransfer],
+    transactions: embeddedTransactions,
   });
 
   applyFee(aggregate, feeMultiplier);

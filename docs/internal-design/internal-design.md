@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.4.0 |
+| バージョン | 0.5.0 |
 | 最終更新日 | 2026-09-13 |
 | 対象システム | symqsl |
 
@@ -75,11 +75,13 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 | 関数 | 役割 |
 |---|---|
 | `accountFromPrivateKey(facade, privateKeyHex)` | 秘密鍵から`SymbolAccount`を導出 |
-| `buildQslAggregateBonded(...)` | QSLデータを埋め込んだ`transfer_transaction_v1`を1本作成し、`aggregate_bonded_transaction_v3`（V1/V2は非推奨のため最新版を使用）にラップして発行局が署名。戻り値は`{payloadJson, hash}` |
+| `buildQslAggregateBonded(...)` | QSLデータを埋め込んだ`transfer_transaction_v1`を**2本**作成し、`aggregate_bonded_transaction_v3`（V1/V2は非推奨のため最新版を使用）にラップして発行局が署名。戻り値は`{payloadJson, hash}` |
 | `buildHashLockTransaction(...)` | `hash_lock_transaction_v1`を作成・署名。`mosaic`には通貨モザイクID、`hash`には対象アグリゲートのハッシュを指定 |
 | `buildQslApprovalCosignature(...)` | `SymbolFacade.cosignTransactionHash`（静的メソッド）でデタッチドコサインを生成し、`.toJson()`でREST送信用オブジェクトに変換 |
 
 手数料は`calculateTransactionFee(transaction, feeMultiplier)`（`symbol-sdk/symbol`が提供）で算出し、`transaction.fee = new models.Amount(fee)`で設定する。デッドラインは`facade.now().addHours(2).timestamp`で算出（固定2時間）。`CosignatureJson`型はサーバー側`src/symbol/restClient.ts`の同名の型とは独立に、このファイル内で定義している（クライアントはサーバー専用モジュールをimportしない）。
+
+**`buildQslAggregateBonded`が2本の埋め込みトランザクションを持つ理由（重要・セキュリティ上の設計）**: SYMBOLのアグリゲートトランザクションが要求する「必要なコサイン（cosignature）」は、埋め込みトランザクションの**署名者**から決まる。単純な転送トランザクションでは受取人は署名者にならないため、1本目（発行局が署名、QSLデータをメッセージに埋め込んだ発行局→相手局の転送）だけでは、発行局が自分自身の署名だけでアグリゲートの必要署名をすべて満たしてしまい、相手局のコサイン（＝承認）が構造的に不要になってしまう。これは2026-09-13の`security-critic`初回セキュリティレビュー（TODO-011）でCritical指摘として発見された。対策として、**相手局を署名者とする、モザイク無し（無価値）・メッセージ無しの「確認応答」転送（相手局→発行局）を2本目として埋め込む**。これにより相手局がアグリゲートの必須コサイン者に構造的に組み込まれ、「相手局が承認するまで確定しない」という要求仕様（FR-1/FR-2）が実際にオンチェーンで強制される。`client/transactionBuilder.test.ts`でこの構造（2本目の署名者が相手局であること）を検証している。
 
 ## 5. ADIF変換（`client/adif.ts`）
 
@@ -118,7 +120,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 ### 6.4 `getQslCard(aggregateTransactionHash)`
 
-`getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractQslData`でデコードする。`extractQslData`は確定済みアグリゲートトランザクションのJSON構造（`transaction.transactions[0].transaction.message`）に依存する。埋め込みトランザクションが0本の場合は例外を送出する（本システムは常に1本の埋め込み転送トランザクションを前提とするため、0本は不正な状態とみなす）。
+`getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractQslData`でデコードする。`extractQslData`は確定済みアグリゲートトランザクションのJSON構造（`transaction.transactions[*].transaction.message`）に依存する。アグリゲートは2本の埋め込み転送を持つ（§4参照: QSLデータ用とメッセージ無しの確認応答用）ため、`extractQslData`は**メッセージを持つ埋め込みトランザクションを検索**して使う（固定位置`[0]`を仮定しない）。メッセージ付きの埋め込みがちょうど1本でない場合は例外を送出する。
 
 ## 7. エラーハンドリング方針
 
@@ -130,7 +132,8 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 ## 8. テスト方針
 
-- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換）のみをvitestで単体テストしている（`qsl/message.test.ts`、`routes/validation.test.ts`、`client/adif.test.ts`）。
+- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換）のみをvitestで単体テストしている（`qsl/message.test.ts`、`routes/validation.test.ts`、`client/adif.test.ts`）。`qslService.ts`の`extractQslData`も、実際のSymbol REST Gatewayのconfirmed transaction JSON形状を模したfixtureを使い、ネットワーク非依存で単体テストしている（`qslService.test.ts`）。テスト容易性のため`extractQslData`はexportしている。
+- 例外として、`client/transactionBuilder.ts`の`buildQslAggregateBonded`が生成するトランザクションの**構造**（署名者の組み合わせ）はネットワーク非依存でオフライン検証可能かつ、セキュリティ上の重大な前提（相手局が必須コサイン者であること）を将来にわたって保証する価値が高いため、`client/transactionBuilder.test.ts`として単体テスト対象にしている。実際の署名・アナウンス自体（ネットワーク通信を伴う部分）はテスト対象外のまま。
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 
 ## 9. 既知の技術的注意点（`symbol-sdk` v3 固有）
@@ -172,3 +175,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.2.0 | 2026-09-13 | クライアント側署名への移行: `facade.ts`・`transactionBuilder.ts`を`src/symbol/`から`client/`へ移動し、モジュール構成図・§4・§5・§6を更新 |
 | 0.3.0 | 2026-09-13 | ADIFインポート/エクスポート（`client/adif.ts`）を追加。新規§5として挿入し、以降の節番号を1つずつ繰り下げ |
 | 0.4.0 | 2026-09-13 | コーディングスタイル方針（新規§10）を追加。ESLint（`typescript-eslint`）・Prettier導入、および`typescript-eslint`のTS7非対応に伴う`typescript`の6.0系への一時ダウングレードを記録 |
+| 0.5.0 | 2026-09-13 | Critical修正: `buildQslAggregateBonded`に相手局を署名者とする確認応答用の埋め込みトランザクションを追加し、相手局のコサインを構造的に必須化（`security-critic`初回レビューのCritical指摘対応）。§4・§6.4・§7を更新、`client/transactionBuilder.test.ts`を新規追加。ラウンド2レビューのLow指摘を受け、`extractQslData`のfixtureテスト（`qslService.test.ts`）も追加 |

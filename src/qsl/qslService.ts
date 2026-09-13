@@ -91,13 +91,21 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
   return { aggregateTransactionHash, state: 'awaiting_approval' };
 }
 
-function extractQslData(confirmedTransactionJson: Record<string, unknown>): QslCardData {
-  const transaction = confirmedTransactionJson.transaction as { transactions: { transaction: { message: string } }[] };
-  const [embedded] = transaction.transactions;
-  if (!embedded) {
-    throw new Error('QSL aggregate transaction has no embedded transfer');
+/**
+ * The confirmed aggregate carries two embedded transfers (see `client/transactionBuilder.ts`'s
+ * `buildQslAggregateBonded` doc comment for why): the QSL data transfer, which has a message, and
+ * the recipient's zero-value acknowledgement transfer, which doesn't. Find the one with a message
+ * rather than assuming a fixed position, so this doesn't silently break if that order ever changes.
+ */
+export function extractQslData(confirmedTransactionJson: Record<string, unknown>): QslCardData {
+  const transaction = confirmedTransactionJson.transaction as { transactions: { transaction: { message?: string } }[] };
+  const withMessage = transaction.transactions.filter((embedded) => embedded.transaction.message);
+  if (withMessage.length !== 1) {
+    throw new Error(
+      `QSL aggregate transaction has ${withMessage.length} embedded transfers with a message (expected exactly 1)`,
+    );
   }
-  return decodeQslMessage(embedded.transaction.message);
+  return decodeQslMessage(withMessage[0].transaction.message!);
 }
 
 async function waitForConfirmation(
