@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { requestBody, requireHexKey, requireQslCardData, ValidationError } from './validation.js';
+import { requestBody, requireCosignature, requireHexKey, requirePayloadObject, ValidationError } from './validation.js';
 
-const VALID_QSL_DATA = {
-  fromCallsign: 'JA1ZZZ',
-  toCallsign: 'JA2YYY',
-  qsoDateTimeUtc: '2026-09-12T10:00:00Z',
-  band: '7MHz',
-  mode: 'CW',
-  rstSent: '599',
-  rstReceived: '599',
+const VALID_COSIGNATURE = {
+  version: '0',
+  signerPublicKey: 'a'.repeat(64),
+  signature: 'b'.repeat(128),
+  parentHash: 'c'.repeat(64),
 };
 
 describe('requireHexKey', () => {
@@ -28,18 +25,35 @@ describe('requireHexKey', () => {
   });
 });
 
-describe('requireQslCardData', () => {
-  it('accepts a fully-populated object', () => {
-    expect(requireQslCardData(VALID_QSL_DATA)).toEqual(VALID_QSL_DATA);
+describe('requirePayloadObject', () => {
+  it('accepts an object with a string payload field, returning it re-serialized as JSON', () => {
+    expect(requirePayloadObject({ payload: 'ABCD' }, 'signedFoo')).toBe(JSON.stringify({ payload: 'ABCD' }));
   });
 
-  it('rejects a missing value', () => {
-    expect(() => requireQslCardData(undefined)).toThrow(ValidationError);
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['not an object', 'ABCD'],
+    ['missing payload field', {}],
+    ['non-string payload field', { payload: 123 }],
+  ])('rejects %s', (_label, value) => {
+    expect(() => requirePayloadObject(value, 'signedFoo')).toThrow(ValidationError);
+  });
+});
+
+describe('requireCosignature', () => {
+  it('accepts a well-formed cosignature', () => {
+    expect(requireCosignature(VALID_COSIGNATURE)).toEqual(VALID_COSIGNATURE);
   });
 
-  it.each(Object.keys(VALID_QSL_DATA))('rejects a missing %s field', (field) => {
-    const { [field]: _omitted, ...incomplete } = VALID_QSL_DATA;
-    expect(() => requireQslCardData(incomplete)).toThrow(ValidationError);
+  it.each([
+    ['missing', undefined],
+    ['missing version', { ...VALID_COSIGNATURE, version: undefined }],
+    ['non-hex signerPublicKey', { ...VALID_COSIGNATURE, signerPublicKey: 'z'.repeat(64) }],
+    ['too-short signature', { ...VALID_COSIGNATURE, signature: 'b'.repeat(127) }],
+    ['non-hex parentHash', { ...VALID_COSIGNATURE, parentHash: 'z'.repeat(64) }],
+  ])('rejects %s', (_label, value) => {
+    expect(() => requireCosignature(value)).toThrow(ValidationError);
   });
 });
 

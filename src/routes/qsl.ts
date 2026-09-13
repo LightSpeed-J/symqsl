@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { approveQslCard, createQslCard, getQslCard } from '../qsl/qslService.js';
 import type { ApproveQslCardResult } from '../qsl/types.js';
-import { requestBody, requireHexKey, requireQslCardData } from './validation.js';
+import { ValidationError, requestBody, requireCosignature, requireHexKey, requirePayloadObject } from './validation.js';
 
 export const qslRouter = Router();
 
@@ -9,9 +9,10 @@ qslRouter.post('/', async (req, res, next) => {
   try {
     const body = requestBody(req.body);
     const result = await createQslCard({
-      qslData: requireQslCardData(body.qslData),
-      senderPrivateKey: requireHexKey(body.senderPrivateKey, 'senderPrivateKey'),
-      recipientPublicKey: requireHexKey(body.recipientPublicKey, 'recipientPublicKey'),
+      signedHashLockPayload: requirePayloadObject(body.signedHashLockPayload, 'signedHashLockPayload'),
+      signedAggregatePayload: requirePayloadObject(body.signedAggregatePayload, 'signedAggregatePayload'),
+      aggregateTransactionHash: requireHexKey(body.aggregateTransactionHash, 'aggregateTransactionHash'),
+      hashLockTransactionHash: requireHexKey(body.hashLockTransactionHash, 'hashLockTransactionHash'),
     });
     res.status(202).json(result);
   } catch (error) {
@@ -22,8 +23,11 @@ qslRouter.post('/', async (req, res, next) => {
 qslRouter.post('/:hash/approve', async (req, res, next) => {
   try {
     const hash = requireHexKey(req.params.hash, 'hash');
-    const cosignerPrivateKey = requireHexKey(requestBody(req.body).cosignerPrivateKey, 'cosignerPrivateKey');
-    await approveQslCard(hash, cosignerPrivateKey);
+    const cosignature = requireCosignature(requestBody(req.body).cosignature);
+    if (cosignature.parentHash.toLowerCase() !== hash.toLowerCase()) {
+      throw new ValidationError('cosignature.parentHash must match the :hash path parameter');
+    }
+    await approveQslCard(cosignature);
     const result: ApproveQslCardResult = { aggregateTransactionHash: hash, state: 'cosignature_submitted' };
     res.status(202).json(result);
   } catch (error) {

@@ -1,11 +1,19 @@
 import { Hash256, PrivateKey, PublicKey } from 'symbol-sdk';
 import { SymbolFacade, calculateTransactionFee, models as sc } from 'symbol-sdk/symbol';
 import type { KeyPair } from 'symbol-sdk/symbol';
-import { encodeQslMessage } from '../qsl/message.js';
-import type { QslCardData } from '../qsl/types.js';
-import type { CosignatureJson } from './restClient.js';
+import { encodeQslMessage } from '../src/qsl/message.js';
+import type { QslCardData } from '../src/qsl/types.js';
 
 const DEADLINE_HOURS = 2;
+
+/** Detached cosignature shape expected by symqsl's `POST /qsl/:hash/approve` and, in turn, by the
+ * Symbol REST gateway's `/transactions/cosignature` endpoint. */
+export interface CosignatureJson {
+  version: string;
+  signerPublicKey: string;
+  signature: string;
+  parentHash: string;
+}
 
 /** Sets `transaction.fee` from its serialized size and the network's recommended fee multiplier. */
 function applyFee(transaction: sc.Transaction, feeMultiplier: bigint): void {

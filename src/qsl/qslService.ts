@@ -1,5 +1,4 @@
 import { config } from '../config.js';
-import { getFacade } from '../symbol/facade.js';
 import { getCurrencyMosaicId, getRecommendedFeeMultiplier } from '../symbol/networkInfo.js';
 import {
   announceCosignature,
@@ -7,24 +6,20 @@ import {
   announceTransaction,
   getConfirmedTransaction,
   getTransactionStatus,
+  type CosignatureJson,
 } from '../symbol/restClient.js';
-import {
-  accountFromPrivateKey,
-  buildHashLockTransaction,
-  buildQslAggregateBonded,
-  buildQslApprovalCosignature,
-} from '../symbol/transactionBuilder.js';
 import { decodeQslMessage } from './message.js';
 import type { QslCardData, QslCardView } from './types.js';
 
-const MICRO_XYM_PER_XYM = 1_000_000n;
-
 export interface CreateQslCardInput {
-  qslData: QslCardData;
-  /** Private key (hex) of the issuing station. Signs both the hash lock and the QSL aggregate. */
-  senderPrivateKey: string;
-  /** Public key (hex) of the contacted station, who will need to approve (cosign) the card. */
-  recipientPublicKey: string;
+  /** Hash lock transaction, already built and signed client-side (`attachSignature` JSON). */
+  signedHashLockPayload: string;
+  /** QSL aggregate bonded transaction, already built and signed client-side. */
+  signedAggregatePayload: string;
+  /** Hash of the signed aggregate, computed client-side when it was built. */
+  aggregateTransactionHash: string;
+  /** Hash of the signed hash lock, computed client-side when it was built. */
+  hashLockTransactionHash: string;
 }
 
 export interface CreateQslCardResult {
@@ -32,52 +27,49 @@ export interface CreateQslCardResult {
   hashLockTransactionHash: string;
 }
 
+export interface NetworkParams {
+  currencyMosaicId: string;
+  feeMultiplier: string;
+  hashLockAmountXym: number;
+  hashLockDurationBlocks: string;
+}
+
 /**
- * Creates a QSL card on-chain: locks a bond (hash lock) and announces the QSL data as an
- * aggregate bonded transaction. The card is not yet permanent — it becomes so only once the
- * recipient approves it via {@link approveQslCard}.
+ * Network/config parameters a client needs to build a hash lock + QSL aggregate transaction
+ * locally that this server will accept: the currency mosaic id, the currently recommended fee
+ * multiplier, and the hash lock bond amount/duration this server's `createQslCard` expects.
  */
-export async function createQslCard(input: CreateQslCardInput): Promise<CreateQslCardResult> {
-  const facade = getFacade();
-  const sender = accountFromPrivateKey(facade, input.senderPrivateKey);
+export async function getNetworkParams(): Promise<NetworkParams> {
   const [currencyMosaicId, feeMultiplier] = await Promise.all([
     getCurrencyMosaicId(),
     getRecommendedFeeMultiplier(),
   ]);
-
-  const aggregate = buildQslAggregateBonded({
-    facade,
-    senderKeyPair: sender.keyPair,
-    recipientPublicKeyHex: input.recipientPublicKey,
-    qslData: input.qslData,
-    feeMultiplier,
-  });
-
-  const hashLock = buildHashLockTransaction({
-    facade,
-    senderKeyPair: sender.keyPair,
-    aggregateTransactionHash: aggregate.hash,
-    currencyMosaicId,
-    lockedAmountMicroXym: BigInt(config.hashLockAmountXym) * MICRO_XYM_PER_XYM,
-    durationBlocks: config.hashLockDurationBlocks,
-    feeMultiplier,
-  });
-
-  await announceTransaction(hashLock.payloadJson);
-  await waitForConfirmation(hashLock.hash);
-  await announcePartialTransaction(aggregate.payloadJson);
-
-  return { aggregateTransactionHash: aggregate.hash, hashLockTransactionHash: hashLock.hash };
+  return {
+    currencyMosaicId: currencyMosaicId.toString(),
+    feeMultiplier: feeMultiplier.toString(),
+    hashLockAmountXym: config.hashLockAmountXym,
+    hashLockDurationBlocks: config.hashLockDurationBlocks.toString(),
+  };
 }
 
-/** Approves a pending QSL card by cosigning its aggregate bonded transaction. */
-export async function approveQslCard(aggregateTransactionHash: string, cosignerPrivateKey: string): Promise<void> {
-  const facade = getFacade();
-  const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
-  const cosignature = buildQslApprovalCosignature({
-    cosignerKeyPair: cosigner.keyPair,
-    aggregateTransactionHash,
-  });
+/**
+ * Announces a QSL card that was already built and signed client-side: the hash lock (bond) first,
+ * then — once it's confirmed — the aggregate bonded transaction carrying the QSL data. The card is
+ * not yet permanent — it becomes so only once the recipient approves it via {@link approveQslCard}.
+ */
+export async function createQslCard(input: CreateQslCardInput): Promise<CreateQslCardResult> {
+  await announceTransaction(input.signedHashLockPayload);
+  await waitForConfirmation(input.hashLockTransactionHash);
+  await announcePartialTransaction(input.signedAggregatePayload);
+
+  return {
+    aggregateTransactionHash: input.aggregateTransactionHash,
+    hashLockTransactionHash: input.hashLockTransactionHash,
+  };
+}
+
+/** Approves a pending QSL card by announcing a cosignature that was already built client-side. */
+export async function approveQslCard(cosignature: CosignatureJson): Promise<void> {
   await announceCosignature(cosignature);
 }
 

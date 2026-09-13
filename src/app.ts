@@ -1,4 +1,5 @@
 import express, { type ErrorRequestHandler } from 'express';
+import { getNetworkParams } from './qsl/qslService.js';
 import { qslRouter } from './routes/qsl.js';
 import { ValidationError } from './routes/validation.js';
 import { SymbolRestError } from './symbol/restClient.js';
@@ -8,6 +9,13 @@ export function createApp() {
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/network/params', async (_req, res, next) => {
+    try {
+      res.json(await getNetworkParams());
+    } catch (error) {
+      next(error);
+    }
+  });
   app.use('/qsl', qslRouter);
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {

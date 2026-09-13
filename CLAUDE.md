@@ -15,11 +15,13 @@ symqsl is a REST API, written in TypeScript, that uses the SYMBOL blockchain (`s
 ## Commands
 
 ```bash
-npm run dev         # tsx watch dev server (src/index.ts)
-npm run build        # tsc -> dist/
-npm start            # run built server (dist/index.js)
-npm run typecheck    # tsc --noEmit
-npm test             # vitest run
+npm run dev              # tsx watch dev server (src/index.ts)
+npm run build             # tsc -> dist/
+npm start                 # run built server (dist/index.js)
+npm run typecheck         # tsc --noEmit (server, src/)
+npm run typecheck:client  # tsc --noEmit -p client/tsconfig.json (CLI client, client/)
+npm run client -- <args>  # run the CLI client (tsx client/cli.ts) — see `client/cli.ts` usage output
+npm test                  # vitest run
 npx vitest run src/qsl/message.test.ts   # run a single test file
 ```
 
@@ -27,27 +29,31 @@ npx vitest run src/qsl/message.test.ts   # run a single test file
 
 ## Architecture
 
-The QSL lifecycle (create → approve → store → reference) maps directly onto SYMBOL's aggregate bonded transaction mechanism rather than being modeled as application-level state:
+The QSL lifecycle (create → approve → store → reference) maps directly onto SYMBOL's aggregate bonded transaction mechanism rather than being modeled as application-level state. Transaction building and signing happen client-side (in `client/`, run locally by the user); the `src/` server never receives a private key — it only relays already-signed payloads to the Symbol REST Gateway and orchestrates the sequencing:
 
-- **Create**: the issuing station's QSO data is JSON-encoded into the message of an embedded `transfer_transaction`, wrapped in an `aggregate_bonded_transaction`, and signed by the sender. A bonded aggregate does not settle until all required cosignatures are collected, so at this point it only exists as a pending partial transaction on the node — announcing it also requires a **hash lock transaction** (a bond, default 10 XYM / 5760 blocks) to be confirmed first, or the node rejects the bonded transaction. `qslService.createQslCard` does both steps: announce + wait for the hash lock, then announce the aggregate as partial.
-- **Approve**: the contacted station cosigns the aggregate transaction's hash (a detached cosignature, no need to fetch the full transaction body). Announcing that cosignature *is* the approval — once all cosignatures are in, the node auto-confirms the aggregate.
+- **Create**: the CLI client JSON-encodes the issuing station's QSO data into the message of an embedded `transfer_transaction`, wraps it in an `aggregate_bonded_transaction`, and signs it with the sender's private key — all locally. A bonded aggregate does not settle until all required cosignatures are collected, so at this point it only exists as a pending partial transaction on the node — announcing it also requires a **hash lock transaction** (a bond, default 10 XYM / 5760 blocks) to be confirmed first, or the node rejects the bonded transaction; the client builds and signs this too. The client then POSTs both signed payloads to `POST /qsl`; `qslService.createQslCard` does both remaining steps: announce + wait for the hash lock, then announce the aggregate as partial.
+- **Approve**: the contacted station's CLI client builds and signs a detached cosignature over the aggregate transaction's hash locally (no need to fetch the full transaction body), then POSTs it to `POST /qsl/:hash/approve`. Announcing that cosignature *is* the approval — once all cosignatures are in, the node auto-confirms the aggregate.
 - **Store**: confirmation is enforced by SYMBOL consensus, not by this service.
 - **Reference**: any client resolves a QSL card by the aggregate transaction hash; `qslService.getQslCard` reads `/transactionStatus`, and once confirmed, decodes the embedded transfer's message back into `QslCardData`.
 
 ### Layers
 
-- `src/symbol/` — all blockchain plumbing, kept out of domain code:
+- `client/` — the CLI client (`cli.ts`), run locally by the user, never by the server:
   - `facade.ts` — a single shared `SymbolFacade('testnet')`. This SDK version (`symbol-sdk` v3, the catbuffer/facade-based rewrite) has no `RepositoryFactory`/HTTP client built in — the facade only builds and signs transactions.
+  - `transactionBuilder.ts` — builds/signs the aggregate bonded QSL transaction, the hash lock transaction, and the approval cosignature. Imports `encodeQslMessage`/`QslCardData` from `src/qsl/` (the only cross-import between client and server code) but nothing else from `src/`.
+  - `apiClient.ts` — a thin `fetch` wrapper for symqsl's own HTTP API (`GET /network/params`, `POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`). Throws `SymqslApiError` (carries the HTTP status).
+  - `keyInput.ts` — reads a private key from an environment variable, or an interactive masked prompt as a fallback. Never accepts one as a CLI argument (shell history / `ps` exposure).
+  - `tsconfig.json` — type-checking only (`noEmit`), rooted at the repo root so it can also cover the two `src/qsl/` files it imports; entirely separate from the server's `tsconfig.json`/build output.
+- `src/symbol/` — blockchain plumbing the *server* needs, kept out of domain code:
   - `restClient.ts` — a thin `fetch` wrapper for the Symbol REST Gateway (`/transactions`, `/transactions/partial`, `/transactions/cosignature`, `/transactionStatus/:hash`, `/transactions/confirmed/:hash`, `/network/properties`, `/network/fees/transaction`). Throws `SymbolRestError` (carries the HTTP status) so route handlers can map it straight to a response code.
-  - `networkInfo.ts` — process-lifetime cache for the currency mosaic ID (rarely changes); the recommended fee multiplier is deliberately fetched fresh every call since it tracks network congestion.
-  - `transactionBuilder.ts` — builds/signs the aggregate bonded QSL transaction, the hash lock transaction, and the approval cosignature.
+  - `networkInfo.ts` — process-lifetime cache for the currency mosaic ID (rarely changes); the recommended fee multiplier is deliberately fetched fresh every call since it tracks network congestion. Backs `GET /network/params`, which the CLI client calls before building a transaction.
 - `src/qsl/` — domain logic, no direct SDK/network imports beyond what `qslService.ts` needs:
   - `types.ts` — `QslCardData` (the QSO fields) and `QslCardView` (`awaiting_approval` / `approved` / `rejected_or_expired`).
-  - `message.ts` — pure encode/decode between `QslCardData` and the raw transfer message bytes. A leading `0x00` byte marks "plain UTF-8 JSON," matching the network-wide convention explorers/wallets use to distinguish plaintext from `MessageEncoder`-encrypted messages (`0x01`).
-  - `qslService.ts` — orchestrates the three use cases described above.
-- `src/routes/qsl.ts`, `src/app.ts`, `src/index.ts` — Express wiring (`POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`).
+  - `message.ts` — pure encode/decode between `QslCardData` and the raw transfer message bytes. A leading `0x00` byte marks "plain UTF-8 JSON," matching the network-wide convention explorers/wallets use to distinguish plaintext from `MessageEncoder`-encrypted messages (`0x01`). `encodeQslMessage` is also imported by `client/transactionBuilder.ts`.
+  - `qslService.ts` — orchestrates the use cases: `getNetworkParams`, `createQslCard` (relay-only: announce the pre-signed hash lock, wait for confirmation, announce the pre-signed aggregate), `approveQslCard` (relay-only: announce the pre-signed cosignature), `getQslCard`.
+- `src/routes/qsl.ts`, `src/app.ts`, `src/index.ts` — Express wiring (`GET /network/params`, `POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`).
 
-### symbol-sdk v3 gotchas worth knowing before touching `src/symbol/`
+### symbol-sdk v3 gotchas worth knowing before touching `client/` or `src/symbol/`
 
 - Package is ESM-only (`"type": "module"` in its `package.json`), which is why this project is also `"type": "module"` with `tsconfig.json` set to `module`/`moduleResolution: "NodeNext"` — relative imports need explicit `.js` extensions even though the source is `.ts`.
 - Two import roots: `symbol-sdk` (crypto primitives — `PrivateKey`, `PublicKey`, `Hash256`) vs. `symbol-sdk/symbol` (`SymbolFacade`, `models` namespace, `calculateTransactionFee`, etc.).
@@ -56,9 +62,9 @@ The QSL lifecycle (create → approve → store → reference) maps directly ont
 - `SymbolFacade.cosignTransactionHash(keyPair, hash, detached)` is a **static** method (not on the facade instance); `detached: true` cosignatures serialize via `.toJson()` into exactly the body `/transactions/cosignature` expects.
 - The live testnet node's `/network/properties` echoes `currencyMosaicId` in a catapult-config style string with apostrophe digit-group separators, e.g. `"0x72C0'212E'67A0'8BCE"` — strip the `'` before `BigInt(...)`-parsing it (see `networkInfo.ts`).
 
-## Known scaffold limitation
+## Client-side signing
 
-Routes accept raw private keys in the request body and sign server-side — acceptable only for local testnet development, called out in README.md. This needs to become client-side signing before any real (mainnet or fund-bearing) use.
+Private keys never reach the server: transaction building and signing happen in `client/`, run locally by the user (`npm run client -- create|approve|get ...`). The server only relays already-signed payloads to the Symbol REST Gateway. This resolved the project's former known scaffold limitation (raw private keys in the request body) — see `docs/project-management/project-charter.md` risk R1 and `todo/TODO.md` TODO-003.
 
 ## Quality assurance loop
 

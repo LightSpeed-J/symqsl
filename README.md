@@ -19,8 +19,27 @@ npm run dev
 - `npm run dev` — `tsx watch` によるホットリロード開発サーバー
 - `npm run build` — `dist/` へのTypeScriptビルド
 - `npm start` — ビルド済みサーバーの起動
-- `npm run typecheck` — 型チェックのみ実行
+- `npm run typecheck` — サーバー（`src/`）の型チェックのみ実行
+- `npm run typecheck:client` — CLIクライアント（`client/`）の型チェックのみ実行
 - `npm test` — vitest によるユニットテスト実行（単体テストは `npm test -- <ファイル名>` のように絞り込み可能）
+
+## CLIクライアント（`client/`）
+
+QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要です。秘密鍵はAPIサーバーには一切送信されず、同梱のCLIクライアントがローカル環境でトランザクションを構築・署名してからAPIサーバーに送信します。
+
+```bash
+# 発行局: QSLカードを作成（qsl-data.jsonにQSLカードの内容を記述しておく）
+SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
+  --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
+
+# 交信相手局: 提示されたaggregateTransactionHashを承認
+COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
+
+# 誰でも: QSLカードの状態を参照
+npm run client -- get <aggregateTransactionHash>
+```
+
+秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。
 
 ## ドキュメント
 
@@ -40,7 +59,7 @@ npm run dev
 
 ## セキュリティ上の注意（開発中のMVP scaffold）
 
-現状のAPIは**秘密鍵をリクエストボディでそのまま受け取って署名する**設計になっています。ローカルでの疎通確認・開発用途に限定してください。実運用に載せる前に、クライアント側署名（秘密鍵をサーバーに送らない設計）への置き換えが必須です。また接続先は必ずテストネットのままにし、本番運用（メインネット・実XYM）に切り替える前に鍵の取り扱いを再設計してください。
+秘密鍵はAPIサーバーに送信・保持されません（クライアント側署名、上記参照）。ただし現状は開発・検証用途のMVPであり、接続先は必ずテストネットのままにしてください。本番運用（メインネット・実XYM）に切り替える前には、エンドツーエンドでの実証（[TODO-002](todo/TODO.md)）や認証・認可の追加など、別途の検討が必要です。
 
 ## ライセンス
 

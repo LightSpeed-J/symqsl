@@ -8,6 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
+    "typecheck:client": "tsc --noEmit -p client/tsconfig.json",
+    "client": "tsx client/cli.ts",
     "test": "vitest run"
   },
   "keywords": [],
@@ -16,12 +18,12 @@
   "type": "module",
   "dependencies": {
     "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "symbol-sdk": "^3.3.3"
+    "express": "^5.2.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.5.1",
+    "symbol-sdk": "^3.3.3",
     "tsx": "^4.23.13",
     "typescript": "^7.0.2",
     "vitest": "^5.0.0"

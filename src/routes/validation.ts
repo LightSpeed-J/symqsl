@@ -1,4 +1,4 @@
-import type { QslCardData } from '../qsl/types.js';
+import type { CosignatureJson } from '../symbol/restClient.js';
 
 /** Thrown for malformed request input; the app error handler maps this to HTTP 400. */
 export class ValidationError extends Error {
@@ -14,6 +14,7 @@ export function requestBody(value: unknown): Record<string, unknown> {
 }
 
 const HEX_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
+const HEX_SIGNATURE_PATTERN = /^[0-9a-fA-F]{128}$/;
 
 export function requireHexKey(value: unknown, fieldName: string): string {
   if (typeof value !== 'string' || !HEX_KEY_PATTERN.test(value)) {
@@ -22,25 +23,31 @@ export function requireHexKey(value: unknown, fieldName: string): string {
   return value;
 }
 
-const REQUIRED_QSL_DATA_FIELDS: Array<keyof QslCardData> = [
-  'fromCallsign',
-  'toCallsign',
-  'qsoDateTimeUtc',
-  'band',
-  'mode',
-  'rstSent',
-  'rstReceived',
-];
+/**
+ * Validates the shape of a client-signed transaction payload (the JSON object produced by
+ * `attachSignature` on the client — `{"payload": "<hex>"}`). symqsl only relays this to the
+ * Symbol REST gateway, so it doesn't need to parse the payload itself beyond this shape check.
+ */
+export function requirePayloadObject(value: unknown, fieldName: string): string {
+  if (typeof value !== 'object' || value === null || typeof (value as { payload?: unknown }).payload !== 'string') {
+    throw new ValidationError(`${fieldName} must be an object with a string "payload" field`);
+  }
+  return JSON.stringify(value);
+}
 
-export function requireQslCardData(value: unknown): QslCardData {
+/** Validates the shape of a client-built detached cosignature (`buildQslApprovalCosignature(...).toJson()`). */
+export function requireCosignature(value: unknown): CosignatureJson {
   if (typeof value !== 'object' || value === null) {
-    throw new ValidationError('qslData is required');
+    throw new ValidationError('cosignature is required');
   }
   const data = value as Record<string, unknown>;
-  for (const field of REQUIRED_QSL_DATA_FIELDS) {
-    if (typeof data[field] !== 'string' || data[field] === '') {
-      throw new ValidationError(`qslData.${field} is required`);
-    }
+  if (typeof data.version !== 'string') {
+    throw new ValidationError('cosignature.version must be a string');
   }
-  return data as unknown as QslCardData;
+  requireHexKey(data.signerPublicKey, 'cosignature.signerPublicKey');
+  if (typeof data.signature !== 'string' || !HEX_SIGNATURE_PATTERN.test(data.signature)) {
+    throw new ValidationError('cosignature.signature must be a 128-character hex string');
+  }
+  requireHexKey(data.parentHash, 'cosignature.parentHash');
+  return data as unknown as CosignatureJson;
 }
