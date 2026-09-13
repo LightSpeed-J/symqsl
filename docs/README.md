@@ -4,7 +4,7 @@
 
 | ディレクトリ | 文書 | 主な読者 | 目的 |
 |---|---|---|---|
-| [project-management/](project-management/project-charter.md) | プロジェクト管理文書 | プロジェクト関係者 | プロジェクト自体の目的・スコープ・意思決定・課題を管理する（[品質保証プロセス](project-management/quality-assurance.md)を含む） |
+| [project-management/](project-management/project-charter.md) | プロジェクト管理文書 | プロジェクト関係者 | プロジェクト自体の目的・スコープ・意思決定・課題を管理する（[品質保証プロセス](project-management/quality-assurance.md)・[商品性評価プロセス](project-management/competitiveness-review.md)を含む） |
 | [requirements/](requirements/requirements.md) | 要求仕様書 | 第三者・関係者 | システムの機能概要を第三者にも分かる形で示す |
 | [architecture/](architecture/architecture.md) | アーキテクチャ設計書 | アーキテクト・技術者 | システム構成、成果物の範囲、クラウドへのデプロイ方法、ネットワーク要件など外形を示す |
 | [external-design/](external-design/external-design.md) | 外部設計書 | 連携先の開発者 | ソフトウェアのインタフェース仕様（API仕様）を示す |

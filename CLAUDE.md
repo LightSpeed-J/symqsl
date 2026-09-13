@@ -63,3 +63,7 @@ Routes accept raw private keys in the request body and sign server-side — acce
 ## Quality assurance loop
 
 Before considering a change complete when it touches both code and docs, or when it changes a document other engineers/third parties rely on (`docs/requirements/`, `docs/architecture/`, `docs/external-design/`), run the QA loop defined in `docs/project-management/quality-assurance.md`: invoke the `qa-critic` subagent (never as a `fork` — it must stay independent) with the scope reviewed, triage its findings by severity, fix Critical/High ones, and re-invoke it to check the fix. Stop and escalate to the user — do not keep looping or declare success on your own judgment — once any of that document's termination conditions (T2 round cap, T3 stall, T4 unresolved disagreement) is hit. Log the outcome in that document's QA記録 table.
+
+## Competitiveness review
+
+Separate from the QA loop, `docs/project-management/competitiveness-review.md` defines a one-shot (non-looping) process for judging symqsl against other QSL-confirmation options (LoTW, eQSL, Club Log, etc.) using the `product-critic` subagent (needs `WebSearch`/`WebFetch` — always invoke fresh, never as a `fork`). Run it at major milestones or before a public-release decision (it's release criterion G5 in `docs/project-management/project-charter.md`), not on every change. Triage its prioritized gaps into `todo/` yourself; it never edits files or issues a pass/fail verdict.
