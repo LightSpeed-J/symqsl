@@ -1,0 +1,5 @@
+# This file documents ownership explicitly rather than leaving it implicit — see
+# docs/project-management/sustainability-review.md. There is currently a single owner;
+# CODEOWNERS is here as a foundation for adding co-owners as the project grows.
+
+* @LightSpeed-J

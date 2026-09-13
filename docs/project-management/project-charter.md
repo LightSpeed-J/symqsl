@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書 |
-| バージョン | 0.8.0 |
+| バージョン | 0.9.0 |
 | 最終更新日 | 2026-09-13 |
 | 対象システム | symqsl |
 
@@ -100,7 +100,7 @@ MVPスキャフォールド段階。SYMBOL **テストネット**に接続する
 | G4 | `qa-critic`によるQAサイクルを主要な範囲（コード・全プロジェクト文書）に対して少なくとも一巡実施し、Critical/High指摘が解消されている | [品質保証プロセス](quality-assurance.md) / [TODO-001](../../todo/TODO.md) |
 | G5 | `product-critic`による商品性評価を少なくとも一度実施し、高優先度のギャップについて対応方針（対応する／しない、しない場合の理由）が決まっている | [商品性評価プロセス](competitiveness-review.md) |
 | G6 | `security-critic`によるセキュリティレビューを対象範囲（`client/`の鍵取り扱い、`src/routes/`の入力検証）に対して実施し、Critical/High指摘が解消されている | [セキュリティレビュープロセス](security-review.md) |
-| G7 | CI・`CONTRIBUTING.md`・`SECURITY.md`等、`sustainability-critic`の監査で高優先度とされたOSS持続可能性の仕組みが整っている | [サステナビリティ評価プロセス](sustainability-review.md) |
+| G7 | CI・`CONTRIBUTING.md`・`SECURITY.md`等、`sustainability-critic`の監査で高優先度とされたOSS持続可能性の仕組みが整っている | **達成**（2026-09-13、高優先度3件をTODO-017・018・019で対応）。[サステナビリティ評価プロセス](sustainability-review.md) |
 
 ## 8. 変更履歴
 
@@ -114,3 +114,4 @@ MVPスキャフォールド段階。SYMBOL **テストネット**に接続する
 | 0.6.0 | 2026-09-13 | ディレクター体制を4名に拡張（`security-critic`・`sustainability-critic`を新設）。公開基準にG6・G7を追加、Phase 4のステータスを更新 |
 | 0.7.0 | 2026-09-13 | コーディングスタイル方針の決定を追記（ESLint/Prettier導入、TS7→6.0系への一時ダウングレード） |
 | 0.8.0 | 2026-09-13 | `security-critic`初回レビュー（TODO-011）の結果を反映。R6（相手局コサインの構造的未強制、Critical）を対応済みに、R7・R8（High 2件）を新規追加 |
+| 0.9.0 | 2026-09-13 | `sustainability-critic`初回監査の高優先度ギャップ（CI・CONTRIBUTING.md・SECURITY.md）への対応が完了し、G7を達成に更新 |

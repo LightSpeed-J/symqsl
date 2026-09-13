@@ -68,6 +68,8 @@ npm run client -- get <aggregateTransactionHash> --format adif
 
 進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
 
+貢献方法は[CONTRIBUTING.md](CONTRIBUTING.md)、脆弱性の報告方法は[SECURITY.md](SECURITY.md)を参照してください。
+
 ## セキュリティ上の注意（開発中のMVP scaffold）
 
 秘密鍵はAPIサーバーに送信・保持されません（クライアント側署名、上記参照）。ただし現状は開発・検証用途のMVPであり、接続先は必ずテストネットのままにしてください。本番運用（メインネット・実XYM）に切り替える前には、エンドツーエンドでの実証（[TODO-002](todo/TODO.md)）や認証・認可の追加など、別途の検討が必要です。

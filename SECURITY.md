@@ -1,0 +1,17 @@
+# Security Policy
+
+## Reporting a Vulnerability
+
+Please **do not** open a public GitHub issue for a suspected security vulnerability (e.g. private-key handling in `client/`, transaction validation in `src/routes/`, or anything that could let one party bypass the mutual-confirmation guarantee QSL cards are supposed to provide).
+
+Instead, use GitHub's private vulnerability reporting feature for this repository: go to the **Security** tab → **Advisories** → **Report a vulnerability**. This reaches the maintainer privately, without exposing the report (or any proof-of-concept) publicly before a fix is available.
+
+If that option isn't visible, it means private vulnerability reporting hasn't been enabled for this repository yet — please open a regular issue asking the maintainer to enable it, without including any vulnerability details in that issue.
+
+## Scope
+
+This project currently targets SYMBOL **testnet** only (see `docs/requirements/requirements.md` NFR-1) and is an early-stage MVP scaffold — see `README.md`'s "セキュリティ上の注意" section and `docs/project-management/project-charter.md`'s risk register (`docs/project-management/project-charter.md#6-リスク課題一覧`) for already-known, tracked limitations. Reports about issues already listed there are still welcome, but check first to avoid duplicates.
+
+## Response
+
+There is no formal SLA at this stage (single-maintainer project). Reports will be acknowledged and triaged as soon as reasonably possible.
