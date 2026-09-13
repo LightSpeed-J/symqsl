@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.2.0 |
+| バージョン | 0.3.0 |
 | 最終更新日 | 2026-09-13 |
 | 対象システム | symqsl |
 
@@ -32,6 +32,7 @@ src/
 client/
   facade.ts             SymbolFacadeのシングルトン取得（旧 src/symbol/facade.ts）
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
+  adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
   apiClient.ts            symqsl APIへのfetchラッパー
   keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
   cli.ts                  エントリポイント（create/approve/getサブコマンド）
@@ -80,13 +81,28 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 
 手数料は`calculateTransactionFee(transaction, feeMultiplier)`（`symbol-sdk/symbol`が提供）で算出し、`transaction.fee = new models.Amount(fee)`で設定する。デッドラインは`facade.now().addHours(2).timestamp`で算出（固定2時間）。`CosignatureJson`型はサーバー側`src/symbol/restClient.ts`の同名の型とは独立に、このファイル内で定義している（クライアントはサーバー専用モジュールをimportしない）。
 
-## 5. ユースケース実装（`qsl/qslService.ts`）
+## 5. ADIF変換（`client/adif.ts`）
 
-### 5.1 `getNetworkParams()`
+CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010）。純粋関数のみで構成され、ネットワークI/Oを伴わない。
+
+- `parseAdifRecords(adifText)` — ADIFテキストを`<TAG:LENGTH>VALUE`単位で先頭から走査し、`AdifRecord`（フィールド名を大文字に正規化したオブジェクト）の配列を返す。**`<EOR>`・`<EOH>`はADIF仕様上`:LENGTH`を持たない裸のタグ**であり、実装時に見落として全レコードが0件になるバグを一度作り込んだ（テストで検出・修正済み）。ヘッダー（`<EOH>`より前のフィールド）は破棄する。ヘッダーが無いファイル（先頭が直接`<`で始まる）にも対応する。**`LENGTH`はADIF仕様上バイト数であり、JS文字列の文字数ではない**（日本語等のマルチバイト文字を含む`COMMENT`等で両者は一致しない）。文字数で読み取ると値の境界がずれて後続タグごと壊れうるため、`Buffer.from(adifText, 'utf8')`の`latin1`表現（1バイト=1文字で、タグ構文自体は常にASCIIなので安全）でタグ位置を特定し、値は元のバイト列から`LENGTH`バイトだけ切り出してUTF-8デコードする。`LENGTH`が入力の残りバイト数を超える場合は、サイレントに切り詰めず明確なエラーを送出する（これも上記のバグと同種の「サイレントにレコードが消える」失敗を防ぐため）。`qslCardDataToAdifRecord`側も`value.length`ではなく`Buffer.byteLength(value, 'utf8')`でタグの`LENGTH`を算出する。
+- `qslCardDataFromAdifRecord(record, options?)` — ADIFの標準フィールド名から`QslCardData`への対応:
+  - `CALL`→`toCallsign`、`STATION_CALLSIGN`（無ければ`options.fromCallsign`、両方無ければエラー）→`fromCallsign`。`CALL`は相手局、`STATION_CALLSIGN`は自局なので取り違えないこと。
+  - `QSO_DATE`（YYYYMMDD）＋`TIME_ON`（HHMMまたはHHMMSS、ADIFの日時は仕様上UTC）→`qsoDateTimeUtc`（ISO 8601）。
+  - `BAND`・`MODE`・`RST_SENT`・`RST_RCVD`→`band`・`mode`・`rstSent`・`rstReceived`。`QslCardData`側は自由文字列でバリデーションを持たないため、ADIF標準のバンド表記（例: `"40m"`）と本プロジェクトの既存サンプル表記（例: `"7MHz"`）の変換は行わない。
+  - `MY_GRIDSQUARE`（自局のグリッドロケータ）→`gridLocator`。ADIFの`GRIDSQUARE`（相手局のグリッドロケータ）ではないことに注意（`gridLocator`のドキュメンテーションコメントが「発行局＝自局」を指すため）。
+  - `COMMENT`または`NOTES`→`comment`。
+- `qslCardDataToAdifRecord(data)` — 上記の逆変換。ADIF仕様上ヘッダーは省略可（ファイル先頭が`<`ならヘッダー無しと解釈される）なので、単一レコードのエクスポートにヘッダーは付与しない。
+
+`client/cli.ts`は`create`コマンドで`--qsl-data`の代替として`--adif-file`（＋任意の`--from-callsign`）を受け付け、パース結果が1件でない場合はエラーにする（要求仕様書§6の「複数の交信を束ねた一括発行」除外と整合）。`get`コマンドは`--format adif`で承認済みカードをADIF出力する（未承認の場合はエラー）。
+
+## 6. ユースケース実装（`qsl/qslService.ts`）
+
+### 6.1 `getNetworkParams()`
 
 `networkInfo`から通貨モザイクID・推奨手数料乗数を並行取得し、`config`のハッシュロック量/期間と合わせて返す。クライアントの`GET /network/params`呼び出しに対応する。
 
-### 5.2 `createQslCard(input)`
+### 6.2 `createQslCard(input)`
 
 クライアントが既に構築・署名した`signedHashLockPayload`・`signedAggregatePayload`と、それぞれのハッシュを受け取るだけで、サーバー側でのトランザクション構築・署名・アカウント導出は行わない。
 
@@ -96,15 +112,15 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 
 **設計上の注意**: ハッシュロックが確定する前にアグリゲートボンデッドをアナウンスすると、ノードに拒否される（SYMBOLの仕様）。そのため手順1・2の順序を変えてはならない。
 
-### 5.3 `approveQslCard(cosignature)`
+### 6.3 `approveQslCard(cosignature)`
 
 クライアントが既に構築・署名した`cosignature`をそのまま`announceCosignature`でアナウンスするのみ。対象トランザクションの内容を事前に取得・検証する処理は現状実装していない（利用者が別途`GET /qsl/:hash`等でトランザクション内容を確認してから承認する運用を前提とする）。`cosignature.parentHash`が`:hash`パスパラメータと一致するかどうかは`src/routes/qsl.ts`のハンドラ側で検証する。
 
-### 5.4 `getQslCard(aggregateTransactionHash)`
+### 6.4 `getQslCard(aggregateTransactionHash)`
 
 `getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractQslData`でデコードする。`extractQslData`は確定済みアグリゲートトランザクションのJSON構造（`transaction.transactions[0].transaction.message`）に依存する。埋め込みトランザクションが0本の場合は例外を送出する（本システムは常に1本の埋め込み転送トランザクションを前提とするため、0本は不正な状態とみなす）。
 
-## 6. エラーハンドリング方針
+## 7. エラーハンドリング方針
 
 - `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。
 - `src/routes/validation.ts`は、リクエストボディ・パスパラメータの形式を各ルートハンドラの先頭で検証し、不正な場合は`ValidationError`を送出する。検証対象は、64桁16進数のハッシュ（`requireHexKey`）、署名済みペイロードの形状（`requirePayloadObject`: `{payload: string}`）、デタッチドコサインの形状（`requireCosignature`: `{version, signerPublicKey, signature, parentHash}`、各鍵・ハッシュは64桁16進数、`signature`は128桁16進数）。
@@ -112,12 +128,12 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 - リクエストボディが未指定・非オブジェクトの場合に備え、各ルートハンドラは`requestBody()`（`routes/validation.ts`）で`req.body`を空オブジェクトに正規化してから検証する。これを怠ると、欠落したボディへのプロパティアクセスが`ValidationError`ではなく素の`TypeError`となり、意図せず`502`にマップされてしまう。
 - `validation.ts`が検出しない種類の不正入力（symqslの事前検証を通過したがSymbol REST Gateway側で不正と判断されるもの、例: 署名が対象データと一致しない）は、そのバリデーションエラーをそのまま透過する。
 
-## 7. テスト方針
+## 8. テスト方針
 
-- 現状は`qsl/message.ts`と`routes/validation.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証）のみをvitestで単体テストしている（`qsl/message.test.ts`、`routes/validation.test.ts`）。
+- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換）のみをvitestで単体テストしている（`qsl/message.test.ts`、`routes/validation.test.ts`、`client/adif.test.ts`）。
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 
-## 8. 既知の技術的注意点（`symbol-sdk` v3 固有）
+## 9. 既知の技術的注意点（`symbol-sdk` v3 固有）
 
 `CLAUDE.md`の「symbol-sdk v3 gotchas」セクションと同一内容を正本として管理する。要点のみ再掲:
 
@@ -128,9 +144,10 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 - `SymbolFacade.cosignTransactionHash`は静的メソッド。
 - テストネットの`/network/properties`が返す`currencyMosaicId`はアポストロフィ区切り（例: `"0x72C0'212E'67A0'8BCE"`）を含むため、`BigInt`変換前に除去する。
 
-## 9. 変更履歴
+## 10. 変更履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1.0 | 2026-09-12 | 初版作成 |
 | 0.2.0 | 2026-09-13 | クライアント側署名への移行: `facade.ts`・`transactionBuilder.ts`を`src/symbol/`から`client/`へ移動し、モジュール構成図・§4・§5・§6を更新 |
+| 0.3.0 | 2026-09-13 | ADIFインポート/エクスポート（`client/adif.ts`）を追加。新規§5として挿入し、以降の節番号を1つずつ繰り下げ |

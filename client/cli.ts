@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import type { QslCardData } from '../src/qsl/types.js';
+import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
 import { getNetworkParams, getQslCard, submitApproval, submitQslCard } from './apiClient.js';
 import { getFacade } from './facade.js';
 import { readPrivateKey } from './keyInput.js';
@@ -24,14 +25,33 @@ function parseArgs(args: string[]): { flags: Record<string, string>; positional:
   return { flags, positional };
 }
 
+function loadQslData(flags: Record<string, string>): QslCardData {
+  const qslDataPath = flags['qsl-data'];
+  const adifFilePath = flags['adif-file'];
+  if (Boolean(qslDataPath) === Boolean(adifFilePath)) {
+    throw new Error('create requires exactly one of --qsl-data <file.json> or --adif-file <file.adi>');
+  }
+
+  if (qslDataPath) {
+    return JSON.parse(readFileSync(qslDataPath, 'utf8')) as QslCardData;
+  }
+
+  const records = parseAdifRecords(readFileSync(adifFilePath!, 'utf8'));
+  if (records.length !== 1) {
+    throw new Error(
+      `--adif-file must contain exactly one QSO record (found ${records.length}); symqsl does not support batch creation`,
+    );
+  }
+  return qslCardDataFromAdifRecord(records[0], { fromCallsign: flags['from-callsign'] });
+}
+
 async function runCreate(flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
-  const qslDataPath = flags['qsl-data'];
   const recipientPublicKey = flags['recipient-public-key'];
-  if (!qslDataPath || !recipientPublicKey) {
-    throw new Error('create requires --qsl-data <file.json> and --recipient-public-key <hex>');
+  if (!recipientPublicKey) {
+    throw new Error('create requires --recipient-public-key <hex>');
   }
-  const qslData = JSON.parse(readFileSync(qslDataPath, 'utf8')) as QslCardData;
+  const qslData = loadQslData(flags);
   const senderPrivateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', "Issuing station's private key");
 
   const params = await getNetworkParams(serverUrl);
@@ -86,7 +106,21 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   if (!aggregateTransactionHash) {
     throw new Error('get requires <aggregateTransactionHash>');
   }
-  console.log(JSON.stringify(await getQslCard(serverUrl, aggregateTransactionHash), null, 2));
+  const format = flags.format ?? 'json';
+  if (format !== 'json' && format !== 'adif') {
+    throw new Error(`--format must be "json" or "adif" (got "${format}")`);
+  }
+
+  const card = await getQslCard(serverUrl, aggregateTransactionHash);
+  if (format === 'json') {
+    console.log(JSON.stringify(card, null, 2));
+    return;
+  }
+
+  if (!card.data) {
+    throw new Error(`QSL card ${aggregateTransactionHash} is "${card.state}", not approved — cannot export as ADIF yet`);
+  }
+  process.stdout.write(qslCardDataToAdifRecord(card.data));
 }
 
 async function main(): Promise<void> {
@@ -103,11 +137,14 @@ async function main(): Promise<void> {
     default:
       console.error(
         'Usage:\n' +
-          '  npm run client -- create --qsl-data <file.json> --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
+          '  npm run client -- create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n' +
+          '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>]\n' +
-          '  npm run client -- get <aggregateTransactionHash> [--server <url>]\n' +
+          '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
-          '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.',
+          '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
+          '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
+          'when the ADIF record omits it. --format adif on `get` only works once the card is approved.',
       );
       process.exitCode = 1;
   }

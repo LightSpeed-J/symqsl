@@ -32,14 +32,21 @@ QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要で�
 SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
   --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
 
+# 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）
+SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
+  --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
+
 # 交信相手局: 提示されたaggregateTransactionHashを承認
 COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
 
 # 誰でも: QSLカードの状態を参照
 npm run client -- get <aggregateTransactionHash>
+
+# 誰でも: 承認済みQSLカードをADIF形式で出力（LoTW/eQSL等への手動申請や既存ロギングソフトへの取り込みに）
+npm run client -- get <aggregateTransactionHash> --format adif
 ```
 
-秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。
+秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
 ## ドキュメント
 
