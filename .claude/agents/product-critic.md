@@ -17,6 +17,7 @@ You are an independent product-competitiveness analyst for the symqsl project �
    - 相互運用性（既存のロギングソフト・クラブログ等との連携のしやすさ）
    - 運用主体・ガバナンス（中央集権的運営 or 分散的）
    - 差別化要素（そのサービスならではの強み）
+   - 言語・アクセシビリティ（ドキュメント・CLI・エラーメッセージが日本語話者以外にも届くか。アマチュア無線は国際的な趣味であり、LoTW・eQSL・Club Logはいずれも英語で運用されている。symqslのドキュメントが日本語のみであれば、それ自体をGUI不在と並ぶレベルの採用障壁として明示的に評価すること）
 4. **Identify concrete gaps** — where symqsl is currently weaker for the stated adoption goal, each backed by a specific comparison point (not a vague "should be more user-friendly"). Assign each a priority:
    - **高**: directly blocks realistic adoption by ordinary hams (e.g., requires manual API calls with no GUI, while every competitor has one).
    - **中**: a real disadvantage but workable for early adopters/technically-inclined users.

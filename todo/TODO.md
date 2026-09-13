@@ -8,8 +8,10 @@
 |---|---|---|---|---|---|---|---|
 | TODO-002 | テストネット資金付きアカウントでのE2E実証 | 未着手 | 高 | 2026-09-12 | 2026-09-13 | 実際に資金を持つテストネットアカウントで作成→承認→参照までを一通り実行し、特に確定済みトランザクションからのQSLデータデコード経路（`extractQslData`）を実地検証する。2026-09-13にクライアント側署名（[TODO-003](#完了)）へ移行済みのため、検証対象は新しいCLIクライアント（`npm run client`）経由のフローになる | [プロジェクト管理文書 Phase 3](../docs/project-management/project-charter.md#4-マイルストーン想定) |
 | TODO-004 | ハッシュロック期限切れ時の運用ルール策定 | 未着手 | 低 | 2026-09-12 | 2026-09-12 | 交信相手局が承認しないままハッシュロックが期限切れになった場合の、承認督促や再発行の運用手順を決める | [プロジェクト管理文書 リスクR3](../docs/project-management/project-charter.md#6-リスク課題一覧) |
-| TODO-006 | GitHubリポジトリの公開判断 | 未着手 | 低 | 2026-09-12 | 2026-09-13 | 現在は非公開（プライベート）で運用中。公開判断の目安（G1〜G5）に照らして、公開のタイミングを判断する | [プロジェクト管理文書 7章](../docs/project-management/project-charter.md#7-githubリポジトリの公開基準) |
+| TODO-006 | GitHubリポジトリの公開判断 | 未着手 | 低 | 2026-09-12 | 2026-09-13 | 現在は非公開（プライベート）で運用中。公開判断の目安（7章の公開基準、現在G1〜G7）に照らして、公開のタイミングを判断する | [プロジェクト管理文書 7章](../docs/project-management/project-charter.md#7-githubリポジトリの公開基準) |
 | TODO-007 | `symbol-crypto-wasm-node`のライセンス確認 | 進行中 | 低 | 2026-09-12 | 2026-09-13 | `symbol-sdk`の直接依存だがpackage.json・LICENSEファイルともにライセンス表記がない。ソース（`symbol/symbol`リポジトリの`sdk/javascript/wasm`、Rustクレート）の`Cargo.toml`にも記載なし、リポジトリ自体にルート`LICENSE`も無いことを確認したうえで、upstreamに[symbol/symbol#2188](https://github.com/symbol/symbol/issues/2188)を起票済み。upstreamからの回答待ち | [プロジェクト管理文書 リスクR5](../docs/project-management/project-charter.md#6-リスク課題一覧) |
+| TODO-011 | security-criticサブエージェントの初回実施 | 未着手 | 中 | 2026-09-13 | 2026-09-13 | ディレクター体制の4名拡張に伴い新設した`security-critic`を、`client/`（鍵取り扱い・署名）と`src/routes/`（入力検証）を対象範囲として初めて実際に起動し、[セキュリティレビュープロセス](../docs/project-management/security-review.md)のサイクルを一巡試す | [セキュリティレビュープロセス](../docs/project-management/security-review.md) |
+| TODO-012 | sustainability-criticサブエージェントの初回実施 | 未着手 | 中 | 2026-09-13 | 2026-09-13 | 新設した`sustainability-critic`を初めて実際に起動し、CI・`CONTRIBUTING.md`・`SECURITY.md`の有無、依存パッケージのライセンス健全性を棚卸しする。高優先度ギャップは`todo/`に登録する | [サステナビリティ評価プロセス](../docs/project-management/sustainability-review.md) |
 
 ## 保留
 
