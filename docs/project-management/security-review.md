@@ -66,11 +66,11 @@
 
 | 日付 | 対象範囲 | ラウンド数 | 結果 | Critical/High（発見→解消） | 未解消・エスカレーション |
 |---|---|---|---|---|---|
-| 2026-09-13 | `client/`（鍵取り扱い・署名）、`src/routes/`（入力検証）、ハッシュロック設計、依存パッケージのサプライチェーン。`security-critic`を初めて実際に起動して実施（TODO-011） | 2 | ラウンド1: Critical 1件（`buildQslAggregateBonded`が単一の埋め込み転送のみで構成され、相手局のコサインがSYMBOLプロトコル上構造的に必須になっていなかった。R6として記録）とHigh 2件（`POST /qsl`の未検証中継によるリソース枯渇の可能性／CLIが手数料・ハッシュロック量を無検証で使用。R7・R8として記録）とMedium 1件・Low 2件を発見。Criticalは即時修正（`client/transactionBuilder.ts`に相手局署名の確認応答転送を追加、`client/transactionBuilder.test.ts`で構造を検証）。ラウンド2（再レビュー）: Critical 1件をfirst principlesから再検証・新規テストを実行した上でResolvedと確認。新たにMedium 1件（メインエージェントが、実際のラウンド2レポート受領前に本記録へ「Resolved確認」と先回りして記録していた。QAループの独立性を損なう手順上の問題として指摘。[品質保証プロセス§6](quality-assurance.md#6-終了条件)に再発防止の原則を追記）とLow 2件（`extractQslData`にfixtureベースの単体テストが無かった→即時追加、`src/qsl/qslService.test.ts`／コールサインと公開鍵の対応は暗号学的に検証されない、という既存の信頼モデルの再確認）を発見 | 1件→0件（Critical 1件を即時修正しラウンド2で解消を確認。High 2件は未解消のまま） | **T1（Critical/High 0件）には未到達**（High 2件が残存）。ただしHigh 2件はテストネット限定の現フェーズでは実害が無く、ユーザーの事前承認のもと`todo/`（TODO-015・TODO-016）で継続管理する方針とし、Criticalの解消をもって本ラウンドは終了とする。ラウンド2のMedium 1件は品質保証プロセス文書の改訂で対応済み、Low 2件は`qslService.test.ts`追加で1件対応・1件は記録のみ。TODO-011は完了 |
+| 2026-09-13 | `client/`（鍵取り扱い・署名）、`src/routes/`（入力検証）、ハッシュロック設計、依存パッケージのサプライチェーン。`security-critic`を初めて実際に起動して実施（TODO-011） | 2 | ラウンド1: Critical 1件（`buildQslAggregateBonded`が単一の埋め込み転送のみで構成され、相手局のコサインがSYMBOLプロトコル上構造的に必須になっていなかった。R6として記録）とHigh 2件（`POST /qsl`の未検証中継によるリソース枯渇の可能性／CLIが手数料・ハッシュロック量を無検証で使用。R7・R8として記録）とMedium 1件（不正な秘密鍵入力時、SDKのエラーメッセージに鍵の断片が漏れうる）・Low 2件（ADIFパースでの`__proto__`キー代入パターン／`express.json()`のボディサイズ上限未設定）を発見。Criticalは即時修正（`client/transactionBuilder.ts`に相手局署名の確認応答転送を追加、`client/transactionBuilder.test.ts`で構造を検証）。ラウンド1のMedium/Low 3件は`todo/`（TODO-020・TODO-021・TODO-022）に登録し対応は別途行う。ラウンド2（再レビュー）: Critical 1件をfirst principlesから再検証・新規テストを実行した上でResolvedと確認。新たにMedium 1件（メインエージェントが、実際のラウンド2レポート受領前に本記録へ「Resolved確認」と先回りして記録していた。QAループの独立性を損なう手順上の問題として指摘。[品質保証プロセス§6](quality-assurance.md#6-終了条件)に再発防止の原則を追記）とLow 2件（`extractQslData`にfixtureベースの単体テストが無かった→即時追加、`src/qsl/qslService.test.ts`／コールサインと公開鍵の対応は暗号学的に検証されない、という既存の信頼モデルの再確認）を発見 | 1件→0件（Critical 1件を即時修正しラウンド2で解消を確認。High 2件は未解消のまま） | **T1（Critical/High 0件）には未到達**（High 2件が残存）。ただしHigh 2件はテストネット限定の現フェーズでは実害が無く、ユーザーの事前承認のもと`todo/`（TODO-015・TODO-016）で継続管理する方針とし、Criticalの解消をもって本ラウンドは終了とする。ラウンド2のMedium 1件は品質保証プロセス文書の改訂で対応済み、Low 2件は`qslService.test.ts`追加で1件対応・1件は記録のみ。TODO-011は完了 |
 
 ## 9. 変更履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1.0 | 2026-09-13 | 初版作成 |
-| 0.2.0 | 2026-09-13 | `security-critic`初回実施（TODO-011）の2ラウンドの結果を記録 |
+| 0.2.0 | 2026-09-13 | `security-critic`初回実施（TODO-011）の2ラウンドの結果を記録。ラウンド1のMedium/Low 3件をTODO-020〜022として追跡 |
