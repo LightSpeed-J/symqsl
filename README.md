@@ -25,6 +25,8 @@ npm run dev
 - `npm run lint` / `npm run lint:fix` — ESLint（型情報を使った規則を含む）によるコード品質チェック
 - `npm run format` / `npm run format:check` — Prettierによるフォーマット統一（対象はソースコードのみ、ドキュメントは対象外）
 
+上記のtypecheck・lint・format:check・test・buildは、`main`へのpushおよびすべてのPull Requestで[GitHub Actions](.github/workflows/ci.yml)により自動実行されます。
+
 ## CLIクライアント（`client/`）
 
 QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要です。秘密鍵はAPIサーバーには一切送信されず、同梱のCLIクライアントがローカル環境でトランザクションを構築・署名してからAPIサーバーに送信します。

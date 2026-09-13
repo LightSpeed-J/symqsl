@@ -31,6 +31,8 @@ npm run format:check      # prettier --check .
 
 `.env` (copy from `.env.example`) configures `SYMBOL_NODE_URL`, `PORT`, `HASH_LOCK_AMOUNT_XYM`, `HASH_LOCK_DURATION_BLOCKS`.
 
+`.github/workflows/ci.yml` runs `typecheck`, `typecheck:client`, `lint`, `format:check`, `test`, and `build` automatically on every push to `main` and every PR — this doesn't replace running them yourself before committing, but is the mechanical backstop `sustainability-critic` flagged as missing (TODO-017).
+
 ## Coding style
 
 Code should follow the idiomatic style and effective feature use recommended for whatever language it's written in — this is checked two ways: mechanically by ESLint (`typescript-eslint`'s type-checked rule sets) + Prettier, and by `qa-critic`'s "Idiomatic style & effective language use" review angle for what a linter can't pattern-match (e.g. reaching for `any` where the type system already has the answer). Run `npm run lint` and `npm run format:check` before considering TypeScript changes done. See `docs/internal-design/internal-design.md` §10 for the full policy, including why `typescript` is pinned to `~6.0.3` rather than the newer native-compiler 7.x line (`typescript-eslint` doesn't support TS 7 yet).
