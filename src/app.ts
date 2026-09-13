@@ -13,8 +13,13 @@ export function createApp() {
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     console.error(error);
     let status = 502;
+    const clientErrorStatus = (error as { status?: unknown }).status;
     if (error instanceof SymbolRestError) status = error.status;
     else if (error instanceof ValidationError) status = 400;
+    // express.json() throws a SyntaxError with `status: 400` for malformed request bodies.
+    else if (typeof clientErrorStatus === 'number' && clientErrorStatus >= 400 && clientErrorStatus < 500) {
+      status = clientErrorStatus;
+    }
     res.status(status).json({ error: error instanceof Error ? error.message : 'Unknown error' });
   };
   app.use(handleError);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { requireHexKey, requireQslCardData, ValidationError } from './validation.js';
+import { requestBody, requireHexKey, requireQslCardData, ValidationError } from './validation.js';
 
 const VALID_QSL_DATA = {
   fromCallsign: 'JA1ZZZ',
@@ -40,5 +40,19 @@ describe('requireQslCardData', () => {
   it.each(Object.keys(VALID_QSL_DATA))('rejects a missing %s field', (field) => {
     const { [field]: _omitted, ...incomplete } = VALID_QSL_DATA;
     expect(() => requireQslCardData(incomplete)).toThrow(ValidationError);
+  });
+});
+
+describe('requestBody', () => {
+  it('passes through a plain object body', () => {
+    expect(requestBody({ a: 1 })).toEqual({ a: 1 });
+  });
+
+  it.each([
+    ['undefined (no body sent)', undefined],
+    ['null', null],
+    ['a string (wrong content-type)', 'not json'],
+  ])('normalizes %s to an empty object', (_label, value) => {
+    expect(requestBody(value)).toEqual({});
   });
 });

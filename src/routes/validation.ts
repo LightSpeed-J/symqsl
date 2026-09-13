@@ -8,6 +8,11 @@ export class ValidationError extends Error {
   }
 }
 
+/** Normalizes a request body to a plain object, since a missing/empty body leaves `req.body` undefined. */
+export function requestBody(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
 const HEX_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 export function requireHexKey(value: unknown, fieldName: string): string {

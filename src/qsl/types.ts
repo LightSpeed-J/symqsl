@@ -29,3 +29,12 @@ export interface QslCardView {
   confirmedAtHeight?: string;
   data?: QslCardData;
 }
+
+/**
+ * Acknowledges that an approval cosignature was submitted — distinct from `QslCardState`, which
+ * describes the card's on-chain status rather than the outcome of this one submission call.
+ */
+export interface ApproveQslCardResult {
+  aggregateTransactionHash: string;
+  state: 'cosignature_submitted';
+}

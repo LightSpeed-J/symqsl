@@ -64,7 +64,7 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 | 関数 | 役割 |
 |---|---|
 | `accountFromPrivateKey(facade, privateKeyHex)` | 秘密鍵から`SymbolAccount`を導出 |
-| `buildQslAggregateBonded(...)` | QSLデータを埋め込んだ`transfer_transaction_v1`を1本作成し、`aggregate_bonded_transaction_v2`にラップして発行局が署名。戻り値は`{payloadJson, hash}` |
+| `buildQslAggregateBonded(...)` | QSLデータを埋め込んだ`transfer_transaction_v1`を1本作成し、`aggregate_bonded_transaction_v3`（V1/V2は非推奨のため最新版を使用）にラップして発行局が署名。戻り値は`{payloadJson, hash}` |
 | `buildHashLockTransaction(...)` | `hash_lock_transaction_v1`を作成・署名。`mosaic`には通貨モザイクID、`hash`には対象アグリゲートのハッシュを指定 |
 | `buildQslApprovalCosignature(...)` | `SymbolFacade.cosignTransactionHash`（静的メソッド）でデタッチドコサインを生成し、`.toJson()`でREST送信用オブジェクトに変換 |
 
@@ -96,12 +96,13 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 
 - `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。
 - `src/routes/validation.ts`は、リクエストボディ・パスパラメータの形式（64桁16進数の鍵・ハッシュ、`qslData`の必須フィールド）を各ルートハンドラの先頭で検証し、不正な場合は`ValidationError`を送出する。
-- `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を返し、それ以外の例外は`502`にマップする。
+- `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を、`error.status`が4xxの数値であれば（`express.json()`が不正なJSON構文に対して送出する`SyntaxError`など）そのステータスを返し、それ以外の例外は`502`にマップする。
+- リクエストボディが未指定・非オブジェクトの場合に備え、各ルートハンドラは`requestBody()`（`routes/validation.ts`）で`req.body`を空オブジェクトに正規化してから検証する。これを怠ると、欠落したボディへのプロパティアクセスが`ValidationError`ではなく素の`TypeError`となり、意図せず`502`にマップされてしまう。
 - `validation.ts`が検出しない種類の不正入力（symqslの事前検証を通過したがSymbol REST Gateway側で不正と判断されるもの）は、そのバリデーションエラーをそのまま透過する。
 
 ## 7. テスト方針
 
-- 現状は`qsl/message.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード）のみをvitestで単体テストしている（`qsl/message.test.ts`）。
+- 現状は`qsl/message.ts`と`routes/validation.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証）のみをvitestで単体テストしている（`qsl/message.test.ts`、`routes/validation.test.ts`）。
 - `symbol/`層・`qslService.ts`はSYMBOLテストネットへの実通信を伴うため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 
 ## 8. 既知の技術的注意点（`symbol-sdk` v3 固有）
