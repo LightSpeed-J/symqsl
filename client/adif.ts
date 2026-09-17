@@ -25,7 +25,11 @@ export function parseAdifRecords(adifText: string): AdifRecord[] {
   const buffer = Buffer.from(adifText, 'utf8');
   const byteView = buffer.toString('latin1');
   const records: AdifRecord[] = [];
-  let current: AdifRecord = {};
+  // Field names come straight from the input and could be `__proto__` (or any other name that
+  // collides with `Object.prototype`); a plain `{}` would let such a field silently reinterpret
+  // the record's prototype instead of storing a value. A null-prototype object rules that out
+  // structurally rather than relying on every consumer to special-case the key.
+  let current: AdifRecord = Object.create(null) as AdifRecord;
   let index = 0;
 
   while (index < byteView.length) {
@@ -53,9 +57,9 @@ export function parseAdifRecords(adifText: string): AdifRecord[] {
 
     if (name === 'EOR') {
       records.push(current);
-      current = {};
+      current = Object.create(null) as AdifRecord;
     } else if (name === 'EOH') {
-      current = {};
+      current = Object.create(null) as AdifRecord;
     } else {
       current[name] = value;
     }

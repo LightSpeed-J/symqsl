@@ -64,3 +64,24 @@ describe('buildQslAggregateBonded', () => {
     expect(acknowledgementTransfer.mosaics).toEqual([]);
   });
 });
+
+describe('accountFromPrivateKey', () => {
+  it('rejects a malformed private key with a generic message, not the SDK own exception', () => {
+    // Regression test for a Medium security finding (security-critic, 2026-09-13): symbol-sdk's
+    // own `PrivateKey` constructor includes a fragment of the offending input in its error message,
+    // which would otherwise leak into terminal output via `cli.ts`'s top-level `main().catch`.
+    const facade = getFacade();
+    const malformedKey = 'not-a-valid-hex-private-key';
+
+    let thrown: unknown;
+    try {
+      accountFromPrivateKey(facade, malformedKey);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe('Invalid private key format');
+    expect((thrown as Error).message).not.toContain(malformedKey);
+  });
+});

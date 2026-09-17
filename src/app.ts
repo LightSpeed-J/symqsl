@@ -6,7 +6,11 @@ import { SymbolRestError } from './symbol/restClient.js';
 
 export function createApp() {
   const app = express();
-  app.use(express.json());
+  // Signed transaction payloads (POST /qsl, POST /qsl/:hash/approve) top out at a few KB — a Symbol
+  // transfer message caps at 1023 bytes, hex-encoded to ~2KB, plus aggregate/hash-lock overhead.
+  // Explicitly capping well below express.json()'s 100kb default shrinks the blast radius of the
+  // unauthenticated-relay resource-exhaustion risk tracked as R7/TODO-015.
+  app.use(express.json({ limit: '20kb' }));
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/network/params', async (_req, res, next) => {

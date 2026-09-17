@@ -57,6 +57,19 @@ describe('parseAdifRecords', () => {
     expect(() => parseAdifRecords('<CALL:100>JA1ZZZ<EOR>')).toThrow(/CALL/);
     expect(() => parseAdifRecords('<CALL:100>JA1ZZZ<EOR>')).toThrow(/length/i);
   });
+
+  it('returns records with no prototype chain, closing off __proto__-style key handling structurally', () => {
+    // Regression test for a Low security finding (security-critic, 2026-09-13): ADIF field names
+    // come straight from the input file and are used as plain object keys. Field names are
+    // upper-cased before use here (`__proto__` -> `__PROTO__`), which happens to already keep the
+    // literal `__proto__` key out of reach today, but that's an incidental side effect of case
+    // normalization, not a deliberate defense — a null-prototype record removes the special
+    // `__proto__` accessor from the chain entirely, so no future change to the parsing logic (or
+    // any other code that builds an `AdifRecord`) can reintroduce this class of bug.
+    const [record] = parseAdifRecords('<CALL:3>AAA<EOR>');
+    expect(Object.getPrototypeOf(record)).toBeNull();
+    expect(record.CALL).toBe('AAA');
+  });
 });
 
 describe('qslCardDataFromAdifRecord', () => {

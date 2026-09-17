@@ -20,8 +20,20 @@ function applyFee(transaction: sc.Transaction, feeMultiplier: bigint): void {
   transaction.fee = new sc.Amount(calculateTransactionFee(transaction, Number(feeMultiplier)));
 }
 
+/**
+ * Wraps `PrivateKey` construction so a malformed hex string never reaches the caller as-is:
+ * symbol-sdk's own exception for an invalid private key includes a short fragment of the offending
+ * input in its message, which would otherwise leak into terminal output via `cli.ts`'s top-level
+ * `main().catch`.
+ */
 export function accountFromPrivateKey(facade: SymbolFacade, privateKeyHex: string) {
-  return facade.createAccount(new PrivateKey(privateKeyHex));
+  let privateKey: PrivateKey;
+  try {
+    privateKey = new PrivateKey(privateKeyHex);
+  } catch {
+    throw new Error('Invalid private key format');
+  }
+  return facade.createAccount(privateKey);
 }
 
 export interface BuiltTransaction {

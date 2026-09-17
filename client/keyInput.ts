@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
  */
 export async function readPrivateKey(envVarName: string, promptLabel: string): Promise<string> {
   const fromEnv = process.env[envVarName];
-  if (fromEnv) return fromEnv;
+  if (fromEnv) return fromEnv.trim();
   return promptMasked(`${promptLabel} (input hidden): `);
 }
 
