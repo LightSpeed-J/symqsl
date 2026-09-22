@@ -18,6 +18,20 @@ export interface QslCardData {
   gridLocator?: string;
   /** Free-form remarks. */
   comment?: string;
+  /** Exact operating frequency in MHz (e.g. "14.195"), if known — more precise than `band` alone.
+   * Mirrors ADIF's `FREQ` value as-is; no unit conversion or validation is performed. */
+  frequencyMhz?: string;
+  /** DXCC entity of the sending station, if known. Mirrors ADIF's `MY_DXCC` value as-is (the
+   * *own*-station field, not the unprefixed `DXCC`, which describes the contacted station) —
+   * typically the numeric ADIF DXCC entity code from a logging program's export. Not derived from
+   * the callsign, since that's ambiguous for special-event/deleted/disputed entities. */
+  dxccEntity?: string;
+  /** CQ zone of the sending station, if known. Mirrors ADIF's `MY_CQ_ZONE` value as-is (not the
+   * unprefixed `CQZ`, which describes the contacted station). */
+  cqZone?: string;
+  /** ITU zone of the sending station, if known. Mirrors ADIF's `MY_ITU_ZONE` value as-is (not the
+   * unprefixed `ITUZ`, which describes the contacted station). */
+  ituZone?: string;
 }
 
 export type QslCardState = 'awaiting_approval' | 'approved' | 'rejected_or_expired';

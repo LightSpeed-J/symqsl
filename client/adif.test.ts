@@ -117,6 +117,24 @@ describe('qslCardDataFromAdifRecord', () => {
       expect(() => qslCardDataFromAdifRecord(record)).toThrow(field);
     },
   );
+
+  it('maps DXpedition-relevant fields (FREQ, MY_DXCC, MY_CQ_ZONE, MY_ITU_ZONE) when present', () => {
+    // MY_DXCC/MY_CQ_ZONE/MY_ITU_ZONE (own station), not ADIF's unprefixed DXCC/CQZ/ITUZ (the
+    // *contacted* station, paired with CALL) — a real 3Y0J-authored ADIF export would carry 3Y0J's
+    // own entity/zone (Bouvet Island, 508/38/67) under the MY_-prefixed fields, and JA2YYY's under
+    // the unprefixed ones. Regression test for a Critical finding (qa-critic, 2026-09-22): the
+    // first implementation read/wrote the unprefixed (contacted-station) fields, which would have
+    // silently embedded the wrong station's DXCC entity/zone into every QSL card built this way.
+    const [record] = parseAdifRecords(
+      '<STATION_CALLSIGN:4>3Y0J<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW' +
+        '<RST_SENT:3>599<RST_RCVD:3>599<FREQ:5>7.025<MY_DXCC:3>508<MY_CQ_ZONE:2>38<MY_ITU_ZONE:2>67<EOR>',
+    );
+    const data = qslCardDataFromAdifRecord(record);
+    expect(data.frequencyMhz).toBe('7.025');
+    expect(data.dxccEntity).toBe('508');
+    expect(data.cqZone).toBe('38');
+    expect(data.ituZone).toBe('67');
+  });
 });
 
 describe('qslCardDataToAdifRecord', () => {
@@ -157,6 +175,27 @@ describe('qslCardDataToAdifRecord', () => {
     expect(qslCardDataFromAdifRecord(record)).toEqual(data);
   });
 
+  it('round-trips DXpedition-relevant fields (frequencyMhz, dxccEntity, cqZone, ituZone)', () => {
+    const data: QslCardData = {
+      fromCallsign: '3Y0J',
+      toCallsign: 'JA2YYY',
+      qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+      band: '40m',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+      frequencyMhz: '7.025',
+      dxccEntity: '508',
+      cqZone: '38',
+      ituZone: '67',
+    };
+
+    const adifText = qslCardDataToAdifRecord(data);
+    const [record] = parseAdifRecords(adifText);
+
+    expect(qslCardDataFromAdifRecord(record)).toEqual(data);
+  });
+
   it('omits optional fields that are absent, without emitting empty tags', () => {
     const data: QslCardData = {
       fromCallsign: 'JA1ZZZ',
@@ -171,5 +210,9 @@ describe('qslCardDataToAdifRecord', () => {
     const adifText = qslCardDataToAdifRecord(data);
     expect(adifText).not.toContain('MY_GRIDSQUARE');
     expect(adifText).not.toContain('COMMENT');
+    expect(adifText).not.toContain('FREQ');
+    expect(adifText).not.toContain('MY_DXCC');
+    expect(adifText).not.toContain('MY_CQ_ZONE');
+    expect(adifText).not.toContain('MY_ITU_ZONE');
   });
 });

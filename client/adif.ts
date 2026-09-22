@@ -96,9 +96,15 @@ function isoToAdifDateTime(qsoDateTimeUtc: string): { qsoDate: string; timeOn: s
  * Likewise `gridLocator` (documented as the *issuing* station's grid) maps from `MY_GRIDSQUARE`,
  * not ADIF's `GRIDSQUARE` (which is the contacted station's grid).
  *
- * `band`/`mode`/`rstSent`/`rstReceived` are passed through as-is: `QslCardData` treats them as
- * free-form strings with no validation, so no attempt is made to normalize ADIF's band names
- * (e.g. "40m") against this project's own example format (e.g. "7MHz").
+ * `band`/`mode`/`rstSent`/`rstReceived`/`frequencyMhz` are passed through as-is: `QslCardData`
+ * treats them as free-form strings with no validation, so no attempt is made to normalize ADIF's
+ * band names (e.g. "40m") against this project's own example format (e.g. "7MHz"). `dxccEntity`/
+ * `cqZone`/`ituZone` are likewise taken as-is, and — like `gridLocator`/`MY_GRIDSQUARE` above —
+ * come from ADIF's `MY_`-prefixed (own-station) fields, not the unprefixed ones (which describe
+ * the *contacted* station, paired with `CALL`): `MY_DXCC`, `MY_CQ_ZONE`, `MY_ITU_ZONE`. No attempt
+ * is made to derive them from the callsign either — deriving a DXCC entity from a callsign prefix
+ * is ambiguous for special-event/deleted/disputed entities, which is exactly the DXpedition case
+ * these fields exist for.
  */
 export function qslCardDataFromAdifRecord(record: AdifRecord, options: { fromCallsign?: string } = {}): QslCardData {
   for (const field of REQUIRED_ADIF_FIELDS) {
@@ -124,6 +130,10 @@ export function qslCardDataFromAdifRecord(record: AdifRecord, options: { fromCal
   if (record.MY_GRIDSQUARE) data.gridLocator = record.MY_GRIDSQUARE;
   const comment = record.COMMENT || record.NOTES;
   if (comment) data.comment = comment;
+  if (record.FREQ) data.frequencyMhz = record.FREQ;
+  if (record.MY_DXCC) data.dxccEntity = record.MY_DXCC;
+  if (record.MY_CQ_ZONE) data.cqZone = record.MY_CQ_ZONE;
+  if (record.MY_ITU_ZONE) data.ituZone = record.MY_ITU_ZONE;
   return data;
 }
 
@@ -141,6 +151,10 @@ export function qslCardDataToAdifRecord(data: QslCardData): string {
     ['RST_RCVD', data.rstReceived],
     ['MY_GRIDSQUARE', data.gridLocator],
     ['COMMENT', data.comment],
+    ['FREQ', data.frequencyMhz],
+    ['MY_DXCC', data.dxccEntity],
+    ['MY_CQ_ZONE', data.cqZone],
+    ['MY_ITU_ZONE', data.ituZone],
   ];
 
   const tags = fields

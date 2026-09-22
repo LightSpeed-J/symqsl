@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.6.0 |
+| バージョン | 0.7.0 |
 | 最終更新日 | 2026-09-22 |
 | 対象システム | symqsl |
 
@@ -110,6 +110,8 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
   - `BAND`・`MODE`・`RST_SENT`・`RST_RCVD`→`band`・`mode`・`rstSent`・`rstReceived`。`QslCardData`側は自由文字列でバリデーションを持たないため、ADIF標準のバンド表記（例: `"40m"`）と本プロジェクトの既存サンプル表記（例: `"7MHz"`）の変換は行わない。
   - `MY_GRIDSQUARE`（自局のグリッドロケータ）→`gridLocator`。ADIFの`GRIDSQUARE`（相手局のグリッドロケータ）ではないことに注意（`gridLocator`のドキュメンテーションコメントが「発行局＝自局」を指すため）。
   - `COMMENT`または`NOTES`→`comment`。
+  - `FREQ`→`frequencyMhz`（`FREQ`はADIF上、送信局・受信局の区別を持たない項目）。
+  - `MY_DXCC`・`MY_CQ_ZONE`・`MY_ITU_ZONE`→`dxccEntity`・`cqZone`・`ituZone`（いずれも任意項目）。`MY_GRIDSQUARE`と同様、ADIFの`MY_`接頭辞付き項目（自局側）を使う——接頭辞無しの`DXCC`・`CQZ`・`ITUZ`は`CALL`と対になる**相手局側**の項目であり、取り違えると実際のDXペディション局が自局のADIFをエクスポートした際に相手局側のエンティティ・ゾーンが自局のものとして記録されてしまう（2026-09-22、`qa-critic`のCritical指摘で発覚・是正）。DXペディション運用でDXCC/ゾーン別の賞への申請時にコールサインからの自動判定では曖昧になりうる（特別記念局・抹消エンティティ・係争地域等）ため、コールサインからの導出は行わず、ADIF側の値をそのまま透過する。通常のQSOでは省略してよい
 - `qslCardDataToAdifRecord(data)` — 上記の逆変換。ADIF仕様上ヘッダーは省略可（ファイル先頭が`<`ならヘッダー無しと解釈される）なので、単一レコードのエクスポートにヘッダーは付与しない。
 
 `client/cli.ts`は`create`コマンドで`--qsl-data`の代替として`--adif-file`（＋任意の`--from-callsign`）を受け付け、パース結果が1件でない場合はエラーにする（要求仕様書§6の「複数の交信を束ねた一括発行」除外と整合）。`get`コマンドは`--format adif`で承認済みカードをADIF出力する（未承認の場合はエラー）。
@@ -237,3 +239,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.4.0 | 2026-09-13 | コーディングスタイル方針（新規§10）を追加。ESLint（`typescript-eslint`）・Prettier導入、および`typescript-eslint`のTS7非対応に伴う`typescript`の6.0系への一時ダウングレードを記録 |
 | 0.5.0 | 2026-09-13 | Critical修正: `buildQslAggregateBonded`に相手局を署名者とする確認応答用の埋め込みトランザクションを追加し、相手局のコサインを構造的に必須化（`security-critic`初回レビューのCritical指摘対応）。§4・§6.4・§7を更新、`client/transactionBuilder.test.ts`を新規追加。ラウンド2レビューのLow指摘を受け、`extractQslData`のfixtureテスト（`qslService.test.ts`）も追加 |
 | 0.6.0 | 2026-09-22 | サーバー・クライアント間認証とアカウントレジストリの実装完了（TODO-028）を反映。新規§7「HTTPリクエスト署名の検証（`src/auth/`）」を挿入し、以降の節番号を1つずつ繰り下げ（旧§7〜§11 → §8〜§12）。§1のモジュール構成図に`src/http/`・`src/auth/`・`client/httpSignature.ts`を追加し、「client/がsrc/から借用するファイル」を2つから4つに更新。§8（旧§7）に新しいエラークラス、§9（旧§8）に新しいテストファイルを追記 |
+| 0.7.0 | 2026-09-22 | DXペディション向けの任意項目（`frequencyMhz`・`dxccEntity`・`cqZone`・`ituZone`）のADIF対応関係を§5に追記 |
