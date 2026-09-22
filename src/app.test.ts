@@ -1,12 +1,18 @@
+import { generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { CreateAppOverrides } from './app.js';
 import { createApp } from './app.js';
+import { computeContentDigestHeader } from './http/contentDigest.js';
+import { buildSignatureBase, formatSignatureInputValue } from './http/signatureBase.js';
 
-/** Starts `createApp()` on an ephemeral port and returns its base URL. */
-function startServer(): Promise<{ server: Server; baseUrl: string }> {
+/** Starts `createApp()` on an ephemeral port and returns its base URL. Defaults the account
+ * registry to an in-memory SQLite database so tests never touch the real filesystem (production's
+ * default `./data/accounts.sqlite` is only appropriate outside tests). */
+function startServer(overrides: CreateAppOverrides = {}): Promise<{ server: Server; baseUrl: string }> {
   return new Promise((resolve) => {
-    const server = createApp().listen(0, () => {
+    const server = createApp({ accountRegistryDbPath: ':memory:', ...overrides }).listen(0, () => {
       const { port } = server.address() as AddressInfo;
       resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
     });
@@ -17,6 +23,30 @@ function stopServer(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
+}
+
+/** Builds a genuinely valid set of RFC-9421-subset headers for `method`/`path`/`body`, exercising
+ * the same shared `src/http/signatureBase.ts` the real client (`client/httpSignature.ts`) uses —
+ * this is what actually needs to agree byte-for-byte between client and server, independent of
+ * which side happens to call it. */
+function buildValidSignatureHeaders(method: string, path: string, body: string): Record<string, string> {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const keyid = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
+  const contentDigest = computeContentDigestHeader(Buffer.from(body));
+  const params = {
+    created: Math.floor(Date.now() / 1000),
+    nonce: randomBytes(18).toString('base64'),
+    keyid,
+    alg: 'ed25519' as const,
+  };
+  const base = buildSignatureBase({ method, path, contentDigest, params });
+  const signature = cryptoSign(null, Buffer.from(base), privateKey);
+
+  return {
+    'Content-Digest': contentDigest,
+    'Signature-Input': `sig1=${formatSignatureInputValue(params)}`,
+    Signature: `sig1=:${signature.toString('base64')}:`,
+  };
 }
 
 describe('createApp request body size limit', () => {
@@ -60,5 +90,139 @@ describe('createApp request body size limit', () => {
     // Missing required fields -> 400 (ValidationError), never 413: confirms the limit doesn't
     // interfere with ordinary, correctly-sized requests.
     expect(res.status).toBe(400);
+  });
+});
+
+describe('createApp request signature authentication (TODO-028)', () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    if (server) {
+      await stopServer(server);
+      server = undefined;
+    }
+  });
+
+  it('observation mode (default): an unsigned POST /qsl still reaches normal validation, never 401', async () => {
+    const started = await startServer(); // authMode defaults to config.authMode ("observation")
+    server = started.server;
+
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(400); // ValidationError for missing fields, not 401
+  });
+
+  it('required mode: a POST /qsl with no signature headers is rejected with a generic 401', async () => {
+    const started = await startServer({ authMode: 'required' });
+    server = started.server;
+
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Authentication failed');
+  });
+
+  it('required mode: a bad signature is rejected with the exact same generic 401 message (no info leak)', async () => {
+    const started = await startServer({ authMode: 'required' });
+    server = started.server;
+    const body = JSON.stringify({});
+    const headers = buildValidSignatureHeaders('POST', '/qsl', body);
+    headers.Signature = headers.Signature.slice(0, -3) + 'AAA:'; // corrupt the signature
+
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body,
+    });
+
+    expect(res.status).toBe(401);
+    const responseBody = (await res.json()) as { error: string };
+    expect(responseBody.error).toBe('Authentication failed');
+  });
+
+  it('required mode: a genuinely valid signature passes auth and reaches normal validation (regression for req.path vs req.originalUrl)', async () => {
+    const started = await startServer({ authMode: 'required' });
+    server = started.server;
+    const body = JSON.stringify({});
+    const headers = buildValidSignatureHeaders('POST', '/qsl', body);
+
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body,
+    });
+
+    // If the middleware built `@path` from the mount-relative `req.path` ("/") instead of
+    // `req.originalUrl` ("/qsl"), this genuinely valid signature would fail verification and this
+    // would come back 401 instead of reaching the normal 400 (missing fields) response.
+    expect(res.status).toBe(400);
+  });
+
+  it('GET /qsl/:hash stays unauthenticated regardless of AUTH_MODE', async () => {
+    const started = await startServer({ authMode: 'required' });
+    server = started.server;
+
+    const res = await fetch(`${started.baseUrl}/qsl/${'a'.repeat(64)}`);
+
+    expect(res.status).not.toBe(401);
+  });
+});
+
+describe('createApp rate limiting', () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    if (server) {
+      await stopServer(server);
+      server = undefined;
+    }
+  });
+
+  it('returns 429 once the per-minute budget is exceeded', async () => {
+    const started = await startServer({ rateLimitPerMinute: 1 });
+    server = started.server;
+    const requestInit = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) };
+
+    const first = await fetch(`${started.baseUrl}/qsl`, requestInit);
+    const second = await fetch(`${started.baseUrl}/qsl`, requestInit);
+
+    expect(first.status).not.toBe(429);
+    expect(second.status).toBe(429);
+  });
+
+  it('gives POST /qsl and POST /accounts independent budgets (regression: they must not share one limiter instance)', async () => {
+    // Regression test for a Low security finding (security-critic, TODO-028 round 1): app.ts
+    // originally passed the *same* FixedWindowRateLimiter instance to both routers, so an
+    // anonymous (IP-keyed) caller's /qsl and /accounts traffic silently shared one budget. Fixed by
+    // constructing two separate instances — this test exercises the real createApp() wiring (not a
+    // hand-built router, as src/routes/accounts.test.ts uses) to catch a future regression where
+    // that separation is accidentally undone.
+    const started = await startServer({ rateLimitPerMinute: 1 });
+    server = started.server;
+    const qslRequestInit = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    };
+    const accountsRequestInit = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicKey: 'a'.repeat(64) }),
+    };
+
+    const qslResponse = await fetch(`${started.baseUrl}/qsl`, qslRequestInit); // exhausts /qsl's budget
+    const accountsResponse = await fetch(`${started.baseUrl}/accounts`, accountsRequestInit);
+
+    expect(qslResponse.status).not.toBe(429);
+    expect(accountsResponse.status).not.toBe(429); // unaffected by /qsl's exhausted budget
   });
 });

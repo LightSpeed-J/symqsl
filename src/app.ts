@@ -1,16 +1,59 @@
 import express, { type ErrorRequestHandler } from 'express';
+import { createAccountRegistry } from './auth/accountRegistry.js';
+import { createRequireSignedRequest, type AuthMode } from './auth/middleware.js';
+import { NonceCache } from './auth/nonceCache.js';
+import { FixedWindowRateLimiter } from './auth/rateLimiter.js';
+import './auth/requestContext.js'; // side effect: Express.Request augmentation (rawBody, auth)
+import { config } from './config.js';
 import { getNetworkParams } from './qsl/qslService.js';
-import { qslRouter } from './routes/qsl.js';
+import { createAccountsRouter } from './routes/accounts.js';
+import { createQslRouter } from './routes/qsl.js';
 import { ValidationError } from './routes/validation.js';
 import { SymbolRestError } from './symbol/restClient.js';
 
-export function createApp() {
+export interface CreateAppOverrides {
+  authMode?: AuthMode;
+  accountRegistryDbPath?: string;
+  rateLimitPerMinute?: number;
+  authReplayWindowSeconds?: number;
+  authChallengeExpirySeconds?: number;
+}
+
+export function createApp(overrides: CreateAppOverrides = {}) {
+  const authMode = overrides.authMode ?? config.authMode;
+  const replayWindowSeconds = overrides.authReplayWindowSeconds ?? config.authReplayWindowSeconds;
+
+  const nonceCache = new NonceCache(replayWindowSeconds * 2 * 1000);
+  const rateLimitPerMinute = overrides.rateLimitPerMinute ?? config.rateLimitFreeTierPerMinute;
+  const rateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
+  // A separate instance (not the same `rateLimiter` used by POST /qsl's IP-keyed fallback budget):
+  // otherwise an anonymous caller's /qsl and /accounts traffic would silently share one counter per
+  // IP, contradicting the "separate budget" design this was meant to have (security-critic finding,
+  // TODO-028 round 1, Low) and making the budget an anonymous caller actually gets to /accounts
+  // depend on how much unrelated /qsl traffic it happens to also be sending.
+  const accountsRateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
+  const accountRegistry = createAccountRegistry(
+    overrides.accountRegistryDbPath ?? config.accountRegistryDbPath,
+    overrides.authChallengeExpirySeconds ?? config.authChallengeExpirySeconds,
+  );
+  const requireSignedRequest = createRequireSignedRequest({ authMode, nonceCache, rateLimiter, replayWindowSeconds });
+
   const app = express();
   // Signed transaction payloads (POST /qsl, POST /qsl/:hash/approve) top out at a few KB — a Symbol
   // transfer message caps at 1023 bytes, hex-encoded to ~2KB, plus aggregate/hash-lock overhead.
   // Explicitly capping well below express.json()'s 100kb default shrinks the blast radius of the
   // unauthenticated-relay resource-exhaustion risk tracked as R7/TODO-015.
-  app.use(express.json({ limit: '20kb' }));
+  app.use(
+    express.json({
+      limit: '20kb',
+      // Captures the raw body bytes before JSON parsing discards them: Content-Digest verification
+      // must compare against what was actually received, not a re-serialization of the parsed
+      // object (which could differ in whitespace/key order and thus never match).
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/network/params', async (_req, res, next) => {
@@ -20,7 +63,8 @@ export function createApp() {
       next(error);
     }
   });
-  app.use('/qsl', qslRouter);
+  app.use('/qsl', createQslRouter({ requireSignedRequest }));
+  app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     console.error(error);

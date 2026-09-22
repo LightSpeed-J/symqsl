@@ -1,4 +1,6 @@
+import type { KeyPair } from 'symbol-sdk/symbol';
 import type { QslCardView } from '../src/qsl/types.js';
+import { buildSignedHeaders } from './httpSignature.js';
 import type { CosignatureJson } from './transactionBuilder.js';
 
 /** Thrown when the symqsl server returns a non-2xx response; `status` mirrors its HTTP status. */
@@ -57,31 +59,70 @@ interface SignedPayloadJson {
   payload: string;
 }
 
-/** Submits an already built-and-signed QSL card for symqsl to announce to the Symbol network. */
-export function submitQslCard(baseUrl: string, input: SubmitQslCardInput): Promise<SubmitQslCardResult> {
-  return apiRequest(baseUrl, '/qsl', {
-    method: 'POST',
-    body: JSON.stringify({
-      signedHashLockPayload: JSON.parse(input.signedHashLockPayload) as SignedPayloadJson,
-      signedAggregatePayload: JSON.parse(input.signedAggregatePayload) as SignedPayloadJson,
-      aggregateTransactionHash: input.aggregateTransactionHash,
-      hashLockTransactionHash: input.hashLockTransactionHash,
-    }),
+/**
+ * Submits an already built-and-signed QSL card for symqsl to announce to the Symbol network. Also
+ * signs the HTTP request itself (RFC 9421 subset) with the same account key, per
+ * docs/external-design/external-design.md §1.1.
+ */
+export function submitQslCard(
+  baseUrl: string,
+  input: SubmitQslCardInput,
+  keyPair: KeyPair,
+): Promise<SubmitQslCardResult> {
+  const body = JSON.stringify({
+    signedHashLockPayload: JSON.parse(input.signedHashLockPayload) as SignedPayloadJson,
+    signedAggregatePayload: JSON.parse(input.signedAggregatePayload) as SignedPayloadJson,
+    aggregateTransactionHash: input.aggregateTransactionHash,
+    hashLockTransactionHash: input.hashLockTransactionHash,
   });
+  const headers = buildSignedHeaders({ method: 'POST', path: '/qsl', body, keyPair });
+  return apiRequest(baseUrl, '/qsl', { method: 'POST', body, headers });
 }
 
-/** Submits an already built-and-signed approval cosignature for a pending QSL card. */
+/** Submits an already built-and-signed approval cosignature for a pending QSL card, also
+ * request-signing with the cosigner's key (see `submitQslCard`). */
 export function submitApproval(
   baseUrl: string,
   aggregateTransactionHash: string,
   cosignature: CosignatureJson,
+  keyPair: KeyPair,
 ): Promise<void> {
-  return apiRequest(baseUrl, `/qsl/${aggregateTransactionHash}/approve`, {
-    method: 'POST',
-    body: JSON.stringify({ cosignature }),
-  });
+  const path = `/qsl/${aggregateTransactionHash}/approve`;
+  const body = JSON.stringify({ cosignature });
+  const headers = buildSignedHeaders({ method: 'POST', path, body, keyPair });
+  return apiRequest(baseUrl, path, { method: 'POST', body, headers });
 }
 
 export function getQslCard(baseUrl: string, aggregateTransactionHash: string): Promise<QslCardView> {
   return apiRequest(baseUrl, `/qsl/${aggregateTransactionHash}`);
+}
+
+export interface AccountRegistrationChallenge {
+  challengeId: string;
+  nonce: string;
+  expiresAt: string;
+}
+
+export interface AccountRegistrationResult {
+  publicKey: string;
+  tier: string;
+  status: string;
+}
+
+/** Requests a proof-of-possession challenge for `publicKey` (unsigned — no established identity
+ * exists yet to sign a request with; proof-of-possession happens at the body level in `confirm`). */
+export function registerAccountChallenge(baseUrl: string, publicKey: string): Promise<AccountRegistrationChallenge> {
+  return apiRequest(baseUrl, '/accounts', { method: 'POST', body: JSON.stringify({ publicKey }) });
+}
+
+/** Submits a signature over a challenge's `nonce` to activate the account. */
+export function confirmAccountChallenge(
+  baseUrl: string,
+  challengeId: string,
+  signature: string,
+): Promise<AccountRegistrationResult> {
+  return apiRequest(baseUrl, `/accounts/${challengeId}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ signature }),
+  });
 }

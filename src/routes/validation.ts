@@ -23,6 +23,14 @@ export function requireHexKey(value: unknown, fieldName: string): string {
   return value;
 }
 
+/** Validates a 128-character hex signature field (e.g. an account-registry confirmation signature). */
+export function requireHexSignatureField(value: unknown, fieldName: string): string {
+  if (typeof value !== 'string' || !HEX_SIGNATURE_PATTERN.test(value)) {
+    throw new ValidationError(`${fieldName} must be a 128-character hex string`);
+  }
+  return value;
+}
+
 /**
  * Validates the shape of a client-signed transaction payload (the JSON object produced by
  * `attachSignature` on the client — `{"payload": "<hex>"}`). symqsl only relays this to the
@@ -45,9 +53,7 @@ export function requireCosignature(value: unknown): CosignatureJson {
     throw new ValidationError('cosignature.version must be a string');
   }
   requireHexKey(data.signerPublicKey, 'cosignature.signerPublicKey');
-  if (typeof data.signature !== 'string' || !HEX_SIGNATURE_PATTERN.test(data.signature)) {
-    throw new ValidationError('cosignature.signature must be a 128-character hex string');
-  }
+  requireHexSignatureField(data.signature, 'cosignature.signature');
   requireHexKey(data.parentHash, 'cosignature.parentHash');
   return data as unknown as CosignatureJson;
 }

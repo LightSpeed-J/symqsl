@@ -33,7 +33,7 @@ npm test
 npm run build
 ```
 
-`npm run lint:fix` and `npm run format` can auto-fix most style issues. See `docs/internal-design/internal-design.md` §10 (コーディングスタイル方針) for the coding-style policy — code should read as idiomatic for the language it's written in, not just "pass the compiler."
+`npm run lint:fix` and `npm run format` can auto-fix most style issues. See `docs/internal-design/internal-design.md` §11 (コーディングスタイル方針) for the coding-style policy — code should read as idiomatic for the language it's written in, not just "pass the compiler."
 
 If your change touches both code and one of `docs/requirements/`, `docs/architecture/`, or `docs/external-design/` (or a document another engineer/third party relies on), update that document in the same PR — `CLAUDE.md` and `docs/project-management/quality-assurance.md` describe why these are meant to stay in sync.
 

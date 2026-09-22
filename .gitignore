@@ -4,3 +4,5 @@ dist/
 *.log
 .DS_Store
 *.swp
+# Account registry SQLite file (ACCOUNT_REGISTRY_DB_PATH default, TODO-028) — local runtime state.
+data/

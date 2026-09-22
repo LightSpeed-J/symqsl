@@ -2,7 +2,14 @@
 import { readFileSync } from 'node:fs';
 import type { QslCardData } from '../src/qsl/types.js';
 import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
-import { getNetworkParams, getQslCard, submitApproval, submitQslCard } from './apiClient.js';
+import {
+  confirmAccountChallenge,
+  getNetworkParams,
+  getQslCard,
+  registerAccountChallenge,
+  submitApproval,
+  submitQslCard,
+} from './apiClient.js';
 import { getFacade } from './facade.js';
 import { readPrivateKey } from './keyInput.js';
 import {
@@ -83,12 +90,16 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     feeMultiplier: BigInt(params.feeMultiplier),
   });
 
-  const result = await submitQslCard(serverUrl, {
-    signedHashLockPayload: hashLock.payloadJson,
-    signedAggregatePayload: aggregate.payloadJson,
-    aggregateTransactionHash: aggregate.hash,
-    hashLockTransactionHash: hashLock.hash,
-  });
+  const result = await submitQslCard(
+    serverUrl,
+    {
+      signedHashLockPayload: hashLock.payloadJson,
+      signedAggregatePayload: aggregate.payloadJson,
+      aggregateTransactionHash: aggregate.hash,
+      hashLockTransactionHash: hashLock.hash,
+    },
+    sender.keyPair,
+  );
   console.log(JSON.stringify(result, null, 2));
 }
 
@@ -107,8 +118,26 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
   const cosignature = buildQslApprovalCosignature({ cosignerKeyPair: cosigner.keyPair, aggregateTransactionHash });
 
-  await submitApproval(serverUrl, aggregateTransactionHash, cosignature);
+  await submitApproval(serverUrl, aggregateTransactionHash, cosignature, cosigner.keyPair);
   console.log(JSON.stringify({ aggregateTransactionHash, state: 'cosignature_submitted' }, null, 2));
+}
+
+async function runRegister(flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', 'Account private key');
+
+  const facade = getFacade();
+  const account = accountFromPrivateKey(facade, privateKey);
+  const publicKeyHex = account.keyPair.publicKey.toString();
+
+  const challenge = await registerAccountChallenge(serverUrl, publicKeyHex);
+  const signature = account.keyPair.sign(new TextEncoder().encode(challenge.nonce));
+  const result = await confirmAccountChallenge(
+    serverUrl,
+    challenge.challengeId,
+    Buffer.from(signature.bytes).toString('hex'),
+  );
+  console.log(JSON.stringify(result, null, 2));
 }
 
 async function runGet(positional: string[], flags: Record<string, string>): Promise<void> {
@@ -147,6 +176,8 @@ async function main(): Promise<void> {
       return runApprove(positional, flags);
     case 'get':
       return runGet(positional, flags);
+    case 'register':
+      return runRegister(flags);
     default:
       console.error(
         'Usage:\n' +
@@ -154,10 +185,14 @@ async function main(): Promise<void> {
           '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
+          '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
-          'when the ADIF record omits it. --format adif on `get` only works once the card is approved.',
+          'when the ADIF record omits it. --format adif on `get` only works once the card is approved.\n' +
+          '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
+          'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
+          'of a future higher-quota tier).',
       );
       process.exitCode = 1;
   }

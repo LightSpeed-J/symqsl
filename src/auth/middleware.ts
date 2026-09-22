@@ -1,0 +1,55 @@
+import type { RequestHandler } from 'express';
+import { AuthenticationError, RateLimitError } from './errors.js';
+import type { NonceCache } from './nonceCache.js';
+import type { FixedWindowRateLimiter } from './rateLimiter.js';
+import { verifyRequestSignature } from './requestVerifier.js';
+
+export type AuthMode = 'observation' | 'required';
+
+/**
+ * Builds the auth middleware applied to `POST /qsl` and `POST /qsl/:hash/approve`. In
+ * `observation` mode, verification failures are logged and the request proceeds unauthenticated
+ * (the current rollout phase — see docs/architecture/architecture.md §7.2's 3-phase plan). In
+ * `required` mode, a missing/invalid signature is rejected with 401.
+ *
+ * Always uses `req.originalUrl` (not `req.path`) to reconstruct the signed `@path`: `req.path` is
+ * rewritten relative to the mount point inside a router (e.g. `/` instead of `/qsl`), which would
+ * otherwise make every genuinely valid signature fail to verify once mounted.
+ */
+export function createRequireSignedRequest(opts: {
+  authMode: AuthMode;
+  nonceCache: NonceCache;
+  rateLimiter: FixedWindowRateLimiter;
+  replayWindowSeconds: number;
+}): RequestHandler {
+  return (req, _res, next) => {
+    const result = verifyRequestSignature({
+      method: req.method,
+      path: req.originalUrl.split('?')[0],
+      headers: {
+        contentDigest: req.header('content-digest'),
+        signatureInput: req.header('signature-input'),
+        signature: req.header('signature'),
+      },
+      rawBody: req.rawBody ?? Buffer.alloc(0),
+      nonceCache: opts.nonceCache,
+      replayWindowSeconds: opts.replayWindowSeconds,
+    });
+
+    if (result.status === 'valid') {
+      req.auth = { keyid: result.keyid };
+    } else if (opts.authMode === 'required') {
+      next(new AuthenticationError());
+      return;
+    } else if (result.status === 'invalid') {
+      console.warn(`[auth:observation] invalid or unverifiable signature on ${req.method} ${req.originalUrl}`);
+    }
+
+    const rateLimitKey = req.auth?.keyid ?? req.ip ?? 'unknown';
+    if (!opts.rateLimiter.checkAndConsume(rateLimitKey)) {
+      next(new RateLimitError());
+      return;
+    }
+    next();
+  };
+}

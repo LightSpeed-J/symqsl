@@ -13,5 +13,11 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true
   },
-  "include": ["./**/*.ts", "../src/qsl/message.ts", "../src/qsl/types.ts"]
+  "include": [
+    "./**/*.ts",
+    "../src/qsl/message.ts",
+    "../src/qsl/types.ts",
+    "../src/http/signatureBase.ts",
+    "../src/http/contentDigest.ts"
+  ]
 }

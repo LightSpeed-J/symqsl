@@ -48,9 +48,15 @@ npm run client -- get <aggregateTransactionHash>
 
 # 誰でも: 承認済みQSLカードをADIF形式で出力（LoTW/eQSL等への手動申請や既存ロギングソフトへの取り込みに）
 npm run client -- get <aggregateTransactionHash> --format adif
+
+# 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
+# 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）
+SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
 ```
 
 秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+
+`create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
 ## ドキュメント
 

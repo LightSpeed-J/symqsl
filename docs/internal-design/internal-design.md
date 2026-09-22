@@ -3,24 +3,29 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.5.0 |
-| 最終更新日 | 2026-09-13 |
+| バージョン | 0.6.0 |
+| 最終更新日 | 2026-09-22 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
 
 ## 1. モジュール構成
 
-秘密鍵を扱うトランザクションの構築・署名はサーバー（`src/`）ではなくCLIクライアント（`client/`）の責務であり、両者は別プロセス・別ビルド（`client/tsconfig.json`は型検査専用、`npm run typecheck:client`）として扱う。`client/`はサーバーとは独立に`symbol-sdk`でトランザクションを構築・署名し、symqsl APIへHTTPでアクセスするだけのクライアントであり、`src/`のモジュールをインポートするのは`qsl/message.ts`・`qsl/types.ts`（メッセージのエンコード・型定義）の2つのみ。
+秘密鍵を扱うトランザクションの構築・署名はサーバー（`src/`）ではなくCLIクライアント（`client/`）の責務であり、両者は別プロセス・別ビルド（`client/tsconfig.json`は型検査専用、`npm run typecheck:client`）として扱う。`client/`はサーバーとは独立に`symbol-sdk`でトランザクションを構築・署名し、symqsl APIへHTTPでアクセスするだけのクライアントであり、`src/`のモジュールをインポートするのは`qsl/message.ts`・`qsl/types.ts`（メッセージのエンコード・型定義）と`http/signatureBase.ts`・`http/contentDigest.ts`（HTTPリクエスト署名の正規化、§7参照）の4つのみ。
 
 ```
 src/
   config.ts            環境変数の読み込み
-  app.ts               Expressアプリの組み立て、エラーハンドラ
+  app.ts               Expressアプリの組み立て、エラーハンドラ、認証・レート制限の配線
   index.ts             サーバー起動エントリポイント
+  http/
+    signatureBase.ts     RFC 9421署名対象文字列の構築（client/も利用、純粋関数）
+    contentDigest.ts      Content-Digestヘッダー値の計算（client/も利用、純粋関数）
   routes/
-    qsl.ts               HTTPルーティング
+    qsl.ts               HTTPルーティング（QSLカード）
+    accounts.ts           HTTPルーティング（アカウント登録）
     validation.ts        リクエスト入力値の検証（ValidationError）
+    httpErrors.ts         ConflictError/NotFoundError/GoneError
   qsl/
     types.ts            QslCardData / QslCardView 型定義
     message.ts           QslCardData ⇔ SYMBOLメッセージバイト列の相互変換（client/も利用）
@@ -28,18 +33,29 @@ src/
   symbol/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー
     networkInfo.ts          通貨モザイクIDのキャッシュ取得、推奨手数料乗数の都度取得
+  auth/
+    ed25519.ts              node:cryptoによるEd25519署名検証（§7参照）
+    headerParser.ts          固定サブセットのSignature-Input/Signature/Content-Digestパーサー
+    nonceCache.ts            リプレイ防止用ノンスキャッシュ（インメモリ）
+    rateLimiter.ts           固定ウィンドウのレート制限
+    requestVerifier.ts        署名検証4ステップのオーケストレーション
+    middleware.ts             Express用ミドルウェアファクトリ
+    accountRegistry.ts        アカウントレジストリ（node:sqlite）
+    errors.ts                 AuthenticationError（401）/RateLimitError（429）
+    requestContext.ts          Express.Requestの型拡張（rawBody、auth）
 
 client/
   facade.ts             SymbolFacadeのシングルトン取得（旧 src/symbol/facade.ts）
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
   apiClient.ts            symqsl APIへのfetchラッパー
+  httpSignature.ts          HTTPリクエスト署名ヘッダーの構築（§7参照）
   keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
-  cli.ts                  エントリポイント（create/approve/getサブコマンド）
-  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`を含めてrootDirを repo root にする）
+  cli.ts                  エントリポイント（create/approve/get/registerサブコマンド）
+  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`を含めてrootDirを repo root にする）
 ```
 
-依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`client/`は`qsl/message.ts`・`qsl/types.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。
+依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。
 
 ## 2. データモデル
 
@@ -122,21 +138,65 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 `getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractQslData`でデコードする。`extractQslData`は確定済みアグリゲートトランザクションのJSON構造（`transaction.transactions[*].transaction.message`）に依存する。アグリゲートは2本の埋め込み転送を持つ（§4参照: QSLデータ用とメッセージ無しの確認応答用）ため、`extractQslData`は**メッセージを持つ埋め込みトランザクションを検索**して使う（固定位置`[0]`を仮定しない）。メッセージ付きの埋め込みがちょうど1本でない場合は例外を送出する。
 
-## 7. エラーハンドリング方針
+## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
+
+サーバー・クライアント間認証（[外部設計書 1.1節](../external-design/external-design.md#11-認証)、[アーキテクチャ設計書 7.2節](../architecture/architecture.md#72-認証方式)）の実装詳細。
+
+### 7.1 署名対象文字列の構築（`src/http/signatureBase.ts`）
+
+クライアント（署名）とサーバー（検証）の両方が同じ関数`buildSignatureBase`を呼び、バイト単位で一致する文字列を組み立てる。`@method`・`@path`・`content-digest`の3行に続けて、`Signature-Input`ヘッダーの値と同一の`@signature-params`行を追加し、末尾に改行は付けない。この関数を両側で共有していること自体が、署名の一致を保証する唯一の仕組みであり、同じロジックを別々に実装し直すと静かに不一致（＝常に検証失敗）を招くため、他の場所で再実装しないこと。
+
+**Expressの落とし穴**: `/qsl`にマウントされたルーター内では、`req.path`はマウント相対（`POST /qsl`で`"/"`）になる。`@path`は`req.originalUrl.split('?')[0]`（マウントに依存しない）から組み立てる必要がある。`req.path`を使うと、正当な署名を持つリクエストが常に検証失敗する（`src/app.test.ts`にこの退行を検出する統合テストがある）。
+
+### 7.2 検証の4ステップ（`src/auth/requestVerifier.ts`）
+
+[外部設計書 1.1節](../external-design/external-design.md#11-認証)の順序どおりに実装している。
+
+1. `created`が許容窓（`AUTH_REPLAY_WINDOW_SECONDS`、既定60秒）内であること。
+2. `Content-Digest`ヘッダーの値が実際の受信ボディのSHA-256と一致すること（`timingSafeEqual`で比較）。
+3. 署名対象文字列に対し、`keyid`が示す公開鍵でEd25519署名が検証できること（`src/auth/ed25519.ts`、下記参照）。
+4. `(keyid, nonce)`の組が未使用であること（`NonceCache`、TTLは許容窓の2倍）。この組を「使用済み」として**記録**するのは、ステップ3で署名が検証できた後のみ（`NonceCache.has`で先に「既知か」を覗き見て早期リジェクトはするが、`NonceCache.record`で確定させるのは署名検証の後）。
+
+**順序についての注記（実装ラウンド1で是正済み）**: 当初はnonceの記録（現ステップ4相当）を署名検証（現ステップ3相当）より先に行っていた。「安価な検証から先に行い、大量の不正リクエストに対してEd25519検証のCPUコストを浪費する前に弾く」という設計判断からだったが、`security-critic`初回レビュー（TODO-028ラウンド1、Medium）で、通信経路上で`(keyid, nonce)`を観測できる攻撃者が、偽の署名でそのnonceを先に消費し、正規リクエストを見かけ上のリプレイとして拒否させられる妨害経路を指摘された。Ed25519検証はマイクロ秒オーダーで、多くのリクエストが既に要するSQLite・ネットワークのコストに比べて無視できるため、「署名検証済みの場合のみnonceを記録する」現在の順序に是正し、この妨害経路を実質コスト無しで解消した。再度「先に記録」する順序へ戻す場合は決定ログへの明記が必要。
+
+### 7.3 Ed25519検証がサーバーで`symbol-sdk`を使わない理由（`src/auth/ed25519.ts`）
+
+サーバー（`src/`）は`symbol-sdk`に依存しない設計（1章・[アーキテクチャ設計書 §3](../architecture/architecture.md#3-コンポーネント構成)参照。本番Dockerイメージの`npm ci --omit=dev`が`symbol-sdk`を含まないことに依存する既存の検証済み前提、TODO-005）を維持するため、Ed25519検証はNode組み込みの`node:crypto`で行う。生の32バイト公開鍵は最小限のSPKI DERラッパー（プレフィックス`302a300506032b6570032100`）で包み、`crypto.createPublicKey({key, format: 'der', type: 'spki'})`→`crypto.verify(null, message, keyObject, signature)`で検証する。`symbol-sdk`の`KeyPair.sign()`が生成する署名がこの方法で問題なく検証できることは、実装時に実際のキーペアで動作確認済み。
+
+### 7.4 アカウントレジストリ（`src/auth/accountRegistry.ts`）
+
+Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外部依存を追加していない（`better-sqlite3`等のネイティブモジュールを避けた理由は、`symbol-crypto-wasm-node`のライセンス調査で苦労した経緯（TODO-007）を繰り返さないため）。スキーマは`accounts`（`public_key`・`tier`・`status`・`created_at`）・`registration_challenges`（`challenge_id`・`public_key`・`nonce`・`expires_at`・`consumed_at`・`created_at`）の2テーブル。`tier`・`status`列に`CHECK`制約を設けていないのは、アカウント失効の運用手段が「運用者によるSQLiteファイルの直接編集」であり（自己サービス・管理者APIは提供しない、外部設計書3.7節参照）、制約がその編集を妨げてしまうため。
+
+`confirmChallenge`のチャレンジ消費済み時の分岐（`kind: 'ok'`の冪等再確認 vs `kind: 'not_found'`）や、有効期限切れ（`kind: 'expired'`）・署名不一致（`kind: 'invalid_signature'`）の判定順序は、[外部設計書 3.7節](../external-design/external-design.md#37-post-accountschallengeidconfirm--アカウントの有効化)のHTTPステータス対応（404/410/400）と1対1に対応させている。
+
+`createChallenge`は呼び出しのたびに、期限切れかつ未消費のチャレンジ行を機会的に削除する（`DELETE FROM registration_challenges WHERE consumed_at IS NULL AND expires_at < ?`）。期限切れチャレンジは仕様上二度と確定できないため純粋な残骸であり、他に削除する仕組みが無いと、`POST /accounts`への継続的なリクエストがこのテーブル（＝SQLiteファイル）をプロセス再起動をまたいで無制限に肥大化させてしまう（`security-critic`初回レビュー、TODO-028ラウンド1、High）。バックグラウンドジョブは持たず、書き込みの起点である`createChallenge`自身に組み込むことでタイマー管理を避けている。
+
+### 7.5 レート制限（`src/auth/rateLimiter.ts`）
+
+固定60秒ウィンドウのカウンタ（`FixedWindowRateLimiter`）。署名検証済みなら署名者の`keyid`、そうでなければ`req.ip`をキーにする。`POST /qsl`・`POST /qsl/:hash/approve`で1つのインスタンス（予算）を共有し、`POST /accounts`（登録・確認の両方）は別のインスタンスでIPキーにより制限する（チャレンジテーブルの肥大化・Ed25519検証コストの両方を防ぐため。当初`POST /accounts/:challengeId/confirm`にはこのガードが無く、`POST /accounts`とインスタンスも共有していなかった＝実質無制限だった箇所を`security-critic`初回レビューで指摘され是正、TODO-028ラウンド1、High/Low）。`free`ティアしか存在しない現時点では、ティアごとの上限差は実装していない。`checkAndConsume`は期限切れウィンドウのエントリを掃除する（`NonceCache`と同様のsweep-on-access。掃除しないと、送信元を使い捨てられる攻撃者が異なるキーを送り続けるだけでプロセスのメモリを無制限に消費できてしまう。`security-critic`初回レビュー、TODO-028ラウンド1、Medium）が、`NonceCache`とは異なり**毎回ではなく最大でも`windowMs`に1回**に絞っている（`lastSweptAtMs`で直近の掃除時刻を記録）。`NonceCache`の掃除対象は「整形が正しく・時刻窓内で・実際に有効な署名を持つ」リクエストのみが辿り着く`record()`で増えるため増加速度に自然な歯止めがあるのに対し、このレート制限は生のHTTPリクエストなら誰でも（未認証なら`req.ip`単位で）到達するため歯止めが無い。毎呼び出しで全件走査する実装にすると、多数の異なる送信元IPを使うだけでリクエストごとのコストがO(現在のマップサイズ)まで膨らみ、「無制限のメモリ消費」という元の問題を「イベントループを専有するO(n²)のDoS」という質的に悪化した問題に置き換えてしまう（`security-critic`ラウンド2レビューで指摘・是正、TODO-028）。
+
+### 7.6 段階的導入（`AUTH_MODE`、`src/auth/middleware.ts`）
+
+`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
+
+## 8. エラーハンドリング方針
 
 - `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。
 - `src/routes/validation.ts`は、リクエストボディ・パスパラメータの形式を各ルートハンドラの先頭で検証し、不正な場合は`ValidationError`を送出する。検証対象は、64桁16進数のハッシュ（`requireHexKey`）、署名済みペイロードの形状（`requirePayloadObject`: `{payload: string}`）、デタッチドコサインの形状（`requireCosignature`: `{version, signerPublicKey, signature, parentHash}`、各鍵・ハッシュは64桁16進数、`signature`は128桁16進数）。
 - `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を、`error.status`が4xxの数値であれば（`express.json()`が不正なJSON構文に対して送出する`SyntaxError`など）そのステータスを返し、それ以外の例外は`502`にマップする。
 - リクエストボディが未指定・非オブジェクトの場合に備え、各ルートハンドラは`requestBody()`（`routes/validation.ts`）で`req.body`を空オブジェクトに正規化してから検証する。これを怠ると、欠落したボディへのプロパティアクセスが`ValidationError`ではなく素の`TypeError`となり、意図せず`502`にマップされてしまう。
 - `validation.ts`が検出しない種類の不正入力（symqslの事前検証を通過したがSymbol REST Gateway側で不正と判断されるもの、例: 署名が対象データと一致しない）は、そのバリデーションエラーをそのまま透過する。
+- `src/auth/errors.ts`の`AuthenticationError`（401）・`RateLimitError`（429）、`src/routes/httpErrors.ts`の`ConflictError`（409）・`NotFoundError`（404）・`GoneError`（410）は、いずれも`readonly status`プロパティを持つプレーンな`Error`サブクラスであり、`app.ts`の既存の汎用フォールバック分岐（`error.status`が4xxの数値であればそのステータスを使う）でそのまま処理される。`SymbolRestError`・`ValidationError`のような専用`instanceof`分岐は不要（追加しても害はないが、必須ではない）。
 
-## 8. テスト方針
+## 9. テスト方針
 
-- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`の純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換）のみをvitestで単体テストしている（`qsl/message.test.ts`、`routes/validation.test.ts`、`client/adif.test.ts`）。`qslService.ts`の`extractQslData`も、実際のSymbol REST Gatewayのconfirmed transaction JSON形状を模したfixtureを使い、ネットワーク非依存で単体テストしている（`qslService.test.ts`）。テスト容易性のため`extractQslData`はexportしている。
+- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`auth/`配下の各モジュールの純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換・署名検証ロジック）をvitestで単体テストしている。`qslService.ts`の`extractQslData`も、実際のSymbol REST Gatewayのconfirmed transaction JSON形状を模したfixtureを使い、ネットワーク非依存で単体テストしている（`qslService.test.ts`）。テスト容易性のため`extractQslData`はexportしている。
 - 例外として、`client/transactionBuilder.ts`の`buildQslAggregateBonded`が生成するトランザクションの**構造**（署名者の組み合わせ）はネットワーク非依存でオフライン検証可能かつ、セキュリティ上の重大な前提（相手局が必須コサイン者であること）を将来にわたって保証する価値が高いため、`client/transactionBuilder.test.ts`として単体テスト対象にしている。実際の署名・アナウンス自体（ネットワーク通信を伴う部分）はテスト対象外のまま。
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
+- `src/auth/**`のテストは`node:crypto`が生成するEd25519キーペアのみを使い、`symbol-sdk`を一切importしない（§1・§7.3で述べた「サーバーは`symbol-sdk`に依存しない」という不変条件を、テストコードでも崩さないため）。`client/httpSignature.test.ts`は逆に`symbol-sdk`（`accountFromPrivateKey`）で署名を作り、`src/auth/requestVerifier.ts`の実際の検証関数に通すことで、クライアント・サーバー間の相互運用性（署名フォーマットの一致）を検証している。`src/app.test.ts`には、`req.path`ではなく`req.originalUrl`から`@path`を組み立てていることを保証する統合テスト（実際にマウントされたルートへ、本物の署名付きリクエストを送る）がある（§7.1参照）。
+- `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
-## 9. 既知の技術的注意点（`symbol-sdk` v3 固有）
+## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
 
 `CLAUDE.md`の「symbol-sdk v3 gotchas」セクションと同一内容を正本として管理する。要点のみ再掲:
 
@@ -147,11 +207,11 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 - `SymbolFacade.cosignTransactionHash`は静的メソッド。
 - テストネットの`/network/properties`が返す`currencyMosaicId`はアポストロフィ区切り（例: `"0x72C0'212E'67A0'8BCE"`）を含むため、`BigInt`変換前に除去する。
 
-## 10. コーディングスタイル方針
+## 11. コーディングスタイル方針
 
 「使用する言語で推奨される適切なスタイルに沿うこと、言語機能を適切かつ効果的に使用すること」をコード品質の方針として掲げる。これは正当性（バグが無いか）とは別の観点であり、`qa-critic`のレビュー観点「Idiomatic style & effective language use」（`.claude/agents/qa-critic.md`）として運用する。
 
-### 10.1 機械的な強制（リンター・フォーマッター）
+### 11.1 機械的な強制（リンター・フォーマッター）
 
 TypeScriptエコシステムの事実上の標準に合わせ、以下を導入している。
 
@@ -159,15 +219,15 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 - **Prettier**（`.prettierrc.json`）: フォーマット（改行・引用符・末尾カンマ等）の一貫性を機械的に強制する。対象はソースコード（TypeScript）のみで、プロジェクト文書（Markdown）は対象外（`.prettierignore`で`*.md`を除外。文書は表組みの整形等、人手による意図的な体裁を優先する）。
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
 
-### 10.2 `typescript-eslint`とTypeScript 7系の非互換について
+### 11.2 `typescript-eslint`とTypeScript 7系の非互換について
 
 本プロジェクトはTypeScriptのネイティブコンパイラ版（7系）を採用していたが、2026-09-13時点で`typescript-eslint`はTS 7系を明示的に非サポートとしている（実行時エラーで拒否される。[typescript-eslint/typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)で対応が追跡されている）。型情報を使ったリンタールール（`any`乱用検出等、本方針の中核）を機能させるため、`typescript`パッケージを`typescript-eslint`が対応する最新の6.0系（`~6.0.3`）に一時的にダウングレードしている。上記Issueで7系対応が入り次第、7系への復帰を検討する（[プロジェクト管理文書 決定ログ](../project-management/project-charter.md#5-意思決定ログ)参照）。
 
-### 10.3 LLMレビュー（`qa-critic`）が担う範囲
+### 11.3 LLMレビュー（`qa-critic`）が担う範囲
 
 リンターは構文パターンで検出できる項目に限られる。`qa-critic`は、型システムの表現力を活かせていない箇所（`any`・型アサーションへの安易な逃避で本来ある判別可能なユニオン型や`readonly`を使っていない等）や、このプロジェクトの既存の慣習（クラスを使わずプレーンな関数・モジュールで表現する等、`CLAUDE.md`参照）に反する設計判断など、機械的なルールだけでは拾えない「イディオムとして自然か」を判断する。リンターがクリーンな状態であることを前提に、その先の判断を担う。
 
-## 11. 変更履歴
+## 12. 変更履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
@@ -176,3 +236,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.3.0 | 2026-09-13 | ADIFインポート/エクスポート（`client/adif.ts`）を追加。新規§5として挿入し、以降の節番号を1つずつ繰り下げ |
 | 0.4.0 | 2026-09-13 | コーディングスタイル方針（新規§10）を追加。ESLint（`typescript-eslint`）・Prettier導入、および`typescript-eslint`のTS7非対応に伴う`typescript`の6.0系への一時ダウングレードを記録 |
 | 0.5.0 | 2026-09-13 | Critical修正: `buildQslAggregateBonded`に相手局を署名者とする確認応答用の埋め込みトランザクションを追加し、相手局のコサインを構造的に必須化（`security-critic`初回レビューのCritical指摘対応）。§4・§6.4・§7を更新、`client/transactionBuilder.test.ts`を新規追加。ラウンド2レビューのLow指摘を受け、`extractQslData`のfixtureテスト（`qslService.test.ts`）も追加 |
+| 0.6.0 | 2026-09-22 | サーバー・クライアント間認証とアカウントレジストリの実装完了（TODO-028）を反映。新規§7「HTTPリクエスト署名の検証（`src/auth/`）」を挿入し、以降の節番号を1つずつ繰り下げ（旧§7〜§11 → §8〜§12）。§1のモジュール構成図に`src/http/`・`src/auth/`・`client/httpSignature.ts`を追加し、「client/がsrc/から借用するファイル」を2つから4つに更新。§8（旧§7）に新しいエラークラス、§9（旧§8）に新しいテストファイルを追記 |

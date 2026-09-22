@@ -23,7 +23,7 @@ npm run typecheck:client  # tsc --noEmit -p client/tsconfig.json (CLI client, cl
 npm run client -- <args>  # run the CLI client (tsx client/cli.ts) — see `client/cli.ts` usage output
 npm test                  # vitest run
 npx vitest run src/qsl/message.test.ts   # run a single test file
-npm run lint              # eslint . (type-aware; see docs/internal-design/internal-design.md §10)
+npm run lint              # eslint . (type-aware; see docs/internal-design/internal-design.md §11)
 npm run lint:fix          # eslint . --fix
 npm run format            # prettier --write . (source code only, not docs/*.md)
 npm run format:check      # prettier --check .
@@ -35,7 +35,7 @@ npm run format:check      # prettier --check .
 
 ## Coding style
 
-Code should follow the idiomatic style and effective feature use recommended for whatever language it's written in — this is checked two ways: mechanically by ESLint (`typescript-eslint`'s type-checked rule sets) + Prettier, and by `qa-critic`'s "Idiomatic style & effective language use" review angle for what a linter can't pattern-match (e.g. reaching for `any` where the type system already has the answer). Run `npm run lint` and `npm run format:check` before considering TypeScript changes done. See `docs/internal-design/internal-design.md` §10 for the full policy, including why `typescript` is pinned to `~6.0.3` rather than the newer native-compiler 7.x line (`typescript-eslint` doesn't support TS 7 yet).
+Code should follow the idiomatic style and effective feature use recommended for whatever language it's written in — this is checked two ways: mechanically by ESLint (`typescript-eslint`'s type-checked rule sets) + Prettier, and by `qa-critic`'s "Idiomatic style & effective language use" review angle for what a linter can't pattern-match (e.g. reaching for `any` where the type system already has the answer). Run `npm run lint` and `npm run format:check` before considering TypeScript changes done. See `docs/internal-design/internal-design.md` §11 for the full policy, including why `typescript` is pinned to `~6.0.3` rather than the newer native-compiler 7.x line (`typescript-eslint` doesn't support TS 7 yet).
 
 ## Architecture
 
@@ -52,9 +52,12 @@ The QSL lifecycle (create → approve → store → reference) maps directly ont
   - `facade.ts` — a single shared `SymbolFacade('testnet')`. This SDK version (`symbol-sdk` v3, the catbuffer/facade-based rewrite) has no `RepositoryFactory`/HTTP client built in — the facade only builds and signs transactions.
   - `transactionBuilder.ts` — builds/signs the aggregate bonded QSL transaction, the hash lock transaction, and the approval cosignature. Imports `encodeQslMessage`/`QslCardData` from `src/qsl/`.
   - `adif.ts` — pure functions converting between `QslCardData` and ADIF (Amateur Data Interchange Format) records, for `create --adif-file` and `get --format adif`. Imports only `QslCardData` from `src/qsl/`. Two gotchas: ADIF's `<EOR>`/`<EOH>` control tags carry no `:LENGTH` (unlike data fields like `<CALL:6>`) — easy to miss and silently drop every record; and `LENGTH` is a **byte** count, not a JS string length — parsing/encoding by character count instead corrupts any non-ASCII value (e.g. a Japanese `COMMENT`) without necessarily raising an error.
-  - `apiClient.ts` — a thin `fetch` wrapper for symqsl's own HTTP API (`GET /network/params`, `POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`). Throws `SymqslApiError` (carries the HTTP status).
+  - `httpSignature.ts` — builds the RFC 9421-subset request-signature headers (`Content-Digest`/`Signature-Input`/`Signature`) for `POST /qsl` and `POST /qsl/:hash/approve`, using the same SYMBOL account key as transaction signing. Imports `src/http/signatureBase.ts` and `src/http/contentDigest.ts` — the same pure canonicalization the server uses to verify, so client and server never drift apart.
+  - `apiClient.ts` — a thin `fetch` wrapper for symqsl's own HTTP API (`GET /network/params`, `POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`, `POST /accounts`, `POST /accounts/:challengeId/confirm`). Throws `SymqslApiError` (carries the HTTP status). `submitQslCard`/`submitApproval` take a `KeyPair` and attach signed headers via `httpSignature.ts`.
   - `keyInput.ts` — reads a private key from an environment variable, or an interactive masked prompt as a fallback. Never accepts one as a CLI argument (shell history / `ps` exposure).
-  - `tsconfig.json` — type-checking only (`noEmit`), rooted at the repo root so it can also cover the two `src/qsl/` files it imports; entirely separate from the server's `tsconfig.json`/build output.
+  - `tsconfig.json` — type-checking only (`noEmit`), rooted at the repo root so it can also cover the four `src/` files it imports (`src/qsl/{message,types}.ts`, `src/http/{signatureBase,contentDigest}.ts`); entirely separate from the server's `tsconfig.json`/build output.
+- `src/http/` — pure, dependency-free canonicalization shared by *both* `client/` and the server: `signatureBase.ts` (builds the RFC 9421 signature-base string) and `contentDigest.ts` (RFC 9530 Content-Digest). This is the one place client-side signing and server-side verification are guaranteed to agree byte-for-byte — never reimplement this logic elsewhere.
+- `src/auth/` — server-side request-signature verification, account registry, and rate limiting (see "Server-client authentication" below). Deliberately has no `symbol-sdk` dependency (Ed25519 verification uses `node:crypto`, `ed25519.ts`) to preserve the server's symbol-sdk-free footprint (below).
 - `src/symbol/` — blockchain plumbing the *server* needs, kept out of domain code:
   - `restClient.ts` — a thin `fetch` wrapper for the Symbol REST Gateway (`/transactions`, `/transactions/partial`, `/transactions/cosignature`, `/transactionStatus/:hash`, `/transactions/confirmed/:hash`, `/network/properties`, `/network/fees/transaction`). Throws `SymbolRestError` (carries the HTTP status) so route handlers can map it straight to a response code.
   - `networkInfo.ts` — process-lifetime cache for the currency mosaic ID (rarely changes); the recommended fee multiplier is deliberately fetched fresh every call since it tracks network congestion. Backs `GET /network/params`, which the CLI client calls before building a transaction.
@@ -62,7 +65,7 @@ The QSL lifecycle (create → approve → store → reference) maps directly ont
   - `types.ts` — `QslCardData` (the QSO fields) and `QslCardView` (`awaiting_approval` / `approved` / `rejected_or_expired`).
   - `message.ts` — pure encode/decode between `QslCardData` and the raw transfer message bytes. A leading `0x00` byte marks "plain UTF-8 JSON," matching the network-wide convention explorers/wallets use to distinguish plaintext from `MessageEncoder`-encrypted messages (`0x01`). `encodeQslMessage` is also imported by `client/transactionBuilder.ts`.
   - `qslService.ts` — orchestrates the use cases: `getNetworkParams`, `createQslCard` (relay-only: announce the pre-signed hash lock, wait for confirmation, announce the pre-signed aggregate), `approveQslCard` (relay-only: announce the pre-signed cosignature), `getQslCard`.
-- `src/routes/qsl.ts`, `src/app.ts`, `src/index.ts` — Express wiring (`GET /network/params`, `POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`).
+- `src/routes/qsl.ts`, `src/routes/accounts.ts`, `src/app.ts`, `src/index.ts` — Express wiring (`GET /network/params`, `POST /qsl`, `POST /qsl/:hash/approve`, `GET /qsl/:hash`, `POST /accounts`, `POST /accounts/:challengeId/confirm`). `POST /qsl` and `POST /qsl/:hash/approve` run through the `src/auth/` request-signature middleware first; `GET` routes never do.
 
 ### symbol-sdk v3 gotchas worth knowing before touching `client/` or `src/symbol/`
 
@@ -75,7 +78,11 @@ The QSL lifecycle (create → approve → store → reference) maps directly ont
 
 ## Client-side signing
 
-Private keys never reach the server: transaction building and signing happen in `client/`, run locally by the user (`npm run client -- create|approve|get ...`). The server only relays already-signed payloads to the Symbol REST Gateway. This resolved the project's former known scaffold limitation (raw private keys in the request body) — see `docs/project-management/project-charter.md` risk R1 and `todo/TODO.md` TODO-003.
+Private keys never reach the server: transaction building and signing happen in `client/`, run locally by the user (`npm run client -- create|approve|get|register ...`). The server only relays already-signed payloads to the Symbol REST Gateway. This resolved the project's former known scaffold limitation (raw private keys in the request body) — see `docs/project-management/project-charter.md` risk R1 and `todo/TODO.md` TODO-003. The client also signs the HTTP requests themselves (`POST /qsl`, `POST /qsl/:hash/approve`), not just the SYMBOL transactions inside them — see "Server-client authentication" below.
+
+## Server-client authentication
+
+`POST /qsl` and `POST /qsl/:hash/approve` requests are signed by the client with the same SYMBOL account key used for transaction signing (RFC 9421 limited subset — `Content-Digest`/`Signature-Input`/`Signature` headers, see `docs/external-design/external-design.md` §1.1 and `docs/internal-design/internal-design.md` §7). Server verification is `src/auth/requestVerifier.ts`'s 4-step check (clock-skew window → Content-Digest match → Ed25519 signature → nonce replay) — the nonce is only *recorded* as used after the signature verifies (it's merely peeked earlier to still fail fast on an actual replay), not before, so a forged signature can never burn a victim's nonce. The `AUTH_MODE` env var (`observation`, the default, or `required`) controls whether a failed/missing signature actually blocks the request or just gets logged — `observation` is what keeps `npm test`/local dev working without every caller needing to sign. Flip to `required` before exposing a deployment beyond localhost. An optional account registry (`src/auth/accountRegistry.ts`, SQLite via `node:sqlite`) backs `POST /accounts`/`POST /accounts/:challengeId/confirm` for future tiered rate limiting; only the `free` tier exists today. Ed25519 verification deliberately uses `node:crypto`, not `symbol-sdk`, to keep the server free of that dependency (see the Layers list above).
 
 ## Quality assurance loop
 
