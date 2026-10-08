@@ -234,7 +234,7 @@ describe('createApp rate limiting', () => {
 });
 
 /** A genuine client-built POST /qsl body (exactly as `client/cli.ts`'s `create` builds it). */
-function buildQslSubmission(senderPrivateKey = '1'.repeat(64)) {
+function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = '2026-09-12T10:00:00Z') {
   const facade = getFacade();
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
   const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
@@ -245,7 +245,7 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64)) {
     qslData: {
       fromCallsign: 'JA1ZZZ',
       toCallsign: 'JA2YYY',
-      qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+      qsoDateTimeUtc,
       band: '7MHz',
       mode: 'CW',
       rstSent: '599',
@@ -269,7 +269,14 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64)) {
       aggregateTransactionHash: aggregate.hash,
       hashLockTransactionHash: hashLock.hash,
     },
-    generationHashSeedProvider: () => Promise.resolve(Buffer.from(facade.network.generationHashSeed.bytes)),
+    submissionContextProvider: () =>
+      Promise.resolve({
+        generationHashSeed: Buffer.from(facade.network.generationHashSeed.bytes),
+        minFeeMultiplier: 100n,
+        currencyMosaicId: 1n,
+        hashLockAmountMicroXym: 10_000_000n,
+        hashLockDurationBlocks: 5760n,
+      }),
   };
 }
 
@@ -298,16 +305,16 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
     // A total cap of 0 means "every slot is taken": exercises the 503 path deterministically. The
     // submission is genuine so it passes validation; with no slot, relayQslCard (the only code that
     // talks to the Symbol node) is never called.
-    const { body, generationHashSeedProvider } = buildQslSubmission();
-    const res = await postQsl({ maxConcurrentQslCreations: 0, generationHashSeedProvider }, body);
+    const { body, submissionContextProvider } = buildQslSubmission();
+    const res = await postQsl({ maxConcurrentQslCreations: 0, submissionContextProvider }, body);
     expect(res.status).toBe(503);
     expect(res.headers.get('retry-after')).toBe('30');
   });
 
   it('answers 400 for an inconsistent submission, before any concurrency slot is considered', async () => {
-    const { body, generationHashSeedProvider } = buildQslSubmission();
+    const { body, submissionContextProvider } = buildQslSubmission();
     const res = await postQsl(
-      { maxConcurrentQslCreations: 0, generationHashSeedProvider },
+      { maxConcurrentQslCreations: 0, submissionContextProvider },
       { ...body, aggregateTransactionHash: 'A'.repeat(64) },
     );
     expect(res.status).toBe(400);
@@ -316,8 +323,8 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
 
   it('answers 400 when a signature-verified request carries payloads signed by a different key', async () => {
     // buildValidSignatureHeaders signs with a fresh node:crypto key, never the payloads' signer.
-    const { body, generationHashSeedProvider } = buildQslSubmission();
-    const started = await startServer({ authMode: 'required', generationHashSeedProvider });
+    const { body, submissionContextProvider } = buildQslSubmission();
+    const started = await startServer({ authMode: 'required', submissionContextProvider });
     server = started.server;
     const raw = JSON.stringify(body);
     const res = await fetch(`${started.baseUrl}/qsl`, {
@@ -327,5 +334,67 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
     });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toContain('authenticated request signer');
+  });
+
+  it('answers 409 to a replay of an in-flight submission, and frees the hash lock once the first settles', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { body, submissionContextProvider } = buildQslSubmission();
+    const started = await startServer({
+      submissionContextProvider,
+      relayQslCard: async (input) => {
+        await held;
+        return {
+          aggregateTransactionHash: input.aggregateTransactionHash,
+          hashLockTransactionHash: input.hashLockTransactionHash,
+        };
+      },
+    });
+    server = started.server;
+    const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+
+    const first = fetch(`${started.baseUrl}/qsl`, init);
+    await new Promise((resolve) => setTimeout(resolve, 100)); // let the first request reach the relay
+    const replay = await fetch(`${started.baseUrl}/qsl`, init);
+    expect(replay.status).toBe(409);
+
+    release();
+    expect((await first).status).toBe(202);
+    const afterwards = await fetch(`${started.baseUrl}/qsl`, init); // in-flight entry cleared in `finally`
+    expect(afterwards.status).toBe(202);
+  });
+
+  it('answers 503 once one signer holds its per-signer share, while the total cap still has room', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const first = buildQslSubmission();
+    // Same signer, different card: a distinct hash lock, so it is not a 409 duplicate.
+    const second = buildQslSubmission('1'.repeat(64), '2026-09-12T11:00:00Z');
+    const started = await startServer({
+      maxConcurrentQslCreationsPerSigner: 1,
+      submissionContextProvider: first.submissionContextProvider,
+      relayQslCard: async (input) => {
+        await held;
+        return {
+          aggregateTransactionHash: input.aggregateTransactionHash,
+          hashLockTransactionHash: input.hashLockTransactionHash,
+        };
+      },
+    });
+    server = started.server;
+    const post = (body: unknown) =>
+      fetch(`${started.baseUrl}/qsl`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    const holding = post(first.body);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const blocked = await post(second.body);
+    expect(blocked.status).toBe(503);
+
+    release();
+    expect((await holding).status).toBe(202);
   });
 });

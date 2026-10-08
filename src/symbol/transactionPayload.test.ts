@@ -10,7 +10,7 @@ import {
   MalformedPayloadError,
   TRANSACTION_TYPE,
   computeTransactionHash,
-  hashLockLockedHash,
+  hashLockDetails,
   parseTransactionPayload,
   verifyTransactionSignature,
 } from './transactionPayload.js';
@@ -89,9 +89,17 @@ describe('transactionPayload', () => {
     expect(verifyTransactionSignature(parseTransactionPayload(bytes.toString('hex')), seed)).toBe(false);
   });
 
-  it('extracts the aggregate hash a hash lock locks against', () => {
+  it('reads the hash lock body fields and the fee exactly as the client built them', () => {
     const { aggregate, hashLock } = buildSample();
-    expect(hashLockLockedHash(parseTransactionPayload(hashLock.payloadHex))).toBe(aggregate.hash);
+    const parsed = parseTransactionPayload(hashLock.payloadHex);
+    expect(hashLockDetails(parsed)).toEqual({
+      mosaicId: 0x72c0212e67a08bcen,
+      amount: 10_000_000n,
+      durationBlocks: 5760n,
+      lockedHash: aggregate.hash,
+    });
+    expect(parsed.fee).toBe(hashLock.fee);
+    expect(parseTransactionPayload(aggregate.payloadHex).fee).toBe(aggregate.fee);
   });
 
   it('rejects malformed payloads', () => {
@@ -101,7 +109,7 @@ describe('transactionPayload', () => {
     expect(() => parseTransactionPayload('00'.repeat(10))).toThrow(MalformedPayloadError);
     // Truncated: the size field no longer matches the actual length.
     expect(() => parseTransactionPayload(aggregate.payloadHex.slice(0, -2))).toThrow(MalformedPayloadError);
-    expect(() => hashLockLockedHash(parseTransactionPayload(aggregate.payloadHex))).toThrow(MalformedPayloadError);
+    expect(() => hashLockDetails(parseTransactionPayload(aggregate.payloadHex))).toThrow(MalformedPayloadError);
   });
 
   it('rejects an aggregate too short to contain its transactions hash, at parse time', () => {

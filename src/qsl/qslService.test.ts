@@ -11,6 +11,7 @@ import {
   assertConsistentQslSubmission,
   extractQslData,
   type CreateQslCardInput,
+  type SubmissionContext,
 } from './qslService.js';
 import type { QslCardData } from './types.js';
 
@@ -110,43 +111,49 @@ function buildSubmission(qslData: QslCardData, senderPrivateKey = '1'.repeat(64)
   };
   return {
     input,
-    seed: Buffer.from(facade.network.generationHashSeed.bytes),
+    context: {
+      generationHashSeed: Buffer.from(facade.network.generationHashSeed.bytes),
+      minFeeMultiplier: 100n,
+      currencyMosaicId: 0x72c0212e67a08bcen,
+      hashLockAmountMicroXym: 10_000_000n,
+      hashLockDurationBlocks: 5760n,
+    } satisfies SubmissionContext,
     senderPublicKey: sender.keyPair.publicKey.toString(),
   };
 }
 
 describe('assertConsistentQslSubmission', () => {
   it('accepts a genuine client-built submission, with or without an expected signer', () => {
-    const { input, seed, senderPublicKey } = buildSubmission(SAMPLE_QSL_DATA);
-    expect(() => assertConsistentQslSubmission(input, seed)).not.toThrow();
-    expect(() => assertConsistentQslSubmission(input, seed, senderPublicKey.toLowerCase())).not.toThrow();
+    const { input, context, senderPublicKey } = buildSubmission(SAMPLE_QSL_DATA);
+    expect(() => assertConsistentQslSubmission(input, context)).not.toThrow();
+    expect(() => assertConsistentQslSubmission(input, context, senderPublicKey.toLowerCase())).not.toThrow();
     // Hashes are case-insensitive hex, like everywhere else in the API.
     const lowercased = {
       ...input,
       aggregateTransactionHash: input.aggregateTransactionHash.toLowerCase(),
       hashLockTransactionHash: input.hashLockTransactionHash.toLowerCase(),
     };
-    expect(() => assertConsistentQslSubmission(lowercased, seed)).not.toThrow();
+    expect(() => assertConsistentQslSubmission(lowercased, context)).not.toThrow();
   });
 
   it('rejects claimed hashes that do not match the payloads', () => {
-    const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
-    expect(() => assertConsistentQslSubmission({ ...input, hashLockTransactionHash: 'A'.repeat(64) }, seed)).toThrow(
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+    expect(() => assertConsistentQslSubmission({ ...input, hashLockTransactionHash: 'A'.repeat(64) }, context)).toThrow(
       'hashLockTransactionHash does not match',
     );
-    expect(() => assertConsistentQslSubmission({ ...input, aggregateTransactionHash: 'A'.repeat(64) }, seed)).toThrow(
-      'aggregateTransactionHash does not match',
-    );
+    expect(() =>
+      assertConsistentQslSubmission({ ...input, aggregateTransactionHash: 'A'.repeat(64) }, context),
+    ).toThrow('aggregateTransactionHash does not match');
   });
 
   it('rejects swapped payloads (wrong transaction types)', () => {
-    const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
     const swapped = {
       ...input,
       signedHashLockPayload: input.signedAggregatePayload,
       signedAggregatePayload: input.signedHashLockPayload,
     };
-    expect(() => assertConsistentQslSubmission(swapped, seed)).toThrow('not a hash lock transaction');
+    expect(() => assertConsistentQslSubmission(swapped, context)).toThrow('not a hash lock transaction');
   });
 
   it('rejects a hash lock that locks a different aggregate', () => {
@@ -157,14 +164,17 @@ describe('assertConsistentQslSubmission', () => {
       signedHashLockPayload: second.input.signedHashLockPayload,
       hashLockTransactionHash: second.input.hashLockTransactionHash,
     };
-    expect(() => assertConsistentQslSubmission(mismatched, first.seed)).toThrow(
+    expect(() => assertConsistentQslSubmission(mismatched, first.context)).toThrow(
       'does not lock aggregateTransactionHash',
     );
   });
 
   it('rejects payloads signed for a different network (generation hash seed)', () => {
-    const { input } = buildSubmission(SAMPLE_QSL_DATA);
-    expect(() => assertConsistentQslSubmission(input, Buffer.alloc(32))).toThrow(InvalidQslSubmissionError);
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+    // The hash commits to the seed too, so the hash check is the first to fail.
+    expect(() => assertConsistentQslSubmission(input, { ...context, generationHashSeed: Buffer.alloc(32) })).toThrow(
+      InvalidQslSubmissionError,
+    );
   });
 
   it('rejects a hash lock and aggregate from different signers', () => {
@@ -186,27 +196,51 @@ describe('assertConsistentQslSubmission', () => {
       signedHashLockPayload: foreignLock.payloadJson,
       hashLockTransactionHash: foreignLock.hash,
     };
-    expect(() => assertConsistentQslSubmission(mixed, mine.seed)).toThrow('different signers');
+    expect(() => assertConsistentQslSubmission(mixed, mine.context)).toThrow('different signers');
   });
 
   it('rejects payloads not signed by the authenticated request signer', () => {
-    const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
-    expect(() => assertConsistentQslSubmission(input, seed, 'B'.repeat(64))).toThrow('authenticated request signer');
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+    expect(() => assertConsistentQslSubmission(input, context, 'B'.repeat(64))).toThrow('authenticated request signer');
   });
 
   it('reports a truncated aggregate as an InvalidQslSubmissionError (HTTP 400), not an unmapped error', () => {
-    const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
     const aggregateHex = (JSON.parse(input.signedAggregatePayload) as { payload: string }).payload;
     const truncated = Buffer.from(aggregateHex, 'hex').subarray(0, 150);
     truncated.writeUInt32LE(truncated.length, 0);
     const withTruncated = { ...input, signedAggregatePayload: JSON.stringify({ payload: truncated.toString('hex') }) };
-    expect(() => assertConsistentQslSubmission(withTruncated, seed)).toThrow(InvalidQslSubmissionError);
+    expect(() => assertConsistentQslSubmission(withTruncated, context)).toThrow(InvalidQslSubmissionError);
+  });
+
+  it('rejects a hash lock that does not match the advertised mosaic, amount, or duration', () => {
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+    expect(() => assertConsistentQslSubmission(input, { ...context, currencyMosaicId: 1n })).toThrow(
+      'does not lock the network currency mosaic',
+    );
+    expect(() => assertConsistentQslSubmission(input, { ...context, hashLockAmountMicroXym: 1n })).toThrow(
+      'amount/duration do not match',
+    );
+    expect(() => assertConsistentQslSubmission(input, { ...context, hashLockDurationBlocks: 1n })).toThrow(
+      'amount/duration do not match',
+    );
+  });
+
+  it('rejects a hash lock whose fee is below the network minimum for its size (could sit unconfirmed holding a slot)', () => {
+    // Built at multiplier 100; a network minimum of 101 makes it under-fee.
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+    expect(() => assertConsistentQslSubmission(input, { ...context, minFeeMultiplier: 101n })).toThrow(
+      'below the network minimum',
+    );
   });
 
   it('rejects a payload that is not valid hex', () => {
-    const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
+    const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
     expect(() =>
-      assertConsistentQslSubmission({ ...input, signedHashLockPayload: JSON.stringify({ payload: 'not-hex' }) }, seed),
+      assertConsistentQslSubmission(
+        { ...input, signedHashLockPayload: JSON.stringify({ payload: 'not-hex' }) },
+        context,
+      ),
     ).toThrow('signedHashLockPayload: payload must be');
   });
 });

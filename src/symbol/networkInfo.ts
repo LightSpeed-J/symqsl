@@ -28,6 +28,12 @@ export async function getGenerationHashSeed(): Promise<Buffer> {
   return generationHashSeedCache;
 }
 
+/** The network's current minimum fee multiplier (fetched fresh, like the recommended one below). */
+export async function getMinFeeMultiplier(): Promise<bigint> {
+  const fees = await getTransactionFees();
+  return BigInt(Math.max(Math.ceil(fees.minFeeMultiplier), 0));
+}
+
 // Deliberately not cached: the fee multiplier tracks network congestion and can change block to
 // block, so each call fetches a fresh recommendation.
 export async function getRecommendedFeeMultiplier(): Promise<bigint> {

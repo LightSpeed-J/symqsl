@@ -1,5 +1,10 @@
 import { config } from '../config.js';
-import { getCurrencyMosaicId, getGenerationHashSeed, getRecommendedFeeMultiplier } from '../symbol/networkInfo.js';
+import {
+  getCurrencyMosaicId,
+  getGenerationHashSeed,
+  getMinFeeMultiplier,
+  getRecommendedFeeMultiplier,
+} from '../symbol/networkInfo.js';
 import {
   announceCosignature,
   announcePartialTransaction,
@@ -12,7 +17,8 @@ import {
   MalformedPayloadError,
   TRANSACTION_TYPE,
   computeTransactionHash,
-  hashLockLockedHash,
+  hashLockDetails,
+  type HashLockDetails,
   parseTransactionPayload,
   verifyTransactionSignature,
   type ParsedTransactionPayload,
@@ -46,7 +52,7 @@ export interface NetworkParams {
 /**
  * Network/config parameters a client needs to build a hash lock + QSL aggregate transaction
  * locally that this server will accept: the currency mosaic id, the currently recommended fee
- * multiplier, and the hash lock bond amount/duration this server's `createQslCard` expects.
+ * multiplier, and the hash lock bond amount/duration this server's `POST /qsl` validation (`validateQslSubmission`) expects.
  */
 export async function getNetworkParams(): Promise<NetworkParams> {
   const [currencyMosaicId, feeMultiplier] = await Promise.all([getCurrencyMosaicId(), getRecommendedFeeMultiplier()]);
@@ -80,12 +86,46 @@ function parseSignedPayload(payloadJson: string, fieldName: string): ParsedTrans
 }
 
 /**
+ * What a `POST /qsl` submission is checked against: the connected network's generation hash seed
+ * and current minimum fee multiplier, and the hash lock parameters this server advertises via
+ * `GET /network/params`.
+ */
+export interface SubmissionContext {
+  generationHashSeed: Buffer;
+  minFeeMultiplier: bigint;
+  currencyMosaicId: bigint;
+  hashLockAmountMicroXym: bigint;
+  hashLockDurationBlocks: bigint;
+}
+
+async function currentSubmissionContext(): Promise<SubmissionContext> {
+  const [generationHashSeed, minFeeMultiplier, currencyMosaicId] = await Promise.all([
+    getGenerationHashSeed(),
+    getMinFeeMultiplier(),
+    getCurrencyMosaicId(),
+  ]);
+  return {
+    generationHashSeed,
+    minFeeMultiplier,
+    currencyMosaicId,
+    hashLockAmountMicroXym: BigInt(Math.round(config.hashLockAmountXym * 1_000_000)),
+    hashLockDurationBlocks: config.hashLockDurationBlocks,
+  };
+}
+
+/**
  * Checks, before anything is relayed, that a `POST /qsl` submission is internally consistent: a
  * genuinely signed hash lock that locks funds against a genuinely signed aggregate bonded
  * transaction from the same signer, whose hashes are the ones the client claimed. This is what
  * stops the server from announcing arbitrary bytes to the shared node and then spending up to the
  * full confirmation-wait budget polling a hash that will never confirm (risk R7 / TODO-015). The
  * Symbol node re-validates everything anyway; this only has to reject what it would reject too.
+ *
+ * The hash lock must also be one that can actually confirm and that matches what this server
+ * advertises: the currency mosaic, the advertised amount and duration, and a max fee covering its
+ * size at the network's current minimum fee multiplier. Otherwise a lock that sits unconfirmed
+ * (e.g. under-fee) would hold a concurrency slot for the whole wait at no cost to the submitter
+ * (security-critic finding, TODO-015 round 2, Medium).
  *
  * `expectedSignerPublicKey` (the HTTP-signature `keyid`, when the request was signature-verified)
  * additionally binds the payloads to the authenticated caller, so a caller's rate-limit budget is
@@ -96,9 +136,10 @@ function parseSignedPayload(payloadJson: string, fieldName: string): ParsedTrans
  */
 export function assertConsistentQslSubmission(
   input: CreateQslCardInput,
-  generationHashSeed: Buffer,
+  context: SubmissionContext,
   expectedSignerPublicKey?: string,
 ): string {
+  const { generationHashSeed } = context;
   const hashLock = parseSignedPayload(input.signedHashLockPayload, 'signedHashLockPayload');
   const aggregate = parseSignedPayload(input.signedAggregatePayload, 'signedAggregatePayload');
 
@@ -120,17 +161,28 @@ export function assertConsistentQslSubmission(
   if (!verifyTransactionSignature(aggregate, generationHashSeed)) {
     throw new InvalidQslSubmissionError('signedAggregatePayload has an invalid signature for this network');
   }
-  let lockedHash: string;
+  let lock: HashLockDetails;
   try {
-    lockedHash = hashLockLockedHash(hashLock);
+    lock = hashLockDetails(hashLock);
   } catch (error) {
     if (error instanceof MalformedPayloadError) {
       throw new InvalidQslSubmissionError(`signedHashLockPayload: ${error.message}`);
     }
     throw error;
   }
-  if (lockedHash !== input.aggregateTransactionHash.toUpperCase()) {
+  if (lock.lockedHash !== input.aggregateTransactionHash.toUpperCase()) {
     throw new InvalidQslSubmissionError('signedHashLockPayload does not lock aggregateTransactionHash');
+  }
+  if (lock.mosaicId !== context.currencyMosaicId) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload does not lock the network currency mosaic');
+  }
+  if (lock.amount !== context.hashLockAmountMicroXym || lock.durationBlocks !== context.hashLockDurationBlocks) {
+    throw new InvalidQslSubmissionError(
+      'signedHashLockPayload amount/duration do not match the hash lock parameters from GET /network/params',
+    );
+  }
+  if (hashLock.fee < BigInt(hashLock.bytes.length) * context.minFeeMultiplier) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload fee is below the network minimum for its size');
   }
   if (hashLock.signerPublicKey !== aggregate.signerPublicKey) {
     throw new InvalidQslSubmissionError('signedHashLockPayload and signedAggregatePayload have different signers');
@@ -142,19 +194,19 @@ export function assertConsistentQslSubmission(
 }
 
 /**
- * Step 1 of creating a QSL card: {@link assertConsistentQslSubmission} against the connected
- * network's generation hash seed. Nothing has been announced yet when this returns; the route runs
+ * Step 1 of creating a QSL card: {@link assertConsistentQslSubmission} against the current
+ * {@link SubmissionContext}. Nothing has been announced yet when this returns; the route runs
  * it before taking a concurrency slot, so a rejected submission never occupies one.
  */
 export async function validateQslSubmission(
   input: CreateQslCardInput,
   {
     expectedSignerPublicKey,
-    generationHashSeedProvider = getGenerationHashSeed,
-  }: { expectedSignerPublicKey?: string; generationHashSeedProvider?: () => Promise<Buffer> } = {},
+    submissionContextProvider = currentSubmissionContext,
+  }: { expectedSignerPublicKey?: string; submissionContextProvider?: () => Promise<SubmissionContext> } = {},
 ): Promise<{ signerPublicKey: string }> {
   return {
-    signerPublicKey: assertConsistentQslSubmission(input, await generationHashSeedProvider(), expectedSignerPublicKey),
+    signerPublicKey: assertConsistentQslSubmission(input, await submissionContextProvider(), expectedSignerPublicKey),
   };
 }
 

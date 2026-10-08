@@ -5,7 +5,12 @@ import { NonceCache } from './auth/nonceCache.js';
 import { FixedWindowRateLimiter } from './auth/rateLimiter.js';
 import './auth/requestContext.js'; // side effect: Express.Request augmentation (rawBody, auth)
 import { config } from './config.js';
-import { getNetworkParams } from './qsl/qslService.js';
+import {
+  getNetworkParams,
+  type CreateQslCardInput,
+  type CreateQslCardResult,
+  type SubmissionContext,
+} from './qsl/qslService.js';
 import { createAccountsRouter } from './routes/accounts.js';
 import { ConcurrencyLimiter } from './routes/concurrencyLimiter.js';
 import { createQslRouter } from './routes/qsl.js';
@@ -20,8 +25,10 @@ export interface CreateAppOverrides {
   authChallengeExpirySeconds?: number;
   maxConcurrentQslCreations?: number;
   maxConcurrentQslCreationsPerSigner?: number;
-  /** Tests only: supplies the generation hash seed instead of fetching it from the Symbol node. */
-  generationHashSeedProvider?: () => Promise<Buffer>;
+  /** Tests only: supplies the POST /qsl validation context instead of fetching it from the Symbol node. */
+  submissionContextProvider?: () => Promise<SubmissionContext>;
+  /** Tests only: replaces the Symbol-node relay step of POST /qsl. */
+  relayQslCard?: (input: CreateQslCardInput) => Promise<CreateQslCardResult>;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -77,7 +84,8 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     createQslRouter({
       requireSignedRequest,
       qslCreationLimiter,
-      generationHashSeedProvider: overrides.generationHashSeedProvider,
+      submissionContextProvider: overrides.submissionContextProvider,
+      relay: overrides.relayQslCard,
     }),
   );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));

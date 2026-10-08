@@ -7,6 +7,7 @@ import {
   getNetworkParams,
   getQslCard,
   registerAccountChallenge,
+  SymqslApiError,
   submitApproval,
   submitQslCard,
 } from './apiClient.js';
@@ -91,16 +92,29 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   });
   assertTotalFeeWithinLimit(aggregate.fee + hashLock.fee, limits);
 
-  const result = await submitQslCard(
-    serverUrl,
-    {
-      signedHashLockPayload: hashLock.payloadJson,
-      signedAggregatePayload: aggregate.payloadJson,
-      aggregateTransactionHash: aggregate.hash,
-      hashLockTransactionHash: hashLock.hash,
-    },
-    sender.keyPair,
-  );
+  let result;
+  try {
+    result = await submitQslCard(
+      serverUrl,
+      {
+        signedHashLockPayload: hashLock.payloadJson,
+        signedAggregatePayload: aggregate.payloadJson,
+        aggregateTransactionHash: aggregate.hash,
+        hashLockTransactionHash: hashLock.hash,
+      },
+      sender.keyPair,
+    );
+  } catch (error) {
+    // 409: the server is already relaying this exact submission (e.g. a retried request). Not a
+    // failure of the card itself — point the user at its status instead.
+    if (error instanceof SymqslApiError && error.status === 409) {
+      throw new Error(
+        `This QSL card is already being submitted; check its status with: npm run client -- get ${aggregate.hash}`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
   console.log(JSON.stringify(result, null, 2));
 }
 

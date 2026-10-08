@@ -131,7 +131,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 作成処理は、検証（`validateQslSubmission`）と中継（`relayQslCard`）の2つの関数に分かれている。ルートハンドラは、検証を通過した後でだけ同時実行数の枠を取り、枠の中で中継を呼ぶ。こうすることで、検証で拒否されるリクエストが枠を占有することはない。
 
-0. `validateQslSubmission`は、`assertConsistentQslSubmission`で、受け取った値の整合性を検証する（リスクR7、TODO-015）。検証項目は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の7項目で、1つでも満たさなければ`InvalidQslSubmissionError`（`status`=400）を送出し、Symbol REST Gatewayには何も送らない。ハッシュ算出・署名検証は`symbol/transactionPayload.ts`が行う。これは`symbol-sdk`の`SymbolFacade.hashTransaction`・`verifyTransaction`と同じバイト範囲（アグリゲートは`transactionsHash`までで、v3以降は`payload_size`を含む。埋め込みトランザクションとコサインは含まない）を、`node:crypto`のSHA3-256とEd25519で再実装したものである。SDKとのずれは、`symbol/transactionPayload.test.ts`が実際のSDKで構築したトランザクションと突き合わせて検出する。ジェネレーションハッシュシードは`networkInfo.getGenerationHashSeed`がノードの`/network/properties`（`network.generationHashSeed`）から取得し、プロセス存続中キャッシュする（テストでは`createApp`の`generationHashSeedProvider`で差し替えられる）。`assertConsistentQslSubmission`は、両ペイロードの署名者の公開鍵を返す。署名者と、リクエスト署名の`keyid`との照合（7項目目）は、ルートハンドラが`req.auth`（署名検証済みの場合のみ設定される）から`expectedSignerPublicKey`を渡したときだけ行う。
+0. `validateQslSubmission`は、`assertConsistentQslSubmission`で、受け取った値の整合性を検証する（リスクR7、TODO-015）。検証項目は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の9項目で、1つでも満たさなければ`InvalidQslSubmissionError`（`status`=400）を送出し、Symbol REST Gatewayには何も送らない。ハッシュ算出・署名検証は`symbol/transactionPayload.ts`が行う。これは`symbol-sdk`の`SymbolFacade.hashTransaction`・`verifyTransaction`と同じバイト範囲（アグリゲートは`transactionsHash`までで、v3以降は`payload_size`を含む。埋め込みトランザクションとコサインは含まない）を、`node:crypto`のSHA3-256とEd25519で再実装したものである。SDKとのずれは、`symbol/transactionPayload.test.ts`が実際のSDKで構築したトランザクションと突き合わせて検出する。ジェネレーションハッシュシードは`networkInfo.getGenerationHashSeed`がノードの`/network/properties`（`network.generationHashSeed`）から取得し、プロセス存続中キャッシュする。8・9項目目の比較対象（通貨モザイクID、`config`のハッシュロック量・期間、ノードの`/network/fees/transaction`から都度取得する最低手数料乗数）と合わせて`SubmissionContext`にまとめて`assertConsistentQslSubmission`に渡す（テストでは`createApp`の`submissionContextProvider`で差し替えられる）。`assertConsistentQslSubmission`は、両ペイロードの署名者の公開鍵を返す。署名者と、リクエスト署名の`keyid`との照合（7項目目）は、ルートハンドラが`req.auth`（署名検証済みの場合のみ設定される）から`expectedSignerPublicKey`を渡したときだけ行う。
 1. `relayQslCard`は、ハッシュロックを`announceTransaction`でアナウンスし、`waitForConfirmation`で確定を待つ（既定タイムアウト60秒、4秒間隔でポーリング）。
 2. アグリゲートボンデッドを`announcePartialTransaction`でアナウンス。
 3. `{aggregateTransactionHash, hashLockTransactionHash}`（入力でクライアントから受け取った値をそのまま）を返す。
@@ -141,13 +141,13 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 1. 処理中のハッシュロックのハッシュ（大文字に正規化）を集合で保持し、同じハッシュのリクエストが処理中であれば`ConflictError`（409）を返す。同じ申請を繰り返し送ることで、同一の確定待ちを重複させ、枠を埋めることを防ぐ。集合からの削除は`finally`で行う。
 2. `relayQslCard`の呼び出しを`ConcurrencyLimiter`（`routes/concurrencyLimiter.ts`）で包む。キーは`assertConsistentQslSubmission`が返した署名者の公開鍵である。処理中の件数が、全体の上限`MAX_CONCURRENT_QSL_CREATIONS`（既定10）またはキーごとの上限`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`（既定2）に達していれば、`relayQslCard`を呼ばずに`ServiceUnavailableError`（503、`Retry-After: 30`）を返す。
 
-上限を超えた分を待ち行列に入れないのは、待ち行列自体が新たな資源消費の経路になるためである。これらの上限はレート制限（§7.5、呼び出し元ごと）とは独立している。全体の上限は、多数の呼び出し元からの確定待ちがサーバー全体で積み上がることを防ぐ。署名者ごとの上限は、1つのアカウントが全体の枠を占有することを防ぐ。2つの上限の設定値は、起動時に正の整数であることを検証する（`config.ts`の`positiveIntegerEnv`）。不正な値で上限が無効にならないようにするためである。待機時間（60秒・4秒間隔）は変更していない。ハッシュロックの確定には少なくとも1ブロック（約30秒）かかるため、短縮すると正常なリクエストが失敗するからである。
+上限を超えた分を待ち行列に入れないのは、待ち行列自体が新たな資源消費の経路になるためである。これらの上限はレート制限（§7.5、呼び出し元ごと）とは独立している。全体の上限は、多数の呼び出し元からの確定待ちがサーバー全体で積み上がることを防ぐ。署名者ごとの上限は、1つのアカウントが全体の枠を占有することを防ぐ。2つの上限の設定値は、レート制限・リプレイ許容時間・チャレンジ有効期限の設定値と同じく、起動時に正の整数であることを検証する（`config.ts`の`positiveIntegerEnv`）。不正な値で上限が無効にならないようにするためである。また`HASH_LOCK_DURATION_BLOCKS`がCLIの既定の許容範囲（1440〜5760ブロック、§6.5）の外にある場合は、起動時に警告を出す。待機時間（60秒・4秒間隔）は変更していない。ハッシュロックの確定には少なくとも1ブロック（約30秒）かかるため、短縮すると正常なリクエストが失敗するからである。
 
 **設計上の注意**: ハッシュロックが確定する前にアグリゲートボンデッドをアナウンスすると、ノードに拒否される（SYMBOLの仕様）。そのため手順1・2の順序を変えてはならない。
 
 ### 6.3 `approveQslCard(cosignature)`
 
-クライアントが既に構築・署名した`cosignature`をそのまま`announceCosignature`でアナウンスするのみ。対象トランザクションの内容を事前に取得・検証する処理は現状実装していない（利用者が別途`GET /qsl/:hash`等でトランザクション内容を確認してから承認する運用を前提とする）。`cosignature.parentHash`が`:hash`パスパラメータと一致するかどうかは`src/routes/qsl.ts`のハンドラ側で検証する。
+クライアントが既に構築・署名した`cosignature`をそのまま`announceCosignature`でアナウンスするのみ。対象トランザクションの内容を事前に取得・検証する処理は実装していない。承認待ちのQSLカードについて、`GET /qsl/:hash`は状態（`awaiting_approval`）しか返さないため、利用者がsymqslを通じて承認対象の中身を確認する手段も無い。この問題はリスクR9として登録し、[TODO-032](../../todo/TODO.md)で対応を検討している。`cosignature.parentHash`が`:hash`パスパラメータと一致するかどうかは`src/routes/qsl.ts`のハンドラ側で検証する。
 
 ### 6.4 `getQslCard(aggregateTransactionHash)`
 
@@ -157,10 +157,10 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 `client/cli.ts`の`create`は、`GET /network/params`のレスポンスを信用せずに検証する（リスクR8、TODO-016）。検証は2段階で、どちらで止まってもサーバーには何も送信しない。
 
-1. `checkNetworkParams`は、トランザクションを構築する前に、各フィールドの型・形式（10進数の非負整数、小数点以下6桁までのXYM量）を検証する。そのうえで、ハッシュロック量と期間をそれぞれ上限と比較する。XYM量は浮動小数点演算を使わず、10進数の文字列からマイクロXYMの`bigint`へ正確に変換する。
+1. `checkNetworkParams`は、トランザクションを構築する前に、各フィールドの型・形式（10進数の非負整数、小数点以下6桁までのXYM量）を検証する。そのうえで、ハッシュロック量を上限と、期間を上限・下限と比較する。XYM量は浮動小数点演算を使わず、10進数の文字列からマイクロXYMの`bigint`へ正確に変換する。
 2. `assertTotalFeeWithinLimit`は、トランザクションを構築・署名した後、送信の前に、ハッシュロックとアグリゲートの手数料の合計（`BuiltTransaction.fee`）を上限と比較する。手数料はトランザクションのサイズに依存するため、構築前の手数料乗数だけでは正確に判定できない。
 
-上限の既定値は`DEFAULT_SPENDING_LIMITS`で定める。手数料の合計は1 XYM（最大級のQSLカード約1KBで、手数料乗数がおよそ1000まで収まる）、ハッシュロック量は10 XYM（SYMBOLがアグリゲートボンデッド1件に要求する額）、期間の上限は5760ブロック（ネットワークの最大ロック期間、約48時間）、期間の下限は1440ブロック（約12時間）である。下限は、交信相手局が承認する前にハッシュロックが期限切れとなり、ロックしたXYMが没収されることを防ぐ。CLIの`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できる。超過時は`SpendingLimitError`で終了する。確認プロンプトで続行させる方式は採らない。対話の無いスクリプトからの実行でも、上限を超える支出が起こらないようにするためである。
+上限の既定値は`DEFAULT_SPENDING_LIMITS`で定める。手数料の合計は1 XYM（アグリゲートとハッシュロックの合計サイズは、最小のQSLカードで約680バイト、メッセージ上限近くまでコメントを書いたQSLカードで約1.6KBである。1 XYMに収まる手数料乗数は、前者でおよそ1470まで、後者でおよそ610までであり、通常の推奨値〔100前後〕を大きく上回る）、ハッシュロック量は10 XYM（SYMBOLがアグリゲートボンデッド1件に要求する額）、期間の上限は5760ブロック（ネットワークの最大ロック期間、約48時間）、期間の下限は1440ブロック（約12時間）である。下限は、交信相手局が承認する前にハッシュロックが期限切れとなり、ロックしたXYMが没収されることを防ぐ。CLIの`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できる。超過時は`SpendingLimitError`で終了する。確認プロンプトで続行させる方式は採らない。対話の無いスクリプトからの実行でも、上限を超える支出が起こらないようにするためである。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -218,7 +218,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - 例外として、`client/transactionBuilder.ts`の`buildQslAggregateBonded`が生成するトランザクションの**構造**（署名者の組み合わせ）はネットワーク非依存でオフライン検証可能かつ、セキュリティ上の重大な前提（相手局が必須コサイン者であること）を将来にわたって保証する価値が高いため、`client/transactionBuilder.test.ts`として単体テスト対象にしている。実際の署名・アナウンス自体（ネットワーク通信を伴う部分）はテスト対象外のまま。
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 - `src/auth/**`のテストは`node:crypto`が生成するEd25519キーペアのみを使い、`symbol-sdk`を一切importしない（§1・§7.3で述べた「サーバーは`symbol-sdk`に依存しない」という不変条件を、テストコードでも崩さないため）。`client/httpSignature.test.ts`は逆に`symbol-sdk`（`accountFromPrivateKey`）で署名を作り、`src/auth/requestVerifier.ts`の実際の検証関数に通すことで、クライアント・サーバー間の相互運用性（署名フォーマットの一致）を検証している。`src/app.test.ts`には、`req.path`ではなく`req.originalUrl`から`@path`を組み立てていることを保証する統合テスト（実際にマウントされたルートへ、本物の署名付きリクエストを送る）がある（§7.1参照）。
-- `src/symbol/transactionPayload.test.ts`・`src/qsl/qslService.test.ts`（`assertConsistentQslSubmission`）・`client/spendingLimits.test.ts`は、`client/transactionBuilder.ts`で実際にトランザクションを構築して検証する（`symbol-sdk`は開発時依存のためテストからは利用できる。サーバーの本番コードは引き続き`symbol-sdk`に依存しない）。サーバー側のハッシュ算出・署名検証がSDKと一致すること、不整合な組み合わせ（ハッシュの不一致、ペイロードの入れ替え、別のアグリゲートをロックするハッシュロック、署名者の不一致、別ネットワークのシード）を拒否することを確かめる。`src/app.test.ts`は、`generationHashSeedProvider`でシードを差し替え、ネットワーク通信を伴わずに、ルート経由の400応答（不整合な申請、リクエスト署名の`keyid`と署名者の不一致）と503応答（全体の上限を0にした場合）を確かめる。処理中の重複リクエストへの409応答は、確定待ち（ネットワーク通信）を伴うため自動テストの対象外である。
+- `src/symbol/transactionPayload.test.ts`・`src/qsl/qslService.test.ts`（`assertConsistentQslSubmission`）・`client/spendingLimits.test.ts`は、`client/transactionBuilder.ts`で実際にトランザクションを構築して検証する（`symbol-sdk`は開発時依存のためテストからは利用できる。サーバーの本番コードは引き続き`symbol-sdk`に依存しない）。サーバー側のハッシュ算出・署名検証がSDKと一致すること、不整合な組み合わせ（ハッシュの不一致、ペイロードの入れ替え、別のアグリゲートをロックするハッシュロック、署名者の不一致、別ネットワークのシード）を拒否することを確かめる。`src/app.test.ts`は、`submissionContextProvider`で検証の比較対象を、`relayQslCard`で中継処理を差し替え、ネットワーク通信を伴わずにルート経由の応答を確かめる。対象は、400応答（不整合な申請、リクエスト署名の`keyid`と署名者の不一致）、503応答（全体の上限を0にした場合、署名者あたりの上限に達した場合）、409応答（処理中の申請の再送。最初の申請が終わった後は再び受け付けること）である。
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）

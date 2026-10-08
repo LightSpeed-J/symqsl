@@ -1,6 +1,12 @@
 import type { RequestHandler } from 'express';
 import { Router } from 'express';
-import { approveQslCard, getQslCard, relayQslCard, validateQslSubmission } from '../qsl/qslService.js';
+import {
+  approveQslCard,
+  getQslCard,
+  relayQslCard,
+  validateQslSubmission,
+  type SubmissionContext,
+} from '../qsl/qslService.js';
 import type { ApproveQslCardResult } from '../qsl/types.js';
 import type { ConcurrencyLimiter } from './concurrencyLimiter.js';
 import { ConflictError, ServiceUnavailableError } from './httpErrors.js';
@@ -15,13 +21,16 @@ export function createQslRouter(deps: {
   requireSignedRequest: RequestHandler;
   qslCreationLimiter: ConcurrencyLimiter;
   /** Overridable so tests can exercise POST /qsl validation without a Symbol node. */
-  generationHashSeedProvider?: () => Promise<Buffer>;
+  submissionContextProvider?: () => Promise<SubmissionContext>;
+  /** Overridable so tests can hold a relay in flight without a Symbol node. */
+  relay?: typeof relayQslCard;
 }): Router {
   const router = Router();
   // Hash lock hashes of POST /qsl requests currently being relayed. A replay of an in-flight
   // submission is answered 409 instead of taking another concurrency slot and starting a second,
   // identical confirmation wait (security-critic finding, TODO-015 round 1, High).
   const inFlightHashLocks = new Set<string>();
+  const relay = deps.relay ?? relayQslCard;
 
   router.post('/', deps.requireSignedRequest, async (req, res, next) => {
     try {
@@ -34,7 +43,7 @@ export function createQslRouter(deps: {
       };
       const { signerPublicKey } = await validateQslSubmission(input, {
         expectedSignerPublicKey: req.auth?.keyid,
-        generationHashSeedProvider: deps.generationHashSeedProvider,
+        submissionContextProvider: deps.submissionContextProvider,
       });
 
       const hashLockKey = input.hashLockTransactionHash.toUpperCase();
@@ -44,7 +53,7 @@ export function createQslRouter(deps: {
       inFlightHashLocks.add(hashLockKey);
       let outcome;
       try {
-        outcome = await deps.qslCreationLimiter.tryRun(signerPublicKey, () => relayQslCard(input));
+        outcome = await deps.qslCreationLimiter.tryRun(signerPublicKey, () => relay(input));
       } finally {
         inFlightHashLocks.delete(hashLockKey);
       }

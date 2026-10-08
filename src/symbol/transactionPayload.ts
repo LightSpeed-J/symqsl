@@ -14,6 +14,7 @@ const PUBLIC_KEY_SIZE = 32;
 const HEADER_SIZE = SIGNER_OFFSET + PUBLIC_KEY_SIZE + 4; // + entity_body_reserved_1 (4)
 const VERSION_OFFSET = HEADER_SIZE;
 const TYPE_OFFSET = HEADER_SIZE + 2; // after version (1) + network (1)
+const FEE_OFFSET = HEADER_SIZE + 4; // after version/network/type
 // version/network/type (4) + fee (8) + deadline (8)
 const COMMON_BODY_SIZE = 4 + 8 + 8;
 const HASH_SIZE = 32;
@@ -29,8 +30,11 @@ export const TRANSACTION_TYPE = {
   hashLock: 0x4148,
 } as const;
 
-// mosaic id (8) + amount (8) + duration (8), then the locked hash.
-const HASH_LOCK_HASH_OFFSET = HEADER_SIZE + COMMON_BODY_SIZE + 8 + 8 + 8;
+// Hash lock body: mosaic id (8), amount (8), duration (8), then the locked hash.
+const HASH_LOCK_MOSAIC_ID_OFFSET = HEADER_SIZE + COMMON_BODY_SIZE;
+const HASH_LOCK_AMOUNT_OFFSET = HASH_LOCK_MOSAIC_ID_OFFSET + 8;
+const HASH_LOCK_DURATION_OFFSET = HASH_LOCK_AMOUNT_OFFSET + 8;
+const HASH_LOCK_HASH_OFFSET = HASH_LOCK_DURATION_OFFSET + 8;
 
 const HEX_PATTERN = /^(?:[0-9a-fA-F]{2})+$/;
 
@@ -48,6 +52,8 @@ export interface ParsedTransactionPayload {
   version: number;
   signerPublicKey: string;
   signature: Buffer;
+  /** The max fee the signer agreed to pay, in micro-XYM. */
+  fee: bigint;
 }
 
 /** Decodes a hex transaction payload and checks the fields every Symbol transaction must have. */
@@ -71,6 +77,7 @@ export function parseTransactionPayload(payloadHex: string): ParsedTransactionPa
       .toString('hex')
       .toUpperCase(),
     signature: bytes.subarray(SIGNATURE_OFFSET, SIGNATURE_OFFSET + SIGNATURE_SIZE),
+    fee: bytes.readBigUInt64LE(FEE_OFFSET),
   };
   // Checked here, not lazily while hashing, so every malformed-payload case surfaces from this one
   // function and callers only need to translate `MalformedPayloadError` in one place.
@@ -111,16 +118,30 @@ export function verifyTransactionSignature(parsed: ParsedTransactionPayload, gen
   return verifyEd25519(parsed.signerPublicKey, signingPayload, parsed.signature);
 }
 
-/** The aggregate transaction hash a hash lock transaction locks funds against (uppercase hex). */
-export function hashLockLockedHash(parsed: ParsedTransactionPayload): string {
+export interface HashLockDetails {
+  mosaicId: bigint;
+  /** Locked amount, in the mosaic's atomic units (micro-XYM for the currency mosaic). */
+  amount: bigint;
+  durationBlocks: bigint;
+  /** The aggregate transaction hash the lock locks funds against (uppercase hex). */
+  lockedHash: string;
+}
+
+/** Reads the body fields of a hash lock transaction. */
+export function hashLockDetails(parsed: ParsedTransactionPayload): HashLockDetails {
   if (parsed.type !== TRANSACTION_TYPE.hashLock) {
     throw new MalformedPayloadError('not a hash lock transaction');
   }
   if (parsed.bytes.length !== HASH_LOCK_HASH_OFFSET + HASH_SIZE) {
     throw new MalformedPayloadError('hash lock payload has an unexpected length');
   }
-  return parsed.bytes
-    .subarray(HASH_LOCK_HASH_OFFSET, HASH_LOCK_HASH_OFFSET + HASH_SIZE)
-    .toString('hex')
-    .toUpperCase();
+  return {
+    mosaicId: parsed.bytes.readBigUInt64LE(HASH_LOCK_MOSAIC_ID_OFFSET),
+    amount: parsed.bytes.readBigUInt64LE(HASH_LOCK_AMOUNT_OFFSET),
+    durationBlocks: parsed.bytes.readBigUInt64LE(HASH_LOCK_DURATION_OFFSET),
+    lockedHash: parsed.bytes
+      .subarray(HASH_LOCK_HASH_OFFSET, HASH_LOCK_HASH_OFFSET + HASH_SIZE)
+      .toString('hex')
+      .toUpperCase(),
+  };
 }

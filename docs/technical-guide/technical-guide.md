@@ -57,12 +57,12 @@ docker run --rm -p 3000:3000 \
 | `SYMBOL_NODE_URL` | 接続先のSymbol REST Gatewayノード | `https://sym-test-01.opening-line.jp:3001` |
 | `PORT` | APIサーバーの待受ポート | `3000` |
 | `HASH_LOCK_AMOUNT_XYM` | ハッシュロックでロックするXYM量 | `10` |
-| `HASH_LOCK_DURATION_BLOCKS` | ハッシュロックの有効期間（ブロック数） | `5760` |
+| `HASH_LOCK_DURATION_BLOCKS` | ハッシュロックの有効期間（ブロック数）。CLIクライアントは既定で1440〜5760ブロックの範囲外を拒否するため、範囲外の値を設定すると起動時に警告が出る | `5760` |
 | `AUTH_MODE` | サーバー・クライアント間認証（[外部設計書 1.1節](../external-design/external-design.md#11-認証)）の段階。`observation`（検証結果をログ出力するのみで未署名リクエストも許可）または`required`（署名を必須化）。**インターネットに公開する前に`required`へ切り替えること**（§5参照） | `observation` |
-| `AUTH_REPLAY_WINDOW_SECONDS` | リクエスト署名の`created`タイムスタンプの許容クロックスキュー（秒）。ノンスキャッシュのTTLの基準にもなる | `60` |
+| `AUTH_REPLAY_WINDOW_SECONDS` | リクエスト署名の`created`タイムスタンプの許容クロックスキュー（秒）。ノンスキャッシュのTTLの基準にもなる。正の整数でなければ起動時にエラーになる | `60` |
 | `ACCOUNT_REGISTRY_DB_PATH` | アカウントレジストリのSQLiteファイルパス。親ディレクトリは自動作成される。Dockerで永続化する場合は`/app/data`をボリュームマウントすること（[アーキテクチャ設計書 4.2節](../architecture/architecture.md#42-コンテナ構成)参照） | `./data/accounts.sqlite` |
-| `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒） | `300` |
-| `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限（署名検証済みなら公開鍵単位、未検証なら接続元IP単位） | `30` |
+| `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
+| `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限（署名検証済みなら公開鍵単位、未検証なら接続元IP単位）。正の整数でなければ起動時にエラーになる | `30` |
 | `MAX_CONCURRENT_QSL_CREATIONS` | ハッシュロックの確定待ち（1件あたり最大60秒）を同時に行える`POST /qsl`の数の、サーバー全体での上限。超過分には`503`を返す（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)）。正の整数でなければ起動時にエラーになる | `10` |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
 
@@ -95,10 +95,10 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`で�
 | 事象 | 原因 | 対処 |
 |---|---|---|
 | `POST /qsl`が60秒程度でタイムアウトエラーになる | ハッシュロックトランザクションがブロックに取り込まれない（残高不足、手数料不足、ノード遅延等） | 送信元アカウントの残高を確認する。`SYMBOL_NODE_URL`のノードの同期状況を確認する |
-| `POST /qsl`が`400`を返す（`"... does not match ..."`、`"... invalid signature for this network"`等） | 署名済みペイロードが、サーバー側の事前検証（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の7項目）を満たさない。CLIクライアントとサーバーが別のネットワーク（ジェネレーションハッシュシード）を前提にしている場合にも起こる | CLIクライアントとサーバーのバージョン、およびサーバーの`SYMBOL_NODE_URL`がテストネットのノードを指しているかを確認する |
+| `POST /qsl`が`400`を返す（`"... does not match ..."`、`"... invalid signature for this network"`等） | 署名済みペイロードが、サーバー側の事前検証（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の9項目）を満たさない。CLIクライアントとサーバーが別のネットワーク（ジェネレーションハッシュシード）を前提にしている場合にも起こる | CLIクライアントとサーバーのバージョン、およびサーバーの`SYMBOL_NODE_URL`がテストネットのノードを指しているかを確認する |
 | `POST /qsl`が`503`を返す | ハッシュロックの確定待ちをしているリクエストの数が、`MAX_CONCURRENT_QSL_CREATIONS`（全体）または`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`（署名者ごと）に達している | `Retry-After`ヘッダーの秒数（30秒）だけ待って再試行する。正常な利用で頻発する場合は上限を引き上げる |
-| `POST /qsl`が`409`を返す | 同じ申請（`hashLockTransactionHash`が同じもの）が処理中のときに、再送した | 最初のリクエストの結果を待つ。その後、`GET /qsl/:hash`で状態を確認する |
-| CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの乗っ取りや偽サーバーへの接続も疑われる | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する |
+| `POST /qsl`が`409`を返す（CLIでは`"This QSL card is already being submitted"`） | 同じ申請（`hashLockTransactionHash`が同じもの）が処理中のときに、再送した | 最初のリクエストの結果を待つ。その後、`GET /qsl/:hash`で状態を確認する |
+| CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの`HASH_LOCK_DURATION_BLOCKS`等の設定が既定の範囲外になっている場合と、サーバーの乗っ取りや偽サーバーへの接続の場合がある | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する |
 | `GET /qsl/:hash`が`404`を返す | 指定したハッシュのトランザクションが存在しない、またはまだアナウンスされていない | ハッシュの指定誤りがないか確認する |
 | `400`が返る（`"... must be a 64-character hex string"` 等） | ハッシュの形式が不正、または署名済みペイロード・コサインの形式が不正。symqsl自身の事前検証（`src/routes/validation.ts`）で検出したもの | リクエストの該当パラメータを確認する（通常はCLIクライアントが正しい形式で送信するため、直接APIを呼んでいる場合に発生しやすい） |
 | `approve`実行時に`400`（`"cosignature.parentHash must match the :hash path parameter"`） | 承認対象のハッシュとコサインの対象が一致していない | CLIクライアントに渡す`aggregateTransactionHash`が正しいか確認する |
