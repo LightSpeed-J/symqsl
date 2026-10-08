@@ -50,8 +50,14 @@ describe('spendingLimitsFromFlags', () => {
         'max-fee-xym': '2.5',
         'max-hash-lock-xym': '20',
         'max-hash-lock-duration-blocks': '100',
+        'min-hash-lock-duration-blocks': '10',
       }),
-    ).toEqual({ maxTotalFeeMicroXym: 2_500_000n, maxHashLockMicroXym: 20_000_000n, maxHashLockDurationBlocks: 100n });
+    ).toEqual({
+      maxTotalFeeMicroXym: 2_500_000n,
+      maxHashLockMicroXym: 20_000_000n,
+      maxHashLockDurationBlocks: 100n,
+      minHashLockDurationBlocks: 10n,
+    });
   });
 
   it('rejects malformed flag values', () => {
@@ -81,6 +87,12 @@ describe('checkNetworkParams', () => {
     expect(() =>
       checkNetworkParams({ ...TYPICAL_PARAMS, hashLockDurationBlocks: '5761' }, DEFAULT_SPENDING_LIMITS),
     ).toThrow(SpendingLimitError);
+  });
+
+  it('refuses a hash lock duration below the minimum (would forfeit the bond before approval)', () => {
+    expect(() =>
+      checkNetworkParams({ ...TYPICAL_PARAMS, hashLockDurationBlocks: '1' }, DEFAULT_SPENDING_LIMITS),
+    ).toThrow('below the 1440-block minimum');
   });
 
   it('rejects malformed server values instead of coercing them', () => {

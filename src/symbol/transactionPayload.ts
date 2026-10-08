@@ -62,7 +62,7 @@ export function parseTransactionPayload(payloadHex: string): ParsedTransactionPa
   if (bytes.readUInt32LE(SIZE_OFFSET) !== bytes.length) {
     throw new MalformedPayloadError('payload size field does not match its actual length');
   }
-  return {
+  const parsed = {
     bytes,
     type: bytes.readUInt16LE(TYPE_OFFSET),
     version: bytes[VERSION_OFFSET],
@@ -72,20 +72,26 @@ export function parseTransactionPayload(payloadHex: string): ParsedTransactionPa
       .toUpperCase(),
     signature: bytes.subarray(SIGNATURE_OFFSET, SIGNATURE_OFFSET + SIGNATURE_SIZE),
   };
+  // Checked here, not lazily while hashing, so every malformed-payload case surfaces from this one
+  // function and callers only need to translate `MalformedPayloadError` in one place.
+  if (bytes.length < transactionDataEnd(parsed)) {
+    throw new MalformedPayloadError('aggregate payload is too short to contain its transactions hash');
+  }
+  return parsed;
 }
 
 function isAggregate(type: number): boolean {
   return type === TRANSACTION_TYPE.aggregateBonded || type === TRANSACTION_TYPE.aggregateComplete;
 }
 
+function transactionDataEnd(parsed: Pick<ParsedTransactionPayload, 'bytes' | 'type' | 'version'>): number {
+  if (!isAggregate(parsed.type)) return parsed.bytes.length;
+  return HEADER_SIZE + (parsed.version >= 3 ? AGGREGATE_HASHED_SIZE : PRE_V3_AGGREGATE_HASHED_SIZE);
+}
+
 /** The bytes symbol-sdk both signs (prefixed by the generation hash seed) and hashes. */
 function transactionData(parsed: ParsedTransactionPayload): Buffer {
-  if (!isAggregate(parsed.type)) return parsed.bytes.subarray(HEADER_SIZE);
-  const end = HEADER_SIZE + (parsed.version >= 3 ? AGGREGATE_HASHED_SIZE : PRE_V3_AGGREGATE_HASHED_SIZE);
-  if (parsed.bytes.length < end) {
-    throw new MalformedPayloadError('aggregate payload is too short to contain its transactions hash');
-  }
-  return parsed.bytes.subarray(HEADER_SIZE, end);
+  return parsed.bytes.subarray(HEADER_SIZE, transactionDataEnd(parsed));
 }
 
 /** Computes the transaction hash exactly as `SymbolFacade.hashTransaction` does (uppercase hex). */

@@ -5,6 +5,16 @@ function envOr<T>(name: string, fallback: T): string | T {
   return value === undefined || value === '' ? fallback : value;
 }
 
+/** For settings where a typo must fail fast rather than silently disable a safety limit (`Number('ten')` is NaN). */
+function positiveIntegerEnv(name: string, fallback: number): number {
+  const raw = envOr(name, String(fallback));
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer (got "${raw}")`);
+  }
+  return value;
+}
+
 function assertAuthMode(value: string): 'observation' | 'required' {
   if (value !== 'observation' && value !== 'required') {
     throw new Error(`AUTH_MODE must be "observation" or "required" (got "${value}")`);
@@ -34,7 +44,9 @@ export const config = {
   // signature-verified, else by client IP. Shared across POST /qsl and POST /qsl/:hash/approve.
   rateLimitFreeTierPerMinute: Number(envOr('RATE_LIMIT_FREE_PER_MINUTE', 30)),
   // Process-wide cap on POST /qsl requests concurrently waiting for their hash lock to confirm
-  // (each holds its request open and polls the Symbol node for up to 60s). Beyond it, POST /qsl
-  // answers 503 instead of queueing more waits (risk R7 / TODO-015).
-  maxConcurrentQslCreations: Number(envOr('MAX_CONCURRENT_QSL_CREATIONS', 10)),
+  // (each holds its request open and polls the Symbol node for up to 60s), and the share of it any
+  // single signer may hold. Beyond either, POST /qsl answers 503 instead of queueing more waits
+  // (risk R7 / TODO-015).
+  maxConcurrentQslCreations: positiveIntegerEnv('MAX_CONCURRENT_QSL_CREATIONS', 10),
+  maxConcurrentQslCreationsPerSigner: positiveIntegerEnv('MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER', 2),
 };

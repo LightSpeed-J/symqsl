@@ -1,9 +1,9 @@
 import type { RequestHandler } from 'express';
 import { Router } from 'express';
-import { approveQslCard, createQslCard, getQslCard } from '../qsl/qslService.js';
+import { approveQslCard, getQslCard, relayQslCard, validateQslSubmission } from '../qsl/qslService.js';
 import type { ApproveQslCardResult } from '../qsl/types.js';
 import type { ConcurrencyLimiter } from './concurrencyLimiter.js';
-import { ServiceUnavailableError } from './httpErrors.js';
+import { ConflictError, ServiceUnavailableError } from './httpErrors.js';
 import { ValidationError, requestBody, requireCosignature, requireHexKey, requirePayloadObject } from './validation.js';
 
 /**
@@ -14,8 +14,14 @@ import { ValidationError, requestBody, requireCosignature, requireHexKey, requir
 export function createQslRouter(deps: {
   requireSignedRequest: RequestHandler;
   qslCreationLimiter: ConcurrencyLimiter;
+  /** Overridable so tests can exercise POST /qsl validation without a Symbol node. */
+  generationHashSeedProvider?: () => Promise<Buffer>;
 }): Router {
   const router = Router();
+  // Hash lock hashes of POST /qsl requests currently being relayed. A replay of an in-flight
+  // submission is answered 409 instead of taking another concurrency slot and starting a second,
+  // identical confirmation wait (security-critic finding, TODO-015 round 1, High).
+  const inFlightHashLocks = new Set<string>();
 
   router.post('/', deps.requireSignedRequest, async (req, res, next) => {
     try {
@@ -26,9 +32,22 @@ export function createQslRouter(deps: {
         aggregateTransactionHash: requireHexKey(body.aggregateTransactionHash, 'aggregateTransactionHash'),
         hashLockTransactionHash: requireHexKey(body.hashLockTransactionHash, 'hashLockTransactionHash'),
       };
-      const outcome = await deps.qslCreationLimiter.tryRun(() =>
-        createQslCard(input, { expectedSignerPublicKey: req.auth?.keyid }),
-      );
+      const { signerPublicKey } = await validateQslSubmission(input, {
+        expectedSignerPublicKey: req.auth?.keyid,
+        generationHashSeedProvider: deps.generationHashSeedProvider,
+      });
+
+      const hashLockKey = input.hashLockTransactionHash.toUpperCase();
+      if (inFlightHashLocks.has(hashLockKey)) {
+        throw new ConflictError('This QSL card submission is already being processed');
+      }
+      inFlightHashLocks.add(hashLockKey);
+      let outcome;
+      try {
+        outcome = await deps.qslCreationLimiter.tryRun(signerPublicKey, () => relayQslCard(input));
+      } finally {
+        inFlightHashLocks.delete(hashLockKey);
+      }
       if (!outcome) {
         res.setHeader('Retry-After', '30');
         throw new ServiceUnavailableError('Too many QSL card creations in progress; retry later');

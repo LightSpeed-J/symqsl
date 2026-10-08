@@ -6,6 +6,12 @@ import type { CreateAppOverrides } from './app.js';
 import { createApp } from './app.js';
 import { computeContentDigestHeader } from './http/contentDigest.js';
 import { buildSignatureBase, formatSignatureInputValue } from './http/signatureBase.js';
+import { getFacade } from '../client/facade.js';
+import {
+  accountFromPrivateKey,
+  buildHashLockTransaction,
+  buildQslAggregateBonded,
+} from '../client/transactionBuilder.js';
 
 /** Starts `createApp()` on an ephemeral port and returns its base URL. Defaults the account
  * registry to an in-memory SQLite database so tests never touch the real filesystem (production's
@@ -227,7 +233,47 @@ describe('createApp rate limiting', () => {
   });
 });
 
-describe('createApp POST /qsl concurrency cap (TODO-015)', () => {
+/** A genuine client-built POST /qsl body (exactly as `client/cli.ts`'s `create` builds it). */
+function buildQslSubmission(senderPrivateKey = '1'.repeat(64)) {
+  const facade = getFacade();
+  const sender = accountFromPrivateKey(facade, senderPrivateKey);
+  const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
+  const aggregate = buildQslAggregateBonded({
+    facade,
+    senderKeyPair: sender.keyPair,
+    recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
+    qslData: {
+      fromCallsign: 'JA1ZZZ',
+      toCallsign: 'JA2YYY',
+      qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+      band: '7MHz',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+    },
+    feeMultiplier: 100n,
+  });
+  const hashLock = buildHashLockTransaction({
+    facade,
+    senderKeyPair: sender.keyPair,
+    aggregateTransactionHash: aggregate.hash,
+    currencyMosaicId: 1n,
+    lockedAmountMicroXym: 10_000_000n,
+    durationBlocks: 5760n,
+    feeMultiplier: 100n,
+  });
+  return {
+    body: {
+      signedHashLockPayload: JSON.parse(hashLock.payloadJson) as unknown,
+      signedAggregatePayload: JSON.parse(aggregate.payloadJson) as unknown,
+      aggregateTransactionHash: aggregate.hash,
+      hashLockTransactionHash: hashLock.hash,
+    },
+    generationHashSeedProvider: () => Promise.resolve(Buffer.from(facade.network.generationHashSeed.bytes)),
+  };
+}
+
+describe('createApp POST /qsl submission checks (TODO-015)', () => {
   let server: Server | undefined;
 
   afterEach(async () => {
@@ -237,25 +283,49 @@ describe('createApp POST /qsl concurrency cap (TODO-015)', () => {
     }
   });
 
-  it('answers 503 with Retry-After, without touching the Symbol node, once no creation slot is free', async () => {
-    // A cap of 0 means "every slot is taken" — exercises the 503 path deterministically and with no
-    // network access (the limiter refuses before `createQslCard` would fetch the generation hash seed).
-    const started = await startServer({ maxConcurrentQslCreations: 0 });
+  async function postQsl(overrides: CreateAppOverrides, body: unknown, headers: Record<string, string> = {}) {
+    const started = await startServer(overrides);
     server = started.server;
-    const body = JSON.stringify({
-      signedHashLockPayload: { payload: '00' },
-      signedAggregatePayload: { payload: '00' },
-      aggregateTransactionHash: 'A'.repeat(64),
-      hashLockTransactionHash: 'B'.repeat(64),
-    });
-
-    const res = await fetch(`${started.baseUrl}/qsl`, {
+    const raw = JSON.stringify(body);
+    return fetch(`${started.baseUrl}/qsl`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: raw,
     });
+  }
 
+  it('answers 503 with Retry-After, without relaying anything, once no creation slot is free', async () => {
+    // A total cap of 0 means "every slot is taken": exercises the 503 path deterministically. The
+    // submission is genuine so it passes validation; with no slot, relayQslCard (the only code that
+    // talks to the Symbol node) is never called.
+    const { body, generationHashSeedProvider } = buildQslSubmission();
+    const res = await postQsl({ maxConcurrentQslCreations: 0, generationHashSeedProvider }, body);
     expect(res.status).toBe(503);
     expect(res.headers.get('retry-after')).toBe('30');
+  });
+
+  it('answers 400 for an inconsistent submission, before any concurrency slot is considered', async () => {
+    const { body, generationHashSeedProvider } = buildQslSubmission();
+    const res = await postQsl(
+      { maxConcurrentQslCreations: 0, generationHashSeedProvider },
+      { ...body, aggregateTransactionHash: 'A'.repeat(64) },
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain('aggregateTransactionHash does not match');
+  });
+
+  it('answers 400 when a signature-verified request carries payloads signed by a different key', async () => {
+    // buildValidSignatureHeaders signs with a fresh node:crypto key, never the payloads' signer.
+    const { body, generationHashSeedProvider } = buildQslSubmission();
+    const started = await startServer({ authMode: 'required', generationHashSeedProvider });
+    server = started.server;
+    const raw = JSON.stringify(body);
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...buildValidSignatureHeaders('POST', '/qsl', raw) },
+      body: raw,
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain('authenticated request signer');
   });
 });

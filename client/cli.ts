@@ -185,7 +185,7 @@ async function main(): Promise<void> {
           '  npm run client -- create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n' +
           '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
           '                            [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
-          '                            [--max-hash-lock-duration-blocks <n>]\n' +
+          '                            [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
           '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
           '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
@@ -194,8 +194,8 @@ async function main(): Promise<void> {
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
           'when the ADIF record omits it. --format adif on `get` only works once the card is approved.\n' +
           '\n`create` refuses to submit if the server-supplied parameters would exceed its spending limits\n' +
-          '(defaults: 1 XYM total fees, 10 XYM hash lock, 5760-block lock duration); raise them with the\n' +
-          '--max-* flags only for a server you trust.\n' +
+          '(defaults: 1 XYM total fees, 10 XYM hash lock, lock duration 1440-5760 blocks); relax them with\n' +
+          'the --max-*/--min-* flags only for a server you trust.\n' +
           '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
           'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
           'of a future higher-quota tier).',

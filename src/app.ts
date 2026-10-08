@@ -19,6 +19,9 @@ export interface CreateAppOverrides {
   authReplayWindowSeconds?: number;
   authChallengeExpirySeconds?: number;
   maxConcurrentQslCreations?: number;
+  maxConcurrentQslCreationsPerSigner?: number;
+  /** Tests only: supplies the generation hash seed instead of fetching it from the Symbol node. */
+  generationHashSeedProvider?: () => Promise<Buffer>;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -67,8 +70,16 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   });
   const qslCreationLimiter = new ConcurrencyLimiter(
     overrides.maxConcurrentQslCreations ?? config.maxConcurrentQslCreations,
+    overrides.maxConcurrentQslCreationsPerSigner ?? config.maxConcurrentQslCreationsPerSigner,
   );
-  app.use('/qsl', createQslRouter({ requireSignedRequest, qslCreationLimiter }));
+  app.use(
+    '/qsl',
+    createQslRouter({
+      requireSignedRequest,
+      qslCreationLimiter,
+      generationHashSeedProvider: overrides.generationHashSeedProvider,
+    }),
+  );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {

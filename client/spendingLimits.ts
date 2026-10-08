@@ -15,17 +15,26 @@ export interface SpendingLimits {
   maxHashLockMicroXym: bigint;
   /** Max hash lock duration, in blocks: how long the bond can stay locked (and at risk). */
   maxHashLockDurationBlocks: bigint;
+  /**
+   * Min hash lock duration, in blocks. Too short a lock expires before the contacted station can
+   * realistically approve, forfeiting the whole bond — so a hostile server could burn the bond by
+   * asking for a near-zero duration even with every other value in range.
+   */
+  minHashLockDurationBlocks: bigint;
 }
 
 /**
- * Defaults: 1 XYM of fees covers a QSL card (~1KB in total) at a fee multiplier up to ~1000, well
- * above what the network normally recommends; 10 XYM is the bond Symbol requires per aggregate
- * bonded transaction (`lockedFundsPerAggregate`); 5760 blocks (~48h) is its max lock duration.
+ * Defaults: 1 XYM of fees covers a minimal QSL card (~680 bytes for aggregate + hash lock) up to a
+ * fee multiplier of ~1470, and a near-max-size one (~1.6KB, comment near the message cap) up to
+ * ~610, both well above the ~100 the network normally recommends; 10 XYM is the bond Symbol
+ * requires per aggregate bonded transaction (`lockedFundsPerAggregate`); 5760 blocks (~48h) is its
+ * max lock duration; 1440 blocks (~12h) leaves the contacted station a realistic window to approve.
  */
 export const DEFAULT_SPENDING_LIMITS: SpendingLimits = {
   maxTotalFeeMicroXym: 1n * MICRO_XYM_PER_XYM,
   maxHashLockMicroXym: 10n * MICRO_XYM_PER_XYM,
   maxHashLockDurationBlocks: 5760n,
+  minHashLockDurationBlocks: 1440n,
 };
 
 export class SpendingLimitError extends Error {
@@ -65,6 +74,7 @@ export function spendingLimitsFromFlags(flags: Record<string, string>): Spending
   const maxFee = flags['max-fee-xym'];
   const maxHashLock = flags['max-hash-lock-xym'];
   const maxDuration = flags['max-hash-lock-duration-blocks'];
+  const minDuration = flags['min-hash-lock-duration-blocks'];
   return {
     maxTotalFeeMicroXym:
       maxFee === undefined ? DEFAULT_SPENDING_LIMITS.maxTotalFeeMicroXym : parseXymAmount(maxFee, '--max-fee-xym'),
@@ -76,6 +86,10 @@ export function spendingLimitsFromFlags(flags: Record<string, string>): Spending
       maxDuration === undefined
         ? DEFAULT_SPENDING_LIMITS.maxHashLockDurationBlocks
         : parseUnsignedInteger(maxDuration, '--max-hash-lock-duration-blocks'),
+    minHashLockDurationBlocks:
+      minDuration === undefined
+        ? DEFAULT_SPENDING_LIMITS.minHashLockDurationBlocks
+        : parseUnsignedInteger(minDuration, '--min-hash-lock-duration-blocks'),
   };
 }
 
@@ -116,6 +130,13 @@ export function checkNetworkParams(params: NetworkParams, limits: SpendingLimits
     throw new SpendingLimitError(
       `Server requested a ${checked.hashLockDurationBlocks}-block hash lock duration, above the ${limits.maxHashLockDurationBlocks}-block limit ` +
         '(raise it with --max-hash-lock-duration-blocks only if you trust this server)',
+    );
+  }
+  if (checked.hashLockDurationBlocks < limits.minHashLockDurationBlocks) {
+    throw new SpendingLimitError(
+      `Server requested a ${checked.hashLockDurationBlocks}-block hash lock duration, below the ${limits.minHashLockDurationBlocks}-block minimum ` +
+        '(a lock that expires before the contacted station approves forfeits the whole bond; lower the minimum with ' +
+        '--min-hash-lock-duration-blocks only if you trust this server)',
     );
   }
   return checked;

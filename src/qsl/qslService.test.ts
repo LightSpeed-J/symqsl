@@ -194,6 +194,15 @@ describe('assertConsistentQslSubmission', () => {
     expect(() => assertConsistentQslSubmission(input, seed, 'B'.repeat(64))).toThrow('authenticated request signer');
   });
 
+  it('reports a truncated aggregate as an InvalidQslSubmissionError (HTTP 400), not an unmapped error', () => {
+    const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
+    const aggregateHex = (JSON.parse(input.signedAggregatePayload) as { payload: string }).payload;
+    const truncated = Buffer.from(aggregateHex, 'hex').subarray(0, 150);
+    truncated.writeUInt32LE(truncated.length, 0);
+    const withTruncated = { ...input, signedAggregatePayload: JSON.stringify({ payload: truncated.toString('hex') }) };
+    expect(() => assertConsistentQslSubmission(withTruncated, seed)).toThrow(InvalidQslSubmissionError);
+  });
+
   it('rejects a payload that is not valid hex', () => {
     const { input, seed } = buildSubmission(SAMPLE_QSL_DATA);
     expect(() =>

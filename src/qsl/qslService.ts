@@ -90,12 +90,15 @@ function parseSignedPayload(payloadJson: string, fieldName: string): ParsedTrans
  * `expectedSignerPublicKey` (the HTTP-signature `keyid`, when the request was signature-verified)
  * additionally binds the payloads to the authenticated caller, so a caller's rate-limit budget is
  * spent only on transactions it actually signed.
+ *
+ * Returns the (uppercase hex) public key that signed both payloads, which the route uses as the
+ * per-signer concurrency key.
  */
 export function assertConsistentQslSubmission(
   input: CreateQslCardInput,
   generationHashSeed: Buffer,
   expectedSignerPublicKey?: string,
-): void {
+): string {
   const hashLock = parseSignedPayload(input.signedHashLockPayload, 'signedHashLockPayload');
   const aggregate = parseSignedPayload(input.signedAggregatePayload, 'signedAggregatePayload');
 
@@ -135,20 +138,33 @@ export function assertConsistentQslSubmission(
   if (expectedSignerPublicKey !== undefined && aggregate.signerPublicKey !== expectedSignerPublicKey.toUpperCase()) {
     throw new InvalidQslSubmissionError('signed payloads were not signed by the authenticated request signer');
   }
+  return aggregate.signerPublicKey;
 }
 
 /**
- * Announces a QSL card that was already built and signed client-side: the hash lock (bond) first,
- * then — once it's confirmed — the aggregate bonded transaction carrying the QSL data. The card is
- * not yet permanent — it becomes so only once the recipient approves it via {@link approveQslCard}.
- * Nothing is announced unless {@link assertConsistentQslSubmission} passes first.
+ * Step 1 of creating a QSL card: {@link assertConsistentQslSubmission} against the connected
+ * network's generation hash seed. Nothing has been announced yet when this returns; the route runs
+ * it before taking a concurrency slot, so a rejected submission never occupies one.
  */
-export async function createQslCard(
+export async function validateQslSubmission(
   input: CreateQslCardInput,
-  { expectedSignerPublicKey }: { expectedSignerPublicKey?: string } = {},
-): Promise<CreateQslCardResult> {
-  assertConsistentQslSubmission(input, await getGenerationHashSeed(), expectedSignerPublicKey);
+  {
+    expectedSignerPublicKey,
+    generationHashSeedProvider = getGenerationHashSeed,
+  }: { expectedSignerPublicKey?: string; generationHashSeedProvider?: () => Promise<Buffer> } = {},
+): Promise<{ signerPublicKey: string }> {
+  return {
+    signerPublicKey: assertConsistentQslSubmission(input, await generationHashSeedProvider(), expectedSignerPublicKey),
+  };
+}
 
+/**
+ * Step 2 of creating a QSL card, only after {@link validateQslSubmission} passed: announces the
+ * hash lock (bond) first, then — once it's confirmed — the aggregate bonded transaction carrying the
+ * QSL data. The card is not yet permanent — it becomes so only once the recipient approves it via
+ * {@link approveQslCard}.
+ */
+export async function relayQslCard(input: CreateQslCardInput): Promise<CreateQslCardResult> {
   await announceTransaction(input.signedHashLockPayload);
   await waitForConfirmation(input.hashLockTransactionHash);
   await announcePartialTransaction(input.signedAggregatePayload);

@@ -103,4 +103,16 @@ describe('transactionPayload', () => {
     expect(() => parseTransactionPayload(aggregate.payloadHex.slice(0, -2))).toThrow(MalformedPayloadError);
     expect(() => hashLockLockedHash(parseTransactionPayload(aggregate.payloadHex))).toThrow(MalformedPayloadError);
   });
+
+  it('rejects an aggregate too short to contain its transactions hash, at parse time', () => {
+    // Long enough for the common header/body and with a consistent size field, but cut off before
+    // the aggregate's hashed range ends: must fail in parseTransactionPayload itself (where callers
+    // translate errors to HTTP 400), not later while hashing.
+    const { aggregate } = buildSample();
+    const truncated = Buffer.from(aggregate.payloadHex, 'hex').subarray(0, 150);
+    truncated.writeUInt32LE(truncated.length, 0);
+    expect(() => parseTransactionPayload(truncated.toString('hex'))).toThrow(
+      'too short to contain its transactions hash',
+    );
+  });
 });
