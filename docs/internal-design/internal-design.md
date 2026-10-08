@@ -25,14 +25,16 @@ src/
     qsl.ts               HTTPルーティング（QSLカード）
     accounts.ts           HTTPルーティング（アカウント登録）
     validation.ts        リクエスト入力値の検証（ValidationError）
-    httpErrors.ts         ConflictError/NotFoundError/GoneError
+    httpErrors.ts         ConflictError/NotFoundError/GoneError/ServiceUnavailableError
+    concurrencyLimiter.ts  同時実行数の上限（POST /qslの確定待ち、§6.2参照）
   qsl/
     types.ts            QslCardData / QslCardView 型定義
     message.ts           QslCardData ⇔ SYMBOLメッセージバイト列の相互変換（client/も利用）
     qslService.ts         ユースケース（作成・承認・参照・ネットワークパラメータ提供）の実装
   symbol/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー
-    networkInfo.ts          通貨モザイクIDのキャッシュ取得、推奨手数料乗数の都度取得
+    networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシードのキャッシュ取得、推奨手数料乗数の都度取得
+    transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証（symbol-sdk非依存、§6.2参照）
   auth/
     ed25519.ts              node:cryptoによるEd25519署名検証（§7参照）
     headerParser.ts          固定サブセットのSignature-Input/Signature/Content-Digestパーサー
@@ -51,11 +53,12 @@ client/
   apiClient.ts            symqsl APIへのfetchラッパー
   httpSignature.ts          HTTPリクエスト署名ヘッダーの構築（§7参照）
   keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
+  spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック（§6.5参照）
   cli.ts                  エントリポイント（create/approve/get/registerサブコマンド）
   tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`を含めてrootDirを repo root にする）
 ```
 
-依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。
+依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
 
 ## 2. データモデル
 
@@ -126,9 +129,12 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 クライアントが既に構築・署名した`signedHashLockPayload`・`signedAggregatePayload`と、それぞれのハッシュを受け取るだけで、サーバー側でのトランザクション構築・署名・アカウント導出は行わない。
 
+0. `assertConsistentQslSubmission`で、受け取った値の整合性を検証する（リスクR7、TODO-015）。検証項目は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の7項目で、1つでも満たさなければ`InvalidQslSubmissionError`（`status`=400）を送出し、Symbol REST Gatewayには何も送らない。ハッシュ算出・署名検証は`symbol/transactionPayload.ts`が行う。これは`symbol-sdk`の`SymbolFacade.hashTransaction`・`verifyTransaction`と同じバイト範囲（アグリゲートは`transactionsHash`までで、v3以降は`payload_size`を含む。埋め込みトランザクションとコサインは含まない）を、`node:crypto`のSHA3-256とEd25519で再実装したものである。SDKとのずれは、`symbol/transactionPayload.test.ts`が実際のSDKで構築したトランザクションと突き合わせて検出する。ジェネレーションハッシュシードは`networkInfo.getGenerationHashSeed`がノードの`/network/properties`（`network.generationHashSeed`）から取得し、プロセス存続中キャッシュする。署名者と、リクエスト署名の`keyid`との照合（7項目目）は、ルートハンドラが`req.auth`（署名検証済みの場合のみ設定される）から`expectedSignerPublicKey`を渡したときだけ行う。
 1. ハッシュロックを`announceTransaction`でアナウンスし、`waitForConfirmation`で確定を待つ（既定タイムアウト60秒、4秒間隔でポーリング）。
 2. アグリゲートボンデッドを`announcePartialTransaction`でアナウンス。
 3. `{aggregateTransactionHash, hashLockTransactionHash}`（入力でクライアントから受け取った値をそのまま）を返す。
+
+`src/routes/qsl.ts`のハンドラは、`createQslCard`の呼び出し全体を`ConcurrencyLimiter`（`routes/concurrencyLimiter.ts`）で包む。同時に処理中の件数が`MAX_CONCURRENT_QSL_CREATIONS`（既定10）に達していれば、`createQslCard`を呼ばずに`ServiceUnavailableError`（503、`Retry-After: 30`）を返す。上限を超えた分を待ち行列に入れないのは、待ち行列自体が新たな資源消費の経路になるためである。この上限はレート制限（§7.5、呼び出し元ごと）とは独立しており、多数の呼び出し元からの確定待ちがサーバー全体で積み上がることを防ぐ。待機時間（60秒・4秒間隔）は変更していない。ハッシュロックの確定には少なくとも1ブロック（約30秒）かかるため、短縮すると正常なリクエストが失敗するからである。
 
 **設計上の注意**: ハッシュロックが確定する前にアグリゲートボンデッドをアナウンスすると、ノードに拒否される（SYMBOLの仕様）。そのため手順1・2の順序を変えてはならない。
 
@@ -139,6 +145,15 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 ### 6.4 `getQslCard(aggregateTransactionHash)`
 
 `getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractQslData`でデコードする。`extractQslData`は確定済みアグリゲートトランザクションのJSON構造（`transaction.transactions[*].transaction.message`）に依存する。アグリゲートは2本の埋め込み転送を持つ（§4参照: QSLデータ用とメッセージ無しの確認応答用）ため、`extractQslData`は**メッセージを持つ埋め込みトランザクションを検索**して使う（固定位置`[0]`を仮定しない）。メッセージ付きの埋め込みがちょうど1本でない場合は例外を送出する。
+
+### 6.5 CLIの支出上限チェック（`client/spendingLimits.ts`）
+
+`client/cli.ts`の`create`は、`GET /network/params`のレスポンスを信用せずに検証する（リスクR8、TODO-016）。検証は2段階で、どちらで止まってもサーバーには何も送信しない。
+
+1. `checkNetworkParams`は、トランザクションを構築する前に、各フィールドの型・形式（10進数の非負整数、小数点以下6桁までのXYM量）を検証する。そのうえで、ハッシュロック量と期間をそれぞれ上限と比較する。XYM量は浮動小数点演算を使わず、10進数の文字列からマイクロXYMの`bigint`へ正確に変換する。
+2. `assertTotalFeeWithinLimit`は、トランザクションを構築・署名した後、送信の前に、ハッシュロックとアグリゲートの手数料の合計（`BuiltTransaction.fee`）を上限と比較する。手数料はトランザクションのサイズに依存するため、構築前の手数料乗数だけでは正確に判定できない。
+
+上限の既定値は`DEFAULT_SPENDING_LIMITS`で定める。手数料の合計は1 XYM（最大級のQSLカード約1KBで、手数料乗数がおよそ1000まで収まる）、ハッシュロック量は10 XYM（SYMBOLがアグリゲートボンデッド1件に要求する額）、期間は5760ブロック（ネットワークの最大ロック期間、約48時間）である。CLIの`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`で変更できる。超過時は`SpendingLimitError`で終了する。確認プロンプトで続行させる方式は採らない。対話の無いスクリプトからの実行でも、上限を超える支出が起こらないようにするためである。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -185,10 +200,10 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 - `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。
 - `src/routes/validation.ts`は、リクエストボディ・パスパラメータの形式を各ルートハンドラの先頭で検証し、不正な場合は`ValidationError`を送出する。検証対象は、64桁16進数のハッシュ（`requireHexKey`）、署名済みペイロードの形状（`requirePayloadObject`: `{payload: string}`）、デタッチドコサインの形状（`requireCosignature`: `{version, signerPublicKey, signature, parentHash}`、各鍵・ハッシュは64桁16進数、`signature`は128桁16進数）。
-- `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を、`error.status`が4xxの数値であれば（`express.json()`が不正なJSON構文に対して送出する`SyntaxError`など）そのステータスを返し、それ以外の例外は`502`にマップする。
+- `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を、`error.status`が4xxまたは503の数値であれば（`express.json()`が不正なJSON構文に対して送出する`SyntaxError`、`ServiceUnavailableError`など）そのステータスを返し、それ以外の例外は`502`にマップする。
 - リクエストボディが未指定・非オブジェクトの場合に備え、各ルートハンドラは`requestBody()`（`routes/validation.ts`）で`req.body`を空オブジェクトに正規化してから検証する。これを怠ると、欠落したボディへのプロパティアクセスが`ValidationError`ではなく素の`TypeError`となり、意図せず`502`にマップされてしまう。
 - `validation.ts`が検出しない種類の不正入力（symqslの事前検証を通過したがSymbol REST Gateway側で不正と判断されるもの、例: 署名が対象データと一致しない）は、そのバリデーションエラーをそのまま透過する。
-- `src/auth/errors.ts`の`AuthenticationError`（401）・`RateLimitError`（429）、`src/routes/httpErrors.ts`の`ConflictError`（409）・`NotFoundError`（404）・`GoneError`（410）は、いずれも`readonly status`プロパティを持つプレーンな`Error`サブクラスであり、`app.ts`の既存の汎用フォールバック分岐（`error.status`が4xxの数値であればそのステータスを使う）でそのまま処理される。`SymbolRestError`・`ValidationError`のような専用`instanceof`分岐は不要（追加しても害はないが、必須ではない）。
+- `src/auth/errors.ts`の`AuthenticationError`（401）・`RateLimitError`（429）、`src/routes/httpErrors.ts`の`ConflictError`（409）・`NotFoundError`（404）・`GoneError`（410）・`ServiceUnavailableError`（503）、`src/qsl/qslService.ts`の`InvalidQslSubmissionError`（400）は、いずれも`readonly status`プロパティを持つプレーンな`Error`サブクラスであり、`app.ts`の既存の汎用フォールバック分岐（`error.status`が4xxの数値であればそのステータスを使う）でそのまま処理される（503はこの分岐が4xxに加えて明示的に通す唯一の5xx）。`SymbolRestError`・`ValidationError`のような専用`instanceof`分岐は不要（追加しても害はないが、必須ではない）。
 
 ## 9. テスト方針
 
@@ -196,6 +211,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - 例外として、`client/transactionBuilder.ts`の`buildQslAggregateBonded`が生成するトランザクションの**構造**（署名者の組み合わせ）はネットワーク非依存でオフライン検証可能かつ、セキュリティ上の重大な前提（相手局が必須コサイン者であること）を将来にわたって保証する価値が高いため、`client/transactionBuilder.test.ts`として単体テスト対象にしている。実際の署名・アナウンス自体（ネットワーク通信を伴う部分）はテスト対象外のまま。
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 - `src/auth/**`のテストは`node:crypto`が生成するEd25519キーペアのみを使い、`symbol-sdk`を一切importしない（§1・§7.3で述べた「サーバーは`symbol-sdk`に依存しない」という不変条件を、テストコードでも崩さないため）。`client/httpSignature.test.ts`は逆に`symbol-sdk`（`accountFromPrivateKey`）で署名を作り、`src/auth/requestVerifier.ts`の実際の検証関数に通すことで、クライアント・サーバー間の相互運用性（署名フォーマットの一致）を検証している。`src/app.test.ts`には、`req.path`ではなく`req.originalUrl`から`@path`を組み立てていることを保証する統合テスト（実際にマウントされたルートへ、本物の署名付きリクエストを送る）がある（§7.1参照）。
+- `src/symbol/transactionPayload.test.ts`・`src/qsl/qslService.test.ts`（`assertConsistentQslSubmission`）・`client/spendingLimits.test.ts`は、`client/transactionBuilder.ts`で実際にトランザクションを構築して検証する（`symbol-sdk`は開発時依存のためテストからは利用できる。サーバーの本番コードは引き続き`symbol-sdk`に依存しない）。サーバー側のハッシュ算出・署名検証がSDKと一致すること、不整合な組み合わせ（ハッシュの不一致、ペイロードの入れ替え、別のアグリゲートをロックするハッシュロック、署名者の不一致、別ネットワークのシード）を拒否することを確かめる。`src/app.test.ts`は、同時実行数の上限を0にして、ネットワーク通信を伴わずに503応答を確かめる。
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
@@ -240,3 +256,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.5.0 | 2026-09-13 | Critical修正: `buildQslAggregateBonded`に相手局を署名者とする確認応答用の埋め込みトランザクションを追加し、相手局のコサインを構造的に必須化（`security-critic`初回レビューのCritical指摘対応）。§4・§6.4・§7を更新、`client/transactionBuilder.test.ts`を新規追加。ラウンド2レビューのLow指摘を受け、`extractQslData`のfixtureテスト（`qslService.test.ts`）も追加 |
 | 0.6.0 | 2026-09-22 | サーバー・クライアント間認証とアカウントレジストリの実装完了（TODO-028）を反映。新規§7「HTTPリクエスト署名の検証（`src/auth/`）」を挿入し、以降の節番号を1つずつ繰り下げ（旧§7〜§11 → §8〜§12）。§1のモジュール構成図に`src/http/`・`src/auth/`・`client/httpSignature.ts`を追加し、「client/がsrc/から借用するファイル」を2つから4つに更新。§8（旧§7）に新しいエラークラス、§9（旧§8）に新しいテストファイルを追記 |
 | 0.7.0 | 2026-09-22 | DXペディション向けの任意項目（`frequencyMhz`・`dxccEntity`・`cqZone`・`ituZone`）のADIF対応関係を§5に追記 |
+| 0.8.0 | 2026-10-08 | リソース枯渇対策（R7・TODO-015）と支出上限チェック（R8・TODO-016）を反映。§1のモジュール構成図に`symbol/transactionPayload.ts`・`routes/concurrencyLimiter.ts`・`client/spendingLimits.ts`を追加。§6.2に事前検証（手順0）と同時実行数の上限を追記し、新規§6.5を追加。§8・§9に新しいエラークラスとテストを追記 |

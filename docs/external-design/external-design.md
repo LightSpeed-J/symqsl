@@ -111,6 +111,13 @@ CLIクライアントが、ハッシュロック・アグリゲートボンデ�
 }
 ```
 
+CLIクライアントはこのレスポンスを無条件には信用しない（サーバーの乗っ取りや偽サーバーへの接続に備えるため。リスクR8、TODO-016）。次のいずれかに当てはまる場合、`create`はトランザクションをサーバーへ送信せずにエラーで終了する。
+
+- 各フィールドが上表の型・形式に合わない（負数、指数表記、小数点以下7桁以上のXYM量など）。
+- `hashLockAmountXym`が上限（既定10 XYM、`--max-hash-lock-xym`で変更可）を超える。
+- `hashLockDurationBlocks`が上限（既定5760ブロック、`--max-hash-lock-duration-blocks`で変更可）を超える。
+- `feeMultiplier`から算出した手数料（ハッシュロックとアグリゲートの合計）が上限（既定1 XYM、`--max-fee-xym`で変更可）を超える。
+
 ### 3.3 POST /qsl — QSLカードの作成
 
 発行局のCLIクライアントが、`GET /network/params`で取得した値を使ってローカルでハッシュロック・アグリゲートボンデッドトランザクションを構築・署名した後、その署名済みペイロードをこのエンドポイントに送信する。サーバーはハッシュロックをアナウンスし、その確定を待ってから、アグリゲートボンデッドトランザクションをアナウンスするため、応答まで数秒〜数十秒かかる（既定タイムアウト60秒）。
@@ -138,6 +145,20 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
   "hashLockTransactionHash": "1B2C...9D"
 }
 ```
+
+**サーバー側の事前検証**
+
+サーバーは、ハッシュロックをアナウンスする前に、次の項目をすべて検証する（リスクR7、TODO-015）。1つでも満たさない場合は、Symbol REST Gatewayに何も送らずに`400`を返す。
+
+1. 各`payload`が、16進数で表したSymbolトランザクションとして構造上正しい（先頭の`size`フィールドが実際の長さと一致する等）。
+2. `signedHashLockPayload`がハッシュロックトランザクションであり、`signedAggregatePayload`がアグリゲートボンデッドトランザクションである。
+3. `hashLockTransactionHash`・`aggregateTransactionHash`が、それぞれのペイロードから算出したハッシュと一致する（大文字・小文字は区別しない）。
+4. 両ペイロードの署名が、接続先ネットワークのジェネレーションハッシュシードのもとで正しい。
+5. ハッシュロックがロック対象としているハッシュが、`aggregateTransactionHash`と一致する。
+6. 両ペイロードの署名者が同一である。
+7. 1.1節のリクエスト署名が検証済みの場合に限り、両ペイロードの署名者が、リクエスト署名の`keyid`と一致する。
+
+また、ハッシュロックの確定待ちをしている`POST /qsl`の数には、サーバー全体での上限がある（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）。上限に達しているときは、待ち行列に入れずに`503`と`Retry-After: 30`ヘッダーを返す。
 
 **レスポンス（202 Accepted）**
 
@@ -296,7 +317,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 
 | HTTPステータス | 発生条件の例 |
 |---|---|
-| 400 | リクエストの形式が不正（ハッシュが64桁の16進数でない、`signedHashLockPayload`/`signedAggregatePayload`が`{payload: string}`形式でない、`cosignature`の形式が不正、`cosignature.parentHash`が`:hash`と不一致、`POST /accounts/:challengeId/confirm`で署名が`nonce`と一致しない等）。symqsl自身が事前検証で検出したもの |
+| 400 | リクエストの形式が不正（ハッシュが64桁の16進数でない、`signedHashLockPayload`/`signedAggregatePayload`が`{payload: string}`形式でない、`cosignature`の形式が不正、`cosignature.parentHash`が`:hash`と不一致、`POST /qsl`の署名済みペイロードが3.3節の事前検証を満たさない、`POST /accounts/:challengeId/confirm`で署名が`nonce`と一致しない等）。symqsl自身が事前検証で検出したもの |
 | 400系（`SYMBOL REST` 由来） | symqslの事前検証を通過した後、Symbol REST Gatewayが署名や内容を不正と判断した場合（例: 署名が対象データと一致しない、手数料が不足している） |
 | 404 | 指定したトランザクションハッシュが存在しない。または`POST /accounts/:challengeId/confirm`で、チャレンジが存在しない・既に消費済みの場合（3.7節） |
 | 401 | `AUTH_MODE=required`のフェーズで、1.1節の認証ヘッダーが欠落・不正、または期限切れ・nonce重複によりリプレイと判定された場合。既定の`observation`フェーズでは発生しない |
@@ -304,6 +325,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 | 410 | `POST /accounts/:challengeId/confirm`で、チャレンジが有効期限切れの場合（3.7節） |
 | 429 | レート制限（`RATE_LIMIT_FREE_PER_MINUTE`、既定60秒あたり30リクエスト）を超過した場合 |
 | 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー |
+| 503 | `POST /qsl`で、ハッシュロックの確定待ちをしているリクエストの数がサーバー全体の上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）に達している場合。`Retry-After: 30`ヘッダーを付ける（3.3節） |
 
 ## 5. 処理シーケンス
 
@@ -351,3 +373,4 @@ sequenceDiagram
 | 0.4.0 | 2026-09-17 | アカウントレジストリの登録エンドポイント（設計決定・未実装）を3.6・3.7節として追加（`POST /accounts`・`POST /accounts/:challengeId/confirm`）。エラー応答に409・410を追加 |
 | 0.5.0 | 2026-09-22 | サーバー・クライアント間認証とアカウントレジストリの実装完了（TODO-028）を反映。全節から「設計決定・未実装」を削除し、`AUTH_MODE`による段階的導入の実際の挙動を記載。3.7節に署名対象（`nonce`文字列のUTF-8バイト列）を明記し、署名不一致時の`400`応答を追加。エラー応答表（4章）から「実装後」の但し書きを削除し、429のレート制限値を記載 |
 | 0.6.0 | 2026-09-22 | DXペディション向けの任意項目（`frequencyMhz`・`dxccEntity`・`cqZone`・`ituZone`）を2章のQslCardData定義に追加 |
+| 0.7.0 | 2026-10-08 | リソース枯渇対策（R7・TODO-015）として、3.3節に`POST /qsl`のサーバー側事前検証（7項目）と同時実行数の上限を追加し、エラー応答に`503`を追加。手数料・ハッシュロック量の上限チェック（R8・TODO-016）として、3.2節にCLIクライアントがレスポンスを検証する条件を追加 |

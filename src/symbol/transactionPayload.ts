@@ -1,0 +1,120 @@
+import { createHash } from 'node:crypto';
+import { verifyEd25519 } from '../auth/ed25519.js';
+
+// Byte layout of a serialized Symbol transaction, mirroring symbol-sdk's `SymbolFacade`
+// `transactionDataBuffer` (sdk/javascript/src/facade/SymbolFacade.js) so the server can hash and
+// verify a client-signed payload without depending on symbol-sdk (see `src/auth/ed25519.ts` for why
+// the server stays symbol-sdk-free). `transactionPayload.test.ts` cross-checks every function here
+// against real symbol-sdk-built transactions, so a drift from the SDK fails loudly.
+const SIZE_OFFSET = 0;
+const SIGNATURE_OFFSET = 8; // after size (4) + verifiable_entity_header_reserved_1 (4)
+const SIGNATURE_SIZE = 64;
+const SIGNER_OFFSET = SIGNATURE_OFFSET + SIGNATURE_SIZE;
+const PUBLIC_KEY_SIZE = 32;
+const HEADER_SIZE = SIGNER_OFFSET + PUBLIC_KEY_SIZE + 4; // + entity_body_reserved_1 (4)
+const VERSION_OFFSET = HEADER_SIZE;
+const TYPE_OFFSET = HEADER_SIZE + 2; // after version (1) + network (1)
+// version/network/type (4) + fee (8) + deadline (8)
+const COMMON_BODY_SIZE = 4 + 8 + 8;
+const HASH_SIZE = 32;
+// An aggregate's hashed/signed data stops after its transactionsHash (and, from v3 on, the
+// payload_size field) — embedded transactions and cosignatures are deliberately excluded, which is
+// what lets cosigners sign the hash without the full body.
+const PRE_V3_AGGREGATE_HASHED_SIZE = COMMON_BODY_SIZE + HASH_SIZE;
+const AGGREGATE_HASHED_SIZE = PRE_V3_AGGREGATE_HASHED_SIZE + 4;
+
+export const TRANSACTION_TYPE = {
+  aggregateComplete: 0x4141,
+  aggregateBonded: 0x4241,
+  hashLock: 0x4148,
+} as const;
+
+// mosaic id (8) + amount (8) + duration (8), then the locked hash.
+const HASH_LOCK_HASH_OFFSET = HEADER_SIZE + COMMON_BODY_SIZE + 8 + 8 + 8;
+
+const HEX_PATTERN = /^(?:[0-9a-fA-F]{2})+$/;
+
+/** Thrown when a signed transaction payload is structurally malformed. */
+export class MalformedPayloadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MalformedPayloadError';
+  }
+}
+
+export interface ParsedTransactionPayload {
+  bytes: Buffer;
+  type: number;
+  version: number;
+  signerPublicKey: string;
+  signature: Buffer;
+}
+
+/** Decodes a hex transaction payload and checks the fields every Symbol transaction must have. */
+export function parseTransactionPayload(payloadHex: string): ParsedTransactionPayload {
+  if (!HEX_PATTERN.test(payloadHex)) {
+    throw new MalformedPayloadError('payload must be a non-empty, even-length hex string');
+  }
+  const bytes = Buffer.from(payloadHex, 'hex');
+  if (bytes.length < HEADER_SIZE + COMMON_BODY_SIZE) {
+    throw new MalformedPayloadError(`payload is too short to be a Symbol transaction (${bytes.length} bytes)`);
+  }
+  if (bytes.readUInt32LE(SIZE_OFFSET) !== bytes.length) {
+    throw new MalformedPayloadError('payload size field does not match its actual length');
+  }
+  return {
+    bytes,
+    type: bytes.readUInt16LE(TYPE_OFFSET),
+    version: bytes[VERSION_OFFSET],
+    signerPublicKey: bytes
+      .subarray(SIGNER_OFFSET, SIGNER_OFFSET + PUBLIC_KEY_SIZE)
+      .toString('hex')
+      .toUpperCase(),
+    signature: bytes.subarray(SIGNATURE_OFFSET, SIGNATURE_OFFSET + SIGNATURE_SIZE),
+  };
+}
+
+function isAggregate(type: number): boolean {
+  return type === TRANSACTION_TYPE.aggregateBonded || type === TRANSACTION_TYPE.aggregateComplete;
+}
+
+/** The bytes symbol-sdk both signs (prefixed by the generation hash seed) and hashes. */
+function transactionData(parsed: ParsedTransactionPayload): Buffer {
+  if (!isAggregate(parsed.type)) return parsed.bytes.subarray(HEADER_SIZE);
+  const end = HEADER_SIZE + (parsed.version >= 3 ? AGGREGATE_HASHED_SIZE : PRE_V3_AGGREGATE_HASHED_SIZE);
+  if (parsed.bytes.length < end) {
+    throw new MalformedPayloadError('aggregate payload is too short to contain its transactions hash');
+  }
+  return parsed.bytes.subarray(HEADER_SIZE, end);
+}
+
+/** Computes the transaction hash exactly as `SymbolFacade.hashTransaction` does (uppercase hex). */
+export function computeTransactionHash(parsed: ParsedTransactionPayload, generationHashSeed: Buffer): string {
+  return createHash('sha3-256')
+    .update(parsed.signature)
+    .update(parsed.bytes.subarray(SIGNER_OFFSET, SIGNER_OFFSET + PUBLIC_KEY_SIZE))
+    .update(generationHashSeed)
+    .update(transactionData(parsed))
+    .digest('hex')
+    .toUpperCase();
+}
+
+/** Verifies the signer's Ed25519 signature exactly as `SymbolFacade.verifyTransaction` does. */
+export function verifyTransactionSignature(parsed: ParsedTransactionPayload, generationHashSeed: Buffer): boolean {
+  const signingPayload = Buffer.concat([generationHashSeed, transactionData(parsed)]);
+  return verifyEd25519(parsed.signerPublicKey, signingPayload, parsed.signature);
+}
+
+/** The aggregate transaction hash a hash lock transaction locks funds against (uppercase hex). */
+export function hashLockLockedHash(parsed: ParsedTransactionPayload): string {
+  if (parsed.type !== TRANSACTION_TYPE.hashLock) {
+    throw new MalformedPayloadError('not a hash lock transaction');
+  }
+  if (parsed.bytes.length !== HASH_LOCK_HASH_OFFSET + HASH_SIZE) {
+    throw new MalformedPayloadError('hash lock payload has an unexpected length');
+  }
+  return parsed.bytes
+    .subarray(HASH_LOCK_HASH_OFFSET, HASH_LOCK_HASH_OFFSET + HASH_SIZE)
+    .toString('hex')
+    .toUpperCase();
+}

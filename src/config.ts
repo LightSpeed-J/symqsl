@@ -33,4 +33,8 @@ export const config = {
   // Per-minute request budget for the (currently only) 'free' tier, keyed by signer keyid when
   // signature-verified, else by client IP. Shared across POST /qsl and POST /qsl/:hash/approve.
   rateLimitFreeTierPerMinute: Number(envOr('RATE_LIMIT_FREE_PER_MINUTE', 30)),
+  // Process-wide cap on POST /qsl requests concurrently waiting for their hash lock to confirm
+  // (each holds its request open and polls the Symbol node for up to 60s). Beyond it, POST /qsl
+  // answers 503 instead of queueing more waits (risk R7 / TODO-015).
+  maxConcurrentQslCreations: Number(envOr('MAX_CONCURRENT_QSL_CREATIONS', 10)),
 };

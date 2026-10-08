@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import type { NetworkParams } from './apiClient.js';
+import { getFacade } from './facade.js';
+import {
+  DEFAULT_SPENDING_LIMITS,
+  SpendingLimitError,
+  assertTotalFeeWithinLimit,
+  checkNetworkParams,
+  formatXym,
+  parseXymAmount,
+  spendingLimitsFromFlags,
+} from './spendingLimits.js';
+import { accountFromPrivateKey, buildHashLockTransaction, buildQslAggregateBonded } from './transactionBuilder.js';
+
+const TYPICAL_PARAMS: NetworkParams = {
+  currencyMosaicId: '8286958291218910158',
+  feeMultiplier: '100',
+  hashLockAmountXym: 10,
+  hashLockDurationBlocks: '5760',
+};
+
+describe('parseXymAmount / formatXym', () => {
+  it('parses decimal XYM exactly into micro-XYM', () => {
+    expect(parseXymAmount('10', 'x')).toBe(10_000_000n);
+    expect(parseXymAmount('0.5', 'x')).toBe(500_000n);
+    expect(parseXymAmount('10.000001', 'x')).toBe(10_000_001n);
+  });
+
+  it('rejects negative, non-numeric, exponent, and over-precise amounts', () => {
+    for (const bad of ['-1', 'abc', '1e3', '0.0000001', '', '1.']) {
+      expect(() => parseXymAmount(bad, 'x')).toThrow('x must be');
+    }
+  });
+
+  it('formats micro-XYM back to XYM', () => {
+    expect(formatXym(10_000_000n)).toBe('10 XYM');
+    expect(formatXym(1_500_000n)).toBe('1.5 XYM');
+    expect(formatXym(52_800n)).toBe('0.0528 XYM');
+  });
+});
+
+describe('spendingLimitsFromFlags', () => {
+  it('falls back to the defaults', () => {
+    expect(spendingLimitsFromFlags({})).toEqual(DEFAULT_SPENDING_LIMITS);
+  });
+
+  it('honors explicit flags', () => {
+    expect(
+      spendingLimitsFromFlags({
+        'max-fee-xym': '2.5',
+        'max-hash-lock-xym': '20',
+        'max-hash-lock-duration-blocks': '100',
+      }),
+    ).toEqual({ maxTotalFeeMicroXym: 2_500_000n, maxHashLockMicroXym: 20_000_000n, maxHashLockDurationBlocks: 100n });
+  });
+
+  it('rejects malformed flag values', () => {
+    expect(() => spendingLimitsFromFlags({ 'max-hash-lock-duration-blocks': '1.5' })).toThrow(
+      '--max-hash-lock-duration-blocks must be',
+    );
+  });
+});
+
+describe('checkNetworkParams', () => {
+  it('accepts typical testnet parameters under the default limits', () => {
+    expect(checkNetworkParams(TYPICAL_PARAMS, DEFAULT_SPENDING_LIMITS)).toEqual({
+      currencyMosaicId: 8286958291218910158n,
+      feeMultiplier: 100n,
+      hashLockMicroXym: 10_000_000n,
+      hashLockDurationBlocks: 5760n,
+    });
+  });
+
+  it('refuses a hash lock amount above the limit', () => {
+    expect(() =>
+      checkNetworkParams({ ...TYPICAL_PARAMS, hashLockAmountXym: 10.000001 }, DEFAULT_SPENDING_LIMITS),
+    ).toThrow(SpendingLimitError);
+  });
+
+  it('refuses a hash lock duration above the limit', () => {
+    expect(() =>
+      checkNetworkParams({ ...TYPICAL_PARAMS, hashLockDurationBlocks: '5761' }, DEFAULT_SPENDING_LIMITS),
+    ).toThrow(SpendingLimitError);
+  });
+
+  it('rejects malformed server values instead of coercing them', () => {
+    const malformed: Partial<NetworkParams>[] = [
+      { feeMultiplier: '-1' },
+      { feeMultiplier: '1e9' },
+      { currencyMosaicId: '0x72C0212E67A08BCE' },
+      { hashLockAmountXym: Number.NaN },
+      { hashLockAmountXym: -10 },
+      { hashLockDurationBlocks: 'forever' },
+    ];
+    for (const override of malformed) {
+      expect(() => checkNetworkParams({ ...TYPICAL_PARAMS, ...override }, DEFAULT_SPENDING_LIMITS)).toThrow();
+    }
+  });
+});
+
+describe('assertTotalFeeWithinLimit', () => {
+  function totalFeeAt(feeMultiplier: bigint): bigint {
+    const facade = getFacade();
+    const sender = accountFromPrivateKey(facade, '1'.repeat(64));
+    const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
+    const aggregate = buildQslAggregateBonded({
+      facade,
+      senderKeyPair: sender.keyPair,
+      recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
+      qslData: {
+        fromCallsign: 'JA1ZZZ',
+        toCallsign: 'JA2YYY',
+        qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+        band: '7MHz',
+        mode: 'CW',
+        rstSent: '599',
+        rstReceived: '599',
+        comment: 'x'.repeat(800),
+      },
+      feeMultiplier,
+    });
+    const hashLock = buildHashLockTransaction({
+      facade,
+      senderKeyPair: sender.keyPair,
+      aggregateTransactionHash: aggregate.hash,
+      currencyMosaicId: 1n,
+      lockedAmountMicroXym: 10_000_000n,
+      durationBlocks: 5760n,
+      feeMultiplier,
+    });
+    return aggregate.fee + hashLock.fee;
+  }
+
+  it('lets a near-max-size card through at a typical fee multiplier', () => {
+    expect(() => assertTotalFeeWithinLimit(totalFeeAt(100n), DEFAULT_SPENDING_LIMITS)).not.toThrow();
+  });
+
+  it('refuses the fee an inflated, server-supplied fee multiplier would produce', () => {
+    expect(() => assertTotalFeeWithinLimit(totalFeeAt(100_000n), DEFAULT_SPENDING_LIMITS)).toThrow(SpendingLimitError);
+  });
+});

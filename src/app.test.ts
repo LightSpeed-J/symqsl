@@ -226,3 +226,36 @@ describe('createApp rate limiting', () => {
     expect(accountsResponse.status).not.toBe(429); // unaffected by /qsl's exhausted budget
   });
 });
+
+describe('createApp POST /qsl concurrency cap (TODO-015)', () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    if (server) {
+      await stopServer(server);
+      server = undefined;
+    }
+  });
+
+  it('answers 503 with Retry-After, without touching the Symbol node, once no creation slot is free', async () => {
+    // A cap of 0 means "every slot is taken" — exercises the 503 path deterministically and with no
+    // network access (the limiter refuses before `createQslCard` would fetch the generation hash seed).
+    const started = await startServer({ maxConcurrentQslCreations: 0 });
+    server = started.server;
+    const body = JSON.stringify({
+      signedHashLockPayload: { payload: '00' },
+      signedAggregatePayload: { payload: '00' },
+      aggregateTransactionHash: 'A'.repeat(64),
+      hashLockTransactionHash: 'B'.repeat(64),
+    });
+
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('30');
+  });
+});

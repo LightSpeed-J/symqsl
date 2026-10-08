@@ -39,6 +39,8 @@ export function accountFromPrivateKey(facade: SymbolFacade, privateKeyHex: strin
 export interface BuiltTransaction {
   payloadJson: string;
   hash: string;
+  /** The fee set on the transaction, in micro-XYM (see `client/spendingLimits.ts`). */
+  fee: bigint;
 }
 
 /**
@@ -108,7 +110,7 @@ export function buildQslAggregateBonded(params: {
   const signature = facade.signTransaction(senderKeyPair, aggregate);
   const payloadJson = facade.transactionFactory.static.attachSignature(aggregate, signature);
 
-  return { payloadJson, hash: facade.hashTransaction(aggregate).toString() };
+  return { payloadJson, hash: facade.hashTransaction(aggregate).toString(), fee: BigInt(aggregate.fee.value) };
 }
 
 /**
@@ -150,7 +152,7 @@ export function buildHashLockTransaction(params: {
   const signature = facade.signTransaction(senderKeyPair, hashLock);
   const payloadJson = facade.transactionFactory.static.attachSignature(hashLock, signature);
 
-  return { payloadJson, hash: facade.hashTransaction(hashLock).toString() };
+  return { payloadJson, hash: facade.hashTransaction(hashLock).toString(), fee: BigInt(hashLock.fee.value) };
 }
 
 /** Builds the recipient's approval: a detached cosignature over the QSL aggregate's hash. */

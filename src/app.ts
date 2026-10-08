@@ -7,6 +7,7 @@ import './auth/requestContext.js'; // side effect: Express.Request augmentation 
 import { config } from './config.js';
 import { getNetworkParams } from './qsl/qslService.js';
 import { createAccountsRouter } from './routes/accounts.js';
+import { ConcurrencyLimiter } from './routes/concurrencyLimiter.js';
 import { createQslRouter } from './routes/qsl.js';
 import { ValidationError } from './routes/validation.js';
 import { SymbolRestError } from './symbol/restClient.js';
@@ -17,6 +18,7 @@ export interface CreateAppOverrides {
   rateLimitPerMinute?: number;
   authReplayWindowSeconds?: number;
   authChallengeExpirySeconds?: number;
+  maxConcurrentQslCreations?: number;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -63,18 +65,23 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       next(error);
     }
   });
-  app.use('/qsl', createQslRouter({ requireSignedRequest }));
+  const qslCreationLimiter = new ConcurrencyLimiter(
+    overrides.maxConcurrentQslCreations ?? config.maxConcurrentQslCreations,
+  );
+  app.use('/qsl', createQslRouter({ requireSignedRequest, qslCreationLimiter }));
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     console.error(error);
     let status = 502;
-    const clientErrorStatus = (error as { status?: unknown }).status;
+    const errorStatus = (error as { status?: unknown }).status;
     if (error instanceof SymbolRestError) status = error.status;
     else if (error instanceof ValidationError) status = 400;
-    // express.json() throws a SyntaxError with `status: 400` for malformed request bodies.
-    else if (typeof clientErrorStatus === 'number' && clientErrorStatus >= 400 && clientErrorStatus < 500) {
-      status = clientErrorStatus;
+    // express.json() throws a SyntaxError with `status: 400` for malformed request bodies; symqsl's
+    // own error classes (httpErrors.ts, auth/errors.ts, qslService.ts) carry 4xx statuses, plus
+    // ServiceUnavailableError's 503 for the POST /qsl concurrency cap.
+    else if (typeof errorStatus === 'number' && ((errorStatus >= 400 && errorStatus < 500) || errorStatus === 503)) {
+      status = errorStatus;
     }
     res.status(status).json({ error: error instanceof Error ? error.message : 'Unknown error' });
   };

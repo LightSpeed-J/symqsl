@@ -1,0 +1,132 @@
+import type { NetworkParams } from './apiClient.js';
+
+const MICRO_XYM_PER_XYM = 1_000_000n;
+
+/**
+ * Upper bounds the CLI enforces on what a `create` may spend, before anything is sent. The values
+ * a transaction is built from (fee multiplier, hash lock amount/duration) come from the symqsl
+ * server's `GET /network/params`, which the client cannot otherwise trust: a compromised or
+ * impersonated server could ask for an arbitrarily large fee or bond (risk R8 / TODO-016).
+ */
+export interface SpendingLimits {
+  /** Combined max fee of the hash lock and the aggregate bonded transaction, in micro-XYM. */
+  maxTotalFeeMicroXym: bigint;
+  /** Max hash lock (bond) amount, in micro-XYM. Refunded on confirmation, forfeited on expiry. */
+  maxHashLockMicroXym: bigint;
+  /** Max hash lock duration, in blocks: how long the bond can stay locked (and at risk). */
+  maxHashLockDurationBlocks: bigint;
+}
+
+/**
+ * Defaults: 1 XYM of fees covers a QSL card (~1KB in total) at a fee multiplier up to ~1000, well
+ * above what the network normally recommends; 10 XYM is the bond Symbol requires per aggregate
+ * bonded transaction (`lockedFundsPerAggregate`); 5760 blocks (~48h) is its max lock duration.
+ */
+export const DEFAULT_SPENDING_LIMITS: SpendingLimits = {
+  maxTotalFeeMicroXym: 1n * MICRO_XYM_PER_XYM,
+  maxHashLockMicroXym: 10n * MICRO_XYM_PER_XYM,
+  maxHashLockDurationBlocks: 5760n,
+};
+
+export class SpendingLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SpendingLimitError';
+  }
+}
+
+const XYM_AMOUNT_PATTERN = /^\d+(?:\.\d{1,6})?$/;
+const UNSIGNED_INTEGER_PATTERN = /^\d+$/;
+
+/** Parses a decimal XYM amount (at most 6 fractional digits, XYM's divisibility) to micro-XYM, exactly. */
+export function parseXymAmount(value: string, fieldName: string): bigint {
+  if (!XYM_AMOUNT_PATTERN.test(value)) {
+    throw new Error(`${fieldName} must be a non-negative XYM amount with at most 6 decimal places (got "${value}")`);
+  }
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * MICRO_XYM_PER_XYM + BigInt(fraction.padEnd(6, '0'));
+}
+
+function parseUnsignedInteger(value: string, fieldName: string): bigint {
+  if (!UNSIGNED_INTEGER_PATTERN.test(value)) {
+    throw new Error(`${fieldName} must be a non-negative integer (got "${value}")`);
+  }
+  return BigInt(value);
+}
+
+/** Formats micro-XYM as a decimal XYM string for error messages. */
+export function formatXym(microXym: bigint): string {
+  const fraction = (microXym % MICRO_XYM_PER_XYM).toString().padStart(6, '0').replace(/0+$/, '');
+  return `${microXym / MICRO_XYM_PER_XYM}${fraction ? `.${fraction}` : ''} XYM`;
+}
+
+/** Builds limits from optional CLI flag values, falling back to {@link DEFAULT_SPENDING_LIMITS}. */
+export function spendingLimitsFromFlags(flags: Record<string, string>): SpendingLimits {
+  const maxFee = flags['max-fee-xym'];
+  const maxHashLock = flags['max-hash-lock-xym'];
+  const maxDuration = flags['max-hash-lock-duration-blocks'];
+  return {
+    maxTotalFeeMicroXym:
+      maxFee === undefined ? DEFAULT_SPENDING_LIMITS.maxTotalFeeMicroXym : parseXymAmount(maxFee, '--max-fee-xym'),
+    maxHashLockMicroXym:
+      maxHashLock === undefined
+        ? DEFAULT_SPENDING_LIMITS.maxHashLockMicroXym
+        : parseXymAmount(maxHashLock, '--max-hash-lock-xym'),
+    maxHashLockDurationBlocks:
+      maxDuration === undefined
+        ? DEFAULT_SPENDING_LIMITS.maxHashLockDurationBlocks
+        : parseUnsignedInteger(maxDuration, '--max-hash-lock-duration-blocks'),
+  };
+}
+
+export interface CheckedNetworkParams {
+  currencyMosaicId: bigint;
+  feeMultiplier: bigint;
+  hashLockMicroXym: bigint;
+  hashLockDurationBlocks: bigint;
+}
+
+/**
+ * Validates the shape of the server's `GET /network/params` response and checks the hash lock
+ * against `limits`. Throws before anything is built or signed. The resulting fee is checked
+ * separately by {@link assertTotalFeeWithinLimit}, since it depends on the built transactions' size.
+ */
+export function checkNetworkParams(params: NetworkParams, limits: SpendingLimits): CheckedNetworkParams {
+  if (typeof params.hashLockAmountXym !== 'number' || !Number.isFinite(params.hashLockAmountXym)) {
+    throw new Error('Server returned an invalid hashLockAmountXym');
+  }
+  const checked: CheckedNetworkParams = {
+    currencyMosaicId: parseUnsignedInteger(String(params.currencyMosaicId), 'currencyMosaicId from the server'),
+    feeMultiplier: parseUnsignedInteger(String(params.feeMultiplier), 'feeMultiplier from the server'),
+    // Via the decimal string form, not float arithmetic, so e.g. 10.000001 parses exactly.
+    hashLockMicroXym: parseXymAmount(String(params.hashLockAmountXym), 'hashLockAmountXym from the server'),
+    hashLockDurationBlocks: parseUnsignedInteger(
+      String(params.hashLockDurationBlocks),
+      'hashLockDurationBlocks from the server',
+    ),
+  };
+
+  if (checked.hashLockMicroXym > limits.maxHashLockMicroXym) {
+    throw new SpendingLimitError(
+      `Server requested a ${formatXym(checked.hashLockMicroXym)} hash lock, above the ${formatXym(limits.maxHashLockMicroXym)} limit ` +
+        '(raise it with --max-hash-lock-xym only if you trust this server)',
+    );
+  }
+  if (checked.hashLockDurationBlocks > limits.maxHashLockDurationBlocks) {
+    throw new SpendingLimitError(
+      `Server requested a ${checked.hashLockDurationBlocks}-block hash lock duration, above the ${limits.maxHashLockDurationBlocks}-block limit ` +
+        '(raise it with --max-hash-lock-duration-blocks only if you trust this server)',
+    );
+  }
+  return checked;
+}
+
+/** Checks the combined fee of the built-and-signed transactions against `limits`, before submission. */
+export function assertTotalFeeWithinLimit(totalFeeMicroXym: bigint, limits: SpendingLimits): void {
+  if (totalFeeMicroXym > limits.maxTotalFeeMicroXym) {
+    throw new SpendingLimitError(
+      `Transaction fees would total ${formatXym(totalFeeMicroXym)}, above the ${formatXym(limits.maxTotalFeeMicroXym)} limit ` +
+        '(the server-supplied fee multiplier may be inflated; raise the limit with --max-fee-xym only if you trust this server)',
+    );
+  }
+}

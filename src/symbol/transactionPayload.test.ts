@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { getFacade } from '../../client/facade.js';
+import {
+  accountFromPrivateKey,
+  buildHashLockTransaction,
+  buildQslAggregateBonded,
+} from '../../client/transactionBuilder.js';
+import type { QslCardData } from '../qsl/types.js';
+import {
+  MalformedPayloadError,
+  TRANSACTION_TYPE,
+  computeTransactionHash,
+  hashLockLockedHash,
+  parseTransactionPayload,
+  verifyTransactionSignature,
+} from './transactionPayload.js';
+
+// Cross-checks this server-side, symbol-sdk-free reimplementation against the real symbol-sdk
+// (a devDependency, usable from tests) by building transactions exactly as the CLI client does.
+const SAMPLE_QSL_DATA: QslCardData = {
+  fromCallsign: 'JA1ZZZ',
+  toCallsign: 'JA2YYY',
+  qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+  band: '7MHz',
+  mode: 'CW',
+  rstSent: '599',
+  rstReceived: '599',
+};
+
+function buildSample() {
+  const facade = getFacade();
+  const sender = accountFromPrivateKey(facade, '1'.repeat(64));
+  const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
+  const aggregate = buildQslAggregateBonded({
+    facade,
+    senderKeyPair: sender.keyPair,
+    recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
+    qslData: SAMPLE_QSL_DATA,
+    feeMultiplier: 100n,
+  });
+  const hashLock = buildHashLockTransaction({
+    facade,
+    senderKeyPair: sender.keyPair,
+    aggregateTransactionHash: aggregate.hash,
+    currencyMosaicId: 0x72c0212e67a08bcen,
+    lockedAmountMicroXym: 10_000_000n,
+    durationBlocks: 5760n,
+    feeMultiplier: 100n,
+  });
+  const seed = Buffer.from(facade.network.generationHashSeed.bytes);
+  const payloadHex = (json: string) => (JSON.parse(json) as { payload: string }).payload;
+  return {
+    aggregate: { ...aggregate, payloadHex: payloadHex(aggregate.payloadJson) },
+    hashLock: { ...hashLock, payloadHex: payloadHex(hashLock.payloadJson) },
+    senderPublicKey: sender.keyPair.publicKey.toString(),
+    seed,
+  };
+}
+
+describe('transactionPayload', () => {
+  it('parses type, version, and signer of client-built transactions', () => {
+    const { aggregate, hashLock, senderPublicKey } = buildSample();
+    const parsedAggregate = parseTransactionPayload(aggregate.payloadHex);
+    const parsedHashLock = parseTransactionPayload(hashLock.payloadHex);
+    expect(parsedAggregate.type).toBe(TRANSACTION_TYPE.aggregateBonded);
+    expect(parsedAggregate.version).toBe(3);
+    expect(parsedAggregate.signerPublicKey).toBe(senderPublicKey);
+    expect(parsedHashLock.type).toBe(TRANSACTION_TYPE.hashLock);
+    expect(parsedHashLock.signerPublicKey).toBe(senderPublicKey);
+  });
+
+  it('computes the same transaction hashes as symbol-sdk', () => {
+    const { aggregate, hashLock, seed } = buildSample();
+    expect(computeTransactionHash(parseTransactionPayload(aggregate.payloadHex), seed)).toBe(aggregate.hash);
+    expect(computeTransactionHash(parseTransactionPayload(hashLock.payloadHex), seed)).toBe(hashLock.hash);
+  });
+
+  it('verifies symbol-sdk transaction signatures, and rejects them under another generation hash seed', () => {
+    const { aggregate, hashLock, seed } = buildSample();
+    expect(verifyTransactionSignature(parseTransactionPayload(aggregate.payloadHex), seed)).toBe(true);
+    expect(verifyTransactionSignature(parseTransactionPayload(hashLock.payloadHex), seed)).toBe(true);
+    expect(verifyTransactionSignature(parseTransactionPayload(hashLock.payloadHex), Buffer.alloc(32))).toBe(false);
+  });
+
+  it('rejects a payload whose signed bytes were tampered with', () => {
+    const { hashLock, seed } = buildSample();
+    const bytes = Buffer.from(hashLock.payloadHex, 'hex');
+    bytes[bytes.length - 1] ^= 0xff; // flip a bit of the locked hash
+    expect(verifyTransactionSignature(parseTransactionPayload(bytes.toString('hex')), seed)).toBe(false);
+  });
+
+  it('extracts the aggregate hash a hash lock locks against', () => {
+    const { aggregate, hashLock } = buildSample();
+    expect(hashLockLockedHash(parseTransactionPayload(hashLock.payloadHex))).toBe(aggregate.hash);
+  });
+
+  it('rejects malformed payloads', () => {
+    const { aggregate } = buildSample();
+    expect(() => parseTransactionPayload('')).toThrow(MalformedPayloadError);
+    expect(() => parseTransactionPayload('zz')).toThrow(MalformedPayloadError);
+    expect(() => parseTransactionPayload('00'.repeat(10))).toThrow(MalformedPayloadError);
+    // Truncated: the size field no longer matches the actual length.
+    expect(() => parseTransactionPayload(aggregate.payloadHex.slice(0, -2))).toThrow(MalformedPayloadError);
+    expect(() => hashLockLockedHash(parseTransactionPayload(aggregate.payloadHex))).toThrow(MalformedPayloadError);
+  });
+});

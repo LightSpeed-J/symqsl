@@ -21,3 +21,11 @@ export class GoneError extends Error {
     this.name = 'GoneError';
   }
 }
+
+export class ServiceUnavailableError extends Error {
+  readonly status = 503;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServiceUnavailableError';
+  }
+}

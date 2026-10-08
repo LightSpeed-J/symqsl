@@ -83,6 +83,9 @@ export function getTransactionFees(): Promise<NetworkFees> {
 }
 
 export interface NetworkProperties {
+  // Optional in the type because symqsl can't control the node's response shape — see
+  // `getGenerationHashSeed`, which turns its absence into a clear error rather than a TypeError.
+  network?: { generationHashSeed?: string };
   chain: { currencyMosaicId: string };
 }
 

@@ -12,14 +12,13 @@ import {
 } from './apiClient.js';
 import { getFacade } from './facade.js';
 import { readPrivateKey } from './keyInput.js';
+import { assertTotalFeeWithinLimit, checkNetworkParams, spendingLimitsFromFlags } from './spendingLimits.js';
 import {
   accountFromPrivateKey,
   buildHashLockTransaction,
   buildQslAggregateBonded,
   buildQslApprovalCosignature,
 } from './transactionBuilder.js';
-
-const MICRO_XYM_PER_XYM = 1_000_000n;
 
 function parseArgs(args: string[]): { flags: Record<string, string>; positional: string[] } {
   const flags: Record<string, string> = {};
@@ -64,12 +63,13 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     throw new Error('create requires --recipient-public-key <hex>');
   }
   const qslData = loadQslData(flags);
+  const limits = spendingLimitsFromFlags(flags);
   const senderPrivateKey = await readPrivateKey(
     flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
     "Issuing station's private key",
   );
 
-  const params = await getNetworkParams(serverUrl);
+  const params = checkNetworkParams(await getNetworkParams(serverUrl), limits);
   const facade = getFacade();
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
 
@@ -78,17 +78,18 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     senderKeyPair: sender.keyPair,
     recipientPublicKeyHex: recipientPublicKey,
     qslData,
-    feeMultiplier: BigInt(params.feeMultiplier),
+    feeMultiplier: params.feeMultiplier,
   });
   const hashLock = buildHashLockTransaction({
     facade,
     senderKeyPair: sender.keyPair,
     aggregateTransactionHash: aggregate.hash,
-    currencyMosaicId: BigInt(params.currencyMosaicId),
-    lockedAmountMicroXym: BigInt(Math.round(params.hashLockAmountXym * Number(MICRO_XYM_PER_XYM))),
-    durationBlocks: BigInt(params.hashLockDurationBlocks),
-    feeMultiplier: BigInt(params.feeMultiplier),
+    currencyMosaicId: params.currencyMosaicId,
+    lockedAmountMicroXym: params.hashLockMicroXym,
+    durationBlocks: params.hashLockDurationBlocks,
+    feeMultiplier: params.feeMultiplier,
   });
+  assertTotalFeeWithinLimit(aggregate.fee + hashLock.fee, limits);
 
   const result = await submitQslCard(
     serverUrl,
@@ -183,6 +184,8 @@ async function main(): Promise<void> {
         'Usage:\n' +
           '  npm run client -- create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n' +
           '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
+          '                            [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
+          '                            [--max-hash-lock-duration-blocks <n>]\n' +
           '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
           '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
@@ -190,6 +193,9 @@ async function main(): Promise<void> {
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
           'when the ADIF record omits it. --format adif on `get` only works once the card is approved.\n' +
+          '\n`create` refuses to submit if the server-supplied parameters would exceed its spending limits\n' +
+          '(defaults: 1 XYM total fees, 10 XYM hash lock, 5760-block lock duration); raise them with the\n' +
+          '--max-* flags only for a server you trust.\n' +
           '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
           'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
           'of a future higher-quota tier).',

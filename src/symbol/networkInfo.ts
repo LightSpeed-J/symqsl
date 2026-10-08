@@ -1,8 +1,9 @@
 import { getNetworkProperties, getTransactionFees } from './restClient.js';
 
-// Currency mosaic id only changes on rare network-wide reconfigurations (or a full testnet
-// reset), so a process-lifetime cache avoids a REST round trip per transaction.
+// Currency mosaic id and generation hash seed only change on rare network-wide reconfigurations
+// (or a full testnet reset), so a process-lifetime cache avoids a REST round trip per transaction.
 let currencyMosaicIdCache: bigint | undefined;
+let generationHashSeedCache: Buffer | undefined;
 
 export async function getCurrencyMosaicId(): Promise<bigint> {
   if (currencyMosaicIdCache === undefined) {
@@ -10,6 +11,21 @@ export async function getCurrencyMosaicId(): Promise<bigint> {
     currencyMosaicIdCache = BigInt(properties.chain.currencyMosaicId.replaceAll("'", ''));
   }
   return currencyMosaicIdCache;
+}
+
+const GENERATION_HASH_SEED_PATTERN = /^[0-9a-fA-F]{64}$/;
+
+/** The network's generation hash seed, which every transaction hash and signature commits to. */
+export async function getGenerationHashSeed(): Promise<Buffer> {
+  if (generationHashSeedCache === undefined) {
+    const properties = await getNetworkProperties();
+    const seedHex = (properties.network?.generationHashSeed ?? '').replaceAll("'", '');
+    if (!GENERATION_HASH_SEED_PATTERN.test(seedHex)) {
+      throw new Error(`Symbol node returned a missing or malformed network.generationHashSeed: "${seedHex}"`);
+    }
+    generationHashSeedCache = Buffer.from(seedHex, 'hex');
+  }
+  return generationHashSeedCache;
 }
 
 // Deliberately not cached: the fee multiplier tracks network congestion and can change block to

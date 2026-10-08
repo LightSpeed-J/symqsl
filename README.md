@@ -58,6 +58,8 @@ SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
 
 `create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
+`create`は、サーバーから受け取った手数料乗数・ハッシュロック量・ハッシュロック期間を無条件には使いません。上限（既定: 手数料合計1 XYM、ハッシュロック10 XYM、期間5760ブロック）を超える場合は、何も送信せずにエラーで終了します。信頼できるサーバーに限り、`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`で上限を引き上げられます。
+
 ## ドキュメント
 
 詳しい仕様・設計・利用方法は [`docs/`](docs/README.md) 配下のプロジェクト文書を参照してください。

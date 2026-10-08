@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { getCurrencyMosaicId, getRecommendedFeeMultiplier } from '../symbol/networkInfo.js';
+import { getCurrencyMosaicId, getGenerationHashSeed, getRecommendedFeeMultiplier } from '../symbol/networkInfo.js';
 import {
   announceCosignature,
   announcePartialTransaction,
@@ -8,6 +8,15 @@ import {
   getTransactionStatus,
   type CosignatureJson,
 } from '../symbol/restClient.js';
+import {
+  MalformedPayloadError,
+  TRANSACTION_TYPE,
+  computeTransactionHash,
+  hashLockLockedHash,
+  parseTransactionPayload,
+  verifyTransactionSignature,
+  type ParsedTransactionPayload,
+} from '../symbol/transactionPayload.js';
 import { decodeQslMessage } from './message.js';
 import type { QslCardData, QslCardView } from './types.js';
 
@@ -50,11 +59,96 @@ export async function getNetworkParams(): Promise<NetworkParams> {
 }
 
 /**
+ * Thrown when a `POST /qsl` submission's signed payloads are malformed or don't belong together;
+ * the app error handler maps `status` straight to the HTTP response.
+ */
+export class InvalidQslSubmissionError extends Error {
+  readonly status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidQslSubmissionError';
+  }
+}
+
+function parseSignedPayload(payloadJson: string, fieldName: string): ParsedTransactionPayload {
+  try {
+    return parseTransactionPayload((JSON.parse(payloadJson) as { payload: string }).payload);
+  } catch (error) {
+    if (error instanceof MalformedPayloadError) throw new InvalidQslSubmissionError(`${fieldName}: ${error.message}`);
+    throw error;
+  }
+}
+
+/**
+ * Checks, before anything is relayed, that a `POST /qsl` submission is internally consistent: a
+ * genuinely signed hash lock that locks funds against a genuinely signed aggregate bonded
+ * transaction from the same signer, whose hashes are the ones the client claimed. This is what
+ * stops the server from announcing arbitrary bytes to the shared node and then spending up to the
+ * full confirmation-wait budget polling a hash that will never confirm (risk R7 / TODO-015). The
+ * Symbol node re-validates everything anyway; this only has to reject what it would reject too.
+ *
+ * `expectedSignerPublicKey` (the HTTP-signature `keyid`, when the request was signature-verified)
+ * additionally binds the payloads to the authenticated caller, so a caller's rate-limit budget is
+ * spent only on transactions it actually signed.
+ */
+export function assertConsistentQslSubmission(
+  input: CreateQslCardInput,
+  generationHashSeed: Buffer,
+  expectedSignerPublicKey?: string,
+): void {
+  const hashLock = parseSignedPayload(input.signedHashLockPayload, 'signedHashLockPayload');
+  const aggregate = parseSignedPayload(input.signedAggregatePayload, 'signedAggregatePayload');
+
+  if (hashLock.type !== TRANSACTION_TYPE.hashLock) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload is not a hash lock transaction');
+  }
+  if (aggregate.type !== TRANSACTION_TYPE.aggregateBonded) {
+    throw new InvalidQslSubmissionError('signedAggregatePayload is not an aggregate bonded transaction');
+  }
+  if (computeTransactionHash(hashLock, generationHashSeed) !== input.hashLockTransactionHash.toUpperCase()) {
+    throw new InvalidQslSubmissionError('hashLockTransactionHash does not match signedHashLockPayload');
+  }
+  if (computeTransactionHash(aggregate, generationHashSeed) !== input.aggregateTransactionHash.toUpperCase()) {
+    throw new InvalidQslSubmissionError('aggregateTransactionHash does not match signedAggregatePayload');
+  }
+  if (!verifyTransactionSignature(hashLock, generationHashSeed)) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload has an invalid signature for this network');
+  }
+  if (!verifyTransactionSignature(aggregate, generationHashSeed)) {
+    throw new InvalidQslSubmissionError('signedAggregatePayload has an invalid signature for this network');
+  }
+  let lockedHash: string;
+  try {
+    lockedHash = hashLockLockedHash(hashLock);
+  } catch (error) {
+    if (error instanceof MalformedPayloadError) {
+      throw new InvalidQslSubmissionError(`signedHashLockPayload: ${error.message}`);
+    }
+    throw error;
+  }
+  if (lockedHash !== input.aggregateTransactionHash.toUpperCase()) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload does not lock aggregateTransactionHash');
+  }
+  if (hashLock.signerPublicKey !== aggregate.signerPublicKey) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload and signedAggregatePayload have different signers');
+  }
+  if (expectedSignerPublicKey !== undefined && aggregate.signerPublicKey !== expectedSignerPublicKey.toUpperCase()) {
+    throw new InvalidQslSubmissionError('signed payloads were not signed by the authenticated request signer');
+  }
+}
+
+/**
  * Announces a QSL card that was already built and signed client-side: the hash lock (bond) first,
  * then — once it's confirmed — the aggregate bonded transaction carrying the QSL data. The card is
  * not yet permanent — it becomes so only once the recipient approves it via {@link approveQslCard}.
+ * Nothing is announced unless {@link assertConsistentQslSubmission} passes first.
  */
-export async function createQslCard(input: CreateQslCardInput): Promise<CreateQslCardResult> {
+export async function createQslCard(
+  input: CreateQslCardInput,
+  { expectedSignerPublicKey }: { expectedSignerPublicKey?: string } = {},
+): Promise<CreateQslCardResult> {
+  assertConsistentQslSubmission(input, await getGenerationHashSeed(), expectedSignerPublicKey);
+
   await announceTransaction(input.signedHashLockPayload);
   await waitForConfirmation(input.hashLockTransactionHash);
   await announcePartialTransaction(input.signedAggregatePayload);
