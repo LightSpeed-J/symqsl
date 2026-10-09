@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.7.0 |
-| 最終更新日 | 2026-10-08 |
+| バージョン | 0.8.0 |
+| 最終更新日 | 2026-10-09 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -92,6 +92,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-09-22 | サーバー・クライアント間認証（RFC 9421サブセット）とアカウントレジストリの実装（TODO-028）: `src/http/`・`src/auth/`新設、`src/routes/accounts.ts`・`src/routes/httpErrors.ts`新設、`src/routes/qsl.ts`・`src/app.ts`・`src/config.ts`・`src/routes/validation.ts`の変更、`client/httpSignature.ts`新設、`client/apiClient.ts`・`client/cli.ts`・`client/tsconfig.json`の変更、および`docs/architecture/`・`docs/external-design/`・`docs/internal-design/`・`docs/requirements/`・`docs/technical-guide/`・`CLAUDE.md`・`CONTRIBUTING.md`・`README.md`・`.env.example`・`Dockerfile`・`.gitignore`の更新（別途`security-critic`による2ラウンドのレビューも実施済み、[セキュリティレビュープロセスの実施記録](security-review.md#8-実施記録)参照） | 2 | ラウンド1: Critical 0件。High 2件（`CLAUDE.md`「Server-client authentication」節が、`security-critic`ラウンド1で是正済みの検証順序（nonce記録は署名検証の後）と矛盾する誤った順序を記載していた／`todo/TODO.md`のTODO-028行が「未着手」のまま更新されておらず、見出しの節番号変更（「設計決定・未実装」の削除）により参照アンカーも死んでいた）とMedium 1件（`/qsl`と`/accounts`のレート制限インスタンス分離という既存の修正済み事項に対し、`createApp()`の実配線を通した回帰テストが無かった）・Low 2件（`NonceCache.checkAndRecord`が実運用経路では未使用のデッドコードなのにその旨の明記が無い／Dockerfileへの`VOLUME`宣言追加後、architecture.mdのDocker動作確認済み表記が更新されていなかった）を発見。全5件を即時修正（`CLAUDE.md`の順序記述訂正、`todo/TODO.md`のTODO-028を完了へ移動しアンカー修正、`src/app.test.ts`に実配線の回帰テスト追加、`nonceCache.ts`のドキュメントコメント拡充、architecture.mdの検証範囲を限定する一文追加）。ラウンド2（再レビュー）: 上記5件は全てResolvedと確認。新規Low 1件（本テーブルに本ラウンドのログ行が無い）を発見、本行の追加で即時対応 | 2件→0件（ラウンド1で発見したHigh 2件を即時修正し、ラウンド2で解消を確認） | なし。T1（Critical/High 0件）に到達したため合格。TODO-028は完了 |
 | 2026-09-22 | DXペディション向け任意項目（`frequencyMhz`・`dxccEntity`・`cqZone`・`ituZone`）を`QslCardData`に追加: `src/qsl/types.ts`・`client/adif.ts`の変更、`client/adif.test.ts`・`src/qsl/message.test.ts`のテスト追加、`docs/external-design/`・`docs/internal-design/`・`docs/requirements/`の更新 | 2 | ラウンド1: **Critical 1件**（`dxccEntity`・`cqZone`・`ituZone`のADIF対応が、自局側であるべきところADIFの接頭辞無し`DXCC`・`CQZ`・`ITUZ`（`CALL`と対になる**相手局側**の項目）を読み書きしており、`gridLocator`が正しく`MY_GRIDSQUARE`を使っているのと矛盾していた。実際のDXペディション局が自局のADIFログをエクスポートした場合、相手局のDXCCエンティティ・ゾーンが自局のものとして記録されてしまう、この機能の主目的そのものを損なう不具合）を発見。`MY_DXCC`・`MY_CQ_ZONE`・`MY_ITU_ZONE`（自局側）を使うよう即時修正し、テストフィクスチャ・関連文書（`src/qsl/types.ts`・外部設計書・内部設計書）を訂正。ラウンド2（再レビュー）: 読み書き双方の対称性、テストが実際に`MY_`接頭辞付きタグを検証していること、文書・コメントに接頭辞無しの誤用が残っていないことを確認し、Resolvedと判定。新規指摘なし | 1件→0件（ラウンド1で発見したCritical 1件を即時修正し、ラウンド2で解消を確認） | なし。T1（Critical/High 0件）に到達したため合格 |
 | 2026-10-08 | `POST /qsl`のリソース枯渇対策（R7・TODO-015）とCLIの支出上限チェック（R8・TODO-016）のコード・テストと、関連文書（外部設計書・内部設計書・アーキテクチャ設計書・プロジェクト管理文書・技術者向け文書・エンドユーザ向け文書・README・CLAUDE.md・`todo/`）。コミット2dea83f→480a2c6→66e57cd | 3 | ラウンド1: Medium 4件・Low 3件。ラウンド2: Medium 4件・Low 3件。ラウンド3: Medium 1件・Low 4件、Critical/High 0件でT1合格 | 0件（全ラウンドを通じてCritical/Highの指摘なし） | 無し。ラウンド3のMedium 1件（不正な申請でもノードに読み取りの問い合わせが発生するのに、文書が「何も送らない」としていた）とLow 2件（手数料の目安の数値、記述の不足）は文書を修正。残るLow（`HASH_LOCK_AMOUNT_XYM`の未検証、テストの固定待ち時間）は[TODO-035](../../todo/TODO.md)に登録 |
+| 2026-10-09 | 承認前の内容確認（R9・TODO-032）のコード・テストと、関連文書（要求仕様書・アーキテクチャ設計書・外部設計書・内部設計書・プロジェクト管理文書・技術者向け文書・エンドユーザ向け文書・README・CLAUDE.md・`todo/`）。コミット14aa8cf→ae9a3c4→b21b66d | 3 | ラウンド1: Medium 3件・Low 6件。ラウンド2: High 1件・Medium 3件・Low 2件。ラウンド3: Medium 1件・Low 3件、Critical/High 0件でT1合格 | High 1件発見→解消（ラウンド1の修正で承認側の検証だけを厳しくしたため、作成できても誰も承認できないカードが生まれ、ハッシュロックが没収される問題。`create`でも同じ規則を事前に検証するよう修正） | 無し。ラウンド3の指摘（外部設計書3.4節の正規形の記述漏れ、待機時間の記載、内部設計書の重複記述、エンドユーザ向け文書の文言）は文書を修正 |
 
 ## 9. 変更履歴
 
@@ -104,3 +105,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.5.0 | 2026-09-22 | サーバー・クライアント間認証・アカウントレジストリ実装（TODO-028）の`qa-critic`レビュー（2ラウンド、T1合格）の結果を§8に記録 |
 | 0.6.0 | 2026-09-22 | DXペディション向け項目追加の`qa-critic`レビュー（2ラウンド、Critical 1件発見・即時解消、T1合格）の結果を§8に記録 |
 | 0.7.0 | 2026-10-08 | R7・R8対応（TODO-015・TODO-016）の`qa-critic`レビュー（3ラウンド、T1合格）の結果を§8に記録 |
+| 0.8.0 | 2026-10-09 | R9対応（TODO-032）の`qa-critic`レビュー（3ラウンド、High 1件発見・解消、T1合格）の結果を§8に記録 |
