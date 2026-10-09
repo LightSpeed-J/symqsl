@@ -1,11 +1,14 @@
 /**
- * The QSO text shown before approval is issuer-controlled. `JSON.stringify` already escapes C0
- * controls; this also escapes C1 controls and Unicode bidi/format characters (e.g. U+202E), which
- * could otherwise make the displayed QSO read differently from what is actually being approved.
+ * The QSO text shown before approval is issuer-controlled. `JSON.stringify` escapes C0 controls
+ * inside strings, but not DEL, C1 controls, or Unicode format/separator characters (bidi overrides
+ * such as U+202E, zero-width characters, soft hyphen, U+2028/U+2029, tag characters…), which could
+ * make the displayed QSO read differently from what is actually being approved. This escapes every
+ * code point in general categories Cc, Cf, Zl and Zp — except the newlines `JSON.stringify(…, 2)`
+ * itself emits for layout (inside strings it has already escaped them as `\\n`).
  */
 export function displaySafe(text: string): string {
-  return text.replace(
-    /[\u0080-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
+  return text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
+    const codePoint = char.codePointAt(0) ?? 0;
+    return codePoint > 0xffff ? `\\u{${codePoint.toString(16)}}` : `\\u${codePoint.toString(16).padStart(4, '0')}`;
+  });
 }

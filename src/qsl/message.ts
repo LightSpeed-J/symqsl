@@ -78,10 +78,10 @@ export function decodeQslMessageStrict(bytes: Uint8Array): QslCardData {
   if (!isQslCardData(parsed)) {
     throw new Error('QSL message lacks required QSL card fields or has non-string fields');
   }
-  const record = parsed as unknown as Record<string, unknown>;
-  for (const [field, value] of Object.entries(record)) {
+  // `QslCardData` has no index signature, so `Object.entries` would type the values as `any`.
+  for (const [field, value] of Object.entries(parsed) as [string, string | undefined][]) {
     if (!KNOWN_FIELDS.has(field)) throw new Error(`QSL message has an unknown field "${field}"`);
-    if (field !== 'comment' && !PRINTABLE_ASCII.test(value as string)) {
+    if (field !== 'comment' && !PRINTABLE_ASCII.test(value ?? '')) {
       throw new Error(`QSL message field "${field}" must be printable ASCII`);
     }
   }
@@ -90,4 +90,17 @@ export function decodeQslMessageStrict(bytes: Uint8Array): QslCardData {
     throw new Error('QSL message is not in canonical form (e.g. duplicate keys or extra whitespace)');
   }
   return parsed;
+}
+
+/**
+ * The issuing side's counterpart of {@link decodeQslMessageStrict}: throws (with the same reason an
+ * approver would give) unless `data` encodes to a message every conforming approver accepts. Run by
+ * the CLI's `create` before anything is signed, since a card no one can approve forfeits its hash
+ * lock bond when it expires (qa-critic finding, TODO-032 round 2, High).
+ */
+export function assertApprovableQslCardData(data: unknown): asserts data is QslCardData {
+  if (!isQslCardData(data)) {
+    throw new Error('QSL card data lacks required fields or has non-string fields');
+  }
+  decodeQslMessageStrict(encodeQslMessage(data));
 }

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
 import type { Address } from 'symbol-sdk/symbol';
-import { decodeQslMessageStrict } from '../src/qsl/message.js';
+import { assertApprovableQslCardData, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { displaySafe } from './displaySafe.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
@@ -60,7 +60,7 @@ function loadQslData(flags: Record<string, string>): QslCardData {
   }
 
   if (qslDataPath) {
-    return JSON.parse(readFileSync(qslDataPath, 'utf8')) as QslCardData;
+    return checkedForApproval(JSON.parse(readFileSync(qslDataPath, 'utf8')));
   }
 
   const records = parseAdifRecords(readFileSync(adifFilePath, 'utf8'));
@@ -69,7 +69,22 @@ function loadQslData(flags: Record<string, string>): QslCardData {
       `--adif-file must contain exactly one QSO record (found ${records.length}); symqsl does not support batch creation`,
     );
   }
-  return qslCardDataFromAdifRecord(records[0], { fromCallsign: flags['from-callsign'] });
+  return checkedForApproval(qslCardDataFromAdifRecord(records[0], { fromCallsign: flags['from-callsign'] }));
+}
+
+/**
+ * Applies the approver's strict rules (external design §2/§3.4) before anything is signed: a card
+ * the contacted station's client must refuse would never complete, and its hash lock bond would be
+ * forfeited on expiry.
+ */
+function checkedForApproval(data: unknown): QslCardData {
+  try {
+    assertApprovableQslCardData(data);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'invalid';
+    throw new Error(`QSL card data would be refused by the contacted station's client: ${reason}`, { cause: error });
+  }
+  return data;
 }
 
 async function runCreate(flags: Record<string, string>): Promise<void> {
@@ -286,6 +301,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  // Error text can carry issuer-, server- or node-controlled content (an unknown field name from a
+  // pending card's message, a JSON parser excerpt, an HTTP error body), so it gets the same escaping
+  // as the QSO display before reaching the terminal (security-critic finding, TODO-032 round 2).
+  console.error(displaySafe(error instanceof Error ? error.message : String(error)));
   process.exitCode = 1;
 });

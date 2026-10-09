@@ -247,7 +247,7 @@ describe('verifyPendingQslCard (risk R9 / TODO-032)', () => {
         cosignerPublicKey: recipient.keyPair.publicKey,
         fields,
       });
-      expect(result.ok).toBe(false);
+      expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('not exactly a QSL card') as unknown });
     }
   });
 

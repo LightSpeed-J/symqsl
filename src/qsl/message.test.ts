@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decodeQslMessage, decodeQslMessageStrict, encodeQslMessage, isQslCardData } from './message.js';
+import {
+  assertApprovableQslCardData,
+  decodeQslMessage,
+  decodeQslMessageStrict,
+  encodeQslMessage,
+  isQslCardData,
+} from './message.js';
 import type { QslCardData } from './types.js';
 
 describe('QSL message encoding', () => {
@@ -126,5 +132,27 @@ describe('decodeQslMessageStrict', () => {
 
   it('rejects a non-card JSON value', () => {
     expect(() => decodeQslMessageStrict(raw('null'))).toThrow('required QSL card fields');
+  });
+});
+
+describe('assertApprovableQslCardData (issuer-side counterpart of the strict decode)', () => {
+  const valid = {
+    fromCallsign: 'JA1ZZZ',
+    toCallsign: 'JA2YYY',
+    qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+    band: '7MHz',
+    mode: 'CW',
+    rstSent: '599',
+    rstReceived: '599',
+  };
+
+  it('accepts what an approver accepts, including a non-ASCII comment', () => {
+    expect(() => assertApprovableQslCardData({ ...valid, comment: 'ありがとう' })).not.toThrow();
+  });
+
+  it('refuses realistic hand-written mistakes an approver would reject', () => {
+    expect(() => assertApprovableQslCardData({ ...valid, name: '木下' })).toThrow('unknown field');
+    expect(() => assertApprovableQslCardData({ ...valid, frequencyMhz: 14.195 })).toThrow('non-string');
+    expect(() => assertApprovableQslCardData({ ...valid, mode: 'ＣＷ' })).toThrow('printable ASCII');
   });
 });

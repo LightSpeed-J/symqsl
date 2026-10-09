@@ -32,7 +32,8 @@ npm run dev
 QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要です。秘密鍵はAPIサーバーには一切送信されず、同梱のCLIクライアントがローカル環境でトランザクションを構築・署名してからAPIサーバーに送信します。
 
 ```bash
-# 発行局: QSLカードを作成（qsl-data.jsonにQSLカードの内容を記述しておく）
+# 発行局: QSLカードを作成（qsl-data.jsonにQSLカードの内容を記述しておく。項目はすべて文字列で、
+# comment以外は半角英数字・記号のみ。外部設計書2章の制約を満たさないデータは送信前に拒否される）
 SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
   --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
 

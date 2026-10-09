@@ -12,6 +12,7 @@ import {
   getConfirmedTransaction,
   getPartialTransaction,
   getTransactionStatus,
+  SymbolRestError,
   type CosignatureJson,
 } from '../symbol/restClient.js';
 import {
@@ -218,7 +219,13 @@ export async function validateQslSubmission(
  * {@link approveQslCard}.
  */
 export async function relayQslCard(input: CreateQslCardInput): Promise<CreateQslCardResult> {
-  await announceTransaction(input.signedHashLockPayload);
+  try {
+    await announceTransaction(input.signedHashLockPayload);
+  } catch (error) {
+    // A timed-out announce may still have reached the node; polling decides (and fails at the
+    // deadline if it really didn't arrive), rather than reporting failure for an accepted lock.
+    if (!isTimeoutError(error)) throw error;
+  }
   await waitForConfirmation(input.hashLockTransactionHash);
   await announcePartialTransaction(input.signedAggregatePayload);
 
@@ -333,13 +340,23 @@ export function extractQslData(confirmedTransactionJson: Record<string, unknown>
   return decodeQslMessage(withMessage[0].transaction.message!);
 }
 
-async function waitForConfirmation(
+export async function waitForConfirmation(
   hash: string,
   { timeoutMs = 60_000, intervalMs = 4_000 }: { timeoutMs?: number; intervalMs?: number } = {},
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const status = await getTransactionStatus(hash);
+    let status;
+    try {
+      status = await getTransactionStatus(hash);
+    } catch (error) {
+      // Right after the announce the node may not know the hash yet (404), or a single poll may
+      // time out under load. Giving up here would strand an already-announced hash lock whose bond
+      // is then forfeited, so both just mean "not confirmed yet" until the deadline (TODO-034).
+      if (!isTransientStatusError(error)) throw error;
+      await sleep(intervalMs);
+      continue;
+    }
     if (status.group === 'confirmed') return;
     if (status.group === 'failed') {
       throw new Error(`Transaction ${hash} failed: ${status.code ?? 'unknown error'}`);
@@ -347,6 +364,14 @@ async function waitForConfirmation(
     await sleep(intervalMs);
   }
   throw new Error(`Transaction ${hash} did not confirm within ${timeoutMs}ms`);
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+}
+
+function isTransientStatusError(error: unknown): boolean {
+  return (error instanceof SymbolRestError && error.status === 404) || isTimeoutError(error);
 }
 
 function sleep(ms: number): Promise<void> {
