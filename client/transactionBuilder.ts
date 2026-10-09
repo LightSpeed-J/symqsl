@@ -2,7 +2,7 @@ import { Hash256, PrivateKey, PublicKey } from 'symbol-sdk';
 import { SymbolFacade, calculateTransactionFee, models as sc } from 'symbol-sdk/symbol';
 import type { Address, KeyPair } from 'symbol-sdk/symbol';
 import { encodeQslMessage } from '../src/qsl/message.js';
-import type { QslCardData } from '../src/qsl/types.js';
+import type { PendingQslCardView, QslCardData } from '../src/qsl/types.js';
 
 const DEADLINE_HOURS = 2;
 
@@ -132,14 +132,7 @@ function createQslAggregate(params: {
 }
 
 /** What a pending QSL aggregate looks like as `GET /qsl/:hash/pending` reports it. */
-export interface PendingQslCardFields {
-  aggregateTransactionHash: string;
-  signerPublicKey: string;
-  signature: string;
-  maxFee: string;
-  deadline: string;
-  message: string;
-}
+export type PendingQslCardFields = PendingQslCardView;
 
 /**
  * Checks, before the contacted station cosigns, that the pending aggregate behind

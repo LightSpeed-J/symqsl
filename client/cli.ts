@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
-import { decodeQslMessage } from '../src/qsl/message.js';
+import { PublicKey } from 'symbol-sdk';
+import type { Address } from 'symbol-sdk/symbol';
+import { decodeQslMessageStrict } from '../src/qsl/message.js';
+import { displaySafe } from './displaySafe.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
 import {
@@ -33,6 +36,9 @@ function parseArgs(args: string[]): { flags: Record<string, string>; positional:
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg.startsWith('--') && arg.includes('=')) {
+      throw new Error(`Use "--name value", not "${arg}"`);
+    }
     if (arg.startsWith('--') && BOOLEAN_FLAGS.has(arg.slice(2))) {
       flags[arg.slice(2)] = 'true';
     } else if (arg.startsWith('--')) {
@@ -130,8 +136,8 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
 async function runApprove(positional: string[], flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
   const aggregateTransactionHash = positional[0];
-  if (!aggregateTransactionHash) {
-    throw new Error('approve requires <aggregateTransactionHash>');
+  if (!aggregateTransactionHash || positional.length !== 1) {
+    throw new Error('approve requires exactly one <aggregateTransactionHash> (note: --yes takes no value)');
   }
   const assumeYes = flags.yes === 'true';
   if (!assumeYes && !process.stdin.isTTY) {
@@ -158,15 +164,22 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   }
   let qslData: QslCardData;
   try {
-    qslData = decodeQslMessage(Buffer.from(verification.message).toString('hex'));
+    qslData = decodeQslMessageStrict(verification.message);
   } catch (error) {
-    throw new Error(`Refusing to approve ${aggregateTransactionHash}: its message is not valid QSL card data`, {
+    const reason = error instanceof Error ? error.message : 'undecodable';
+    throw new Error(`Refusing to approve ${aggregateTransactionHash}: its QSL card data is invalid (${reason})`, {
       cause: error,
     });
   }
 
-  console.error(`QSL card ${aggregateTransactionHash} from issuing station ${pending.signerPublicKey}:`);
-  console.error(JSON.stringify(qslData, null, 2));
+  // Same `any`-typed SDK return as in transactionBuilder.ts; a Symbol facade always yields an `Address`.
+  const issuerAddress = (
+    facade.network.publicKeyToAddress(new PublicKey(pending.signerPublicKey)) as Address
+  ).toString();
+  console.error(`QSL card ${aggregateTransactionHash}`);
+  console.error(`Issued by account ${issuerAddress} (public key ${pending.signerPublicKey}).`);
+  console.error("Note: fromCallsign is the issuer's own claim; symqsl does not verify it belongs to that account.");
+  console.error(displaySafe(JSON.stringify(qslData, null, 2)));
   if (!assumeYes && !(await confirm('Approve this QSO? [y/N] '))) {
     throw new Error('Approval cancelled; nothing was signed or sent');
   }
@@ -231,6 +244,9 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { flags, positional } = parseArgs(rest);
+  if (flags.yes !== undefined && command !== 'approve') {
+    throw new Error('--yes is only valid for approve (create always enforces its spending limits)');
+  }
 
   switch (command) {
     case 'create':

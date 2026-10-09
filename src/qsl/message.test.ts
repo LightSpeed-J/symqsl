@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeQslMessage, encodeQslMessage } from './message.js';
+import { decodeQslMessage, decodeQslMessageStrict, encodeQslMessage, isQslCardData } from './message.js';
 import type { QslCardData } from './types.js';
 
 describe('QSL message encoding', () => {
@@ -50,5 +50,81 @@ describe('QSL message encoding', () => {
 
   it('rejects an empty message with a clear error rather than "0xundefined"', () => {
     expect(() => decodeQslMessage('')).toThrow('QSL message is empty');
+  });
+});
+
+describe('isQslCardData', () => {
+  const valid = {
+    fromCallsign: 'JA1ZZZ',
+    toCallsign: 'JA2YYY',
+    qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+    band: '7MHz',
+    mode: 'CW',
+    rstSent: '599',
+    rstReceived: '599',
+  };
+
+  it('accepts a card with the required fields, with or without optional ones', () => {
+    expect(isQslCardData(valid)).toBe(true);
+    expect(isQslCardData({ ...valid, comment: 'tnx', cqZone: '25' })).toBe(true);
+  });
+
+  it('rejects non-objects, missing required fields, and non-string fields', () => {
+    for (const bad of [
+      null,
+      [],
+      'x',
+      {},
+      { ...valid, toCallsign: undefined },
+      { ...valid, band: 7 },
+      { ...valid, comment: 1 },
+    ]) {
+      expect(isQslCardData(bad)).toBe(false);
+    }
+  });
+});
+
+describe('decodeQslMessageStrict', () => {
+  const valid: QslCardData = {
+    fromCallsign: 'JA1ZZZ',
+    toCallsign: 'JA2YYY',
+    qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+    band: '7MHz',
+    mode: 'CW',
+    rstSent: '599',
+    rstReceived: '599',
+    comment: 'ありがとう 73',
+  };
+  const raw = (json: string) => new Uint8Array([0, ...new TextEncoder().encode(json)]);
+
+  it('round-trips what encodeQslMessage produces, including non-ASCII comments', () => {
+    expect(decodeQslMessageStrict(encodeQslMessage(valid))).toEqual(valid);
+  });
+
+  it('rejects duplicate keys and non-canonical formatting', () => {
+    const json = JSON.stringify(valid);
+    expect(() => decodeQslMessageStrict(raw(json.replace('"band":"7MHz"', '"band":"20m","band":"7MHz"')))).toThrow(
+      'canonical',
+    );
+    expect(() => decodeQslMessageStrict(raw(JSON.stringify(valid, null, 2)))).toThrow('canonical');
+  });
+
+  it('rejects invalid UTF-8 and a BOM', () => {
+    expect(() => decodeQslMessageStrict(new Uint8Array([0, 0x7b, 0xff, 0x7d]))).toThrow();
+    expect(() => decodeQslMessageStrict(raw(`\ufeff${JSON.stringify(valid)}`))).toThrow();
+  });
+
+  it('rejects look-alike or invisible characters in identifying fields, and unknown fields', () => {
+    expect(() => decodeQslMessageStrict(encodeQslMessage({ ...valid, toCallsign: 'JA2\u200bYYY' }))).toThrow(
+      'printable ASCII',
+    );
+    expect(() => decodeQslMessageStrict(encodeQslMessage({ ...valid, fromCallsign: 'JА1ZZZ' }))).toThrow(
+      'printable ASCII',
+    ); // Cyrillic А
+    expect(() => decodeQslMessageStrict(raw(JSON.stringify({ ...valid, extra: 'x' })))).toThrow('unknown field');
+  });
+
+  it('rejects a non-card JSON value', () => {
+    expect(() => decodeQslMessageStrict(raw('null'))).toThrow('required QSL card fields');
   });
 });

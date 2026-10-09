@@ -20,8 +20,13 @@ export class SymbolRestError extends Error {
   }
 }
 
+const REST_TIMEOUT_MS = 10_000;
+
 async function restRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${config.symbolNodeUrl}${path}`, {
+    // Bounds how long any request handler can be held by a slow or unresponsive node
+    // (security-critic finding, TODO-032 round 1, Low).
+    signal: AbortSignal.timeout(REST_TIMEOUT_MS),
     ...init,
     headers: { 'Content-Type': 'application/json', ...init?.headers },
   });

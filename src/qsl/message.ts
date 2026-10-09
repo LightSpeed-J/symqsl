@@ -21,3 +21,73 @@ export function decodeQslMessage(messageHex: string): QslCardData {
   const json = new TextDecoder().decode(bytes.subarray(1));
   return JSON.parse(json) as QslCardData;
 }
+
+const REQUIRED_STRING_FIELDS = [
+  'fromCallsign',
+  'toCallsign',
+  'qsoDateTimeUtc',
+  'band',
+  'mode',
+  'rstSent',
+  'rstReceived',
+] as const satisfies readonly (keyof QslCardData)[];
+const OPTIONAL_STRING_FIELDS = [
+  'gridLocator',
+  'comment',
+  'frequencyMhz',
+  'dxccEntity',
+  'cqZone',
+  'ituZone',
+] as const satisfies readonly (keyof QslCardData)[];
+
+/**
+ * Runtime shape check for decoded message JSON: `decodeQslMessage` only parses, so `null`, `[]` or
+ * an object missing required fields would otherwise pass as `QslCardData`. Used where a card is
+ * about to be acted on (the CLI's pre-approval check), not on the read path, which must keep
+ * returning whatever is already on-chain.
+ */
+export function isQslCardData(value: unknown): value is QslCardData {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    REQUIRED_STRING_FIELDS.every((field) => typeof record[field] === 'string') &&
+    OPTIONAL_STRING_FIELDS.every((field) => record[field] === undefined || typeof record[field] === 'string')
+  );
+}
+
+// Fields that identify the QSO (callsigns, time, band, mode, reports, locator, zones…) must be
+// printable ASCII, so what the approver reads on screen can't differ from what is signed via
+// look-alike, zero-width or bidi characters. Only `comment` may carry other text (shown escaped).
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+const KNOWN_FIELDS = new Set<string>([...REQUIRED_STRING_FIELDS, ...OPTIONAL_STRING_FIELDS]);
+
+/**
+ * Strict decoding for the moment a card is about to be *approved*: the result is exactly what the
+ * bytes mean to any reader, or an error. On top of {@link decodeQslMessage} it requires valid UTF-8
+ * (no silent U+FFFD), no BOM, the {@link isQslCardData} shape with no unknown fields, printable
+ * ASCII outside `comment`, and that re-encoding reproduces the bytes exactly — which also rules out
+ * duplicate keys (parsers disagree on which one wins) and any whitespace/formatting variance
+ * (security-critic finding, TODO-032 round 1, Medium).
+ */
+export function decodeQslMessageStrict(bytes: Uint8Array): QslCardData {
+  if (bytes.length === 0 || bytes[0] !== PLAIN_MESSAGE_MARKER) {
+    throw new Error('QSL message must start with the plain-text marker byte 0x00');
+  }
+  const json = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(1));
+  const parsed: unknown = JSON.parse(json);
+  if (!isQslCardData(parsed)) {
+    throw new Error('QSL message lacks required QSL card fields or has non-string fields');
+  }
+  const record = parsed as unknown as Record<string, unknown>;
+  for (const [field, value] of Object.entries(record)) {
+    if (!KNOWN_FIELDS.has(field)) throw new Error(`QSL message has an unknown field "${field}"`);
+    if (field !== 'comment' && !PRINTABLE_ASCII.test(value as string)) {
+      throw new Error(`QSL message field "${field}" must be printable ASCII`);
+    }
+  }
+  const reencoded = encodeQslMessage(parsed);
+  if (reencoded.length !== bytes.length || reencoded.some((byte, index) => byte !== bytes[index])) {
+    throw new Error('QSL message is not in canonical form (e.g. duplicate keys or extra whitespace)');
+  }
+  return parsed;
+}

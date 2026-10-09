@@ -184,7 +184,71 @@ describe('verifyPendingQslCard (risk R9 / TODO-032)', () => {
       cosignerPublicKey: recipient.keyPair.publicKey,
       fields: pendingFieldsOf(payloadJson, hash),
     });
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('not exactly a QSL card') as unknown });
+  });
+
+  /** Signs an aggregate of `type` with exactly `embedded`, as a malicious issuer would. */
+  function signedAggregate(type: string, embedded: sc.EmbeddedTransaction[]) {
+    const aggregate = facade.transactionFactory.create({
+      type,
+      signerPublicKey: sender.keyPair.publicKey,
+      fee: 100_000n,
+      deadline: facade.now().addHours(2).timestamp,
+      transactionsHash: SymbolFacade.hashEmbeddedTransactions(embedded),
+      transactions: embedded,
+    });
+    const signature = facade.signTransaction(sender.keyPair, aggregate);
+    const payloadJson = facade.transactionFactory.static.attachSignature(aggregate, signature);
+    const hash = facade.hashTransaction(aggregate).toString();
+    return { hash, fields: pendingFieldsOf(payloadJson, hash) };
+  }
+
+  function qslTransfer() {
+    return facade.transactionFactory.createEmbedded({
+      type: 'transfer_transaction_v1',
+      signerPublicKey: sender.keyPair.publicKey,
+      recipientAddress: facade.network.publicKeyToAddress(recipient.keyPair.publicKey) as Address,
+      message: encodeQslMessage(SAMPLE_QSL_DATA),
+    });
+  }
+
+  it('rejects a two-transfer aggregate whose acknowledgement moves funds (passes the server shape check)', () => {
+    // Exactly 2 embedded transactions with exactly 1 message: GET /qsl/:hash/pending would relay it,
+    // so only the client rebuild stands between the approver and losing 1000 XYM here.
+    const draining = facade.transactionFactory.createEmbedded({
+      type: 'transfer_transaction_v1',
+      signerPublicKey: recipient.keyPair.publicKey,
+      recipientAddress: facade.network.publicKeyToAddress(sender.keyPair.publicKey) as Address,
+      mosaics: [{ mosaicId: 0x72c0212e67a08bcen, amount: 1_000_000_000n }],
+    });
+    const { hash, fields } = signedAggregate('aggregate_bonded_transaction_v3', [qslTransfer(), draining]);
+    const result = verifyPendingQslCard({
+      facade,
+      aggregateTransactionHash: hash,
+      cosignerPublicKey: recipient.keyPair.publicKey,
+      fields,
+    });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('not exactly a QSL card') as unknown });
+  });
+
+  it('rejects the exact QSL contents wrapped in a different aggregate type or version', () => {
+    const acknowledgement = () =>
+      facade.transactionFactory.createEmbedded({
+        type: 'transfer_transaction_v1',
+        signerPublicKey: recipient.keyPair.publicKey,
+        recipientAddress: facade.network.publicKeyToAddress(sender.keyPair.publicKey) as Address,
+        mosaics: [],
+      });
+    for (const type of ['aggregate_complete_transaction_v3', 'aggregate_bonded_transaction_v2']) {
+      const { hash, fields } = signedAggregate(type, [qslTransfer(), acknowledgement()]);
+      const result = verifyPendingQslCard({
+        facade,
+        aggregateTransactionHash: hash,
+        cosignerPublicKey: recipient.keyPair.publicKey,
+        fields,
+      });
+      expect(result.ok).toBe(false);
+    }
   });
 
   it('rejects a genuine card when the approver is not its recipient', () => {
