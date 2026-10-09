@@ -80,7 +80,7 @@ export function decodeQslMessageStrict(bytes: Uint8Array): QslCardData {
   }
   // `QslCardData` has no index signature, so `Object.entries` would type the values as `any`.
   for (const [field, value] of Object.entries(parsed) as [string, string | undefined][]) {
-    if (!KNOWN_FIELDS.has(field)) throw new Error(`QSL message has an unknown field "${field}"`);
+    if (!KNOWN_FIELDS.has(field)) throw new Error(`QSL message has an unknown field ${JSON.stringify(field)}`);
     if (field !== 'comment' && !PRINTABLE_ASCII.test(value ?? '')) {
       throw new Error(`QSL message field "${field}" must be printable ASCII`);
     }

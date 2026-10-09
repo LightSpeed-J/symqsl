@@ -35,8 +35,10 @@ export function createQslRouter(deps: {
   submissionContextProvider?: () => Promise<SubmissionContext>;
   /** Overridable so tests can hold a relay in flight without a Symbol node. */
   relay?: typeof relayQslCard;
-  /** IP-keyed budget for `GET /qsl/pending`, which costs up to 21 node requests per call. */
+  /** IP-keyed budget for `GET /qsl/pending`, whose calls each fan out to many node requests. */
   pendingListRateLimiter: FixedWindowRateLimiter;
+  /** Caps concurrent `GET /qsl/pending` calls, in total and per caller IP. */
+  pendingListLimiter: ConcurrencyLimiter;
 }): Router {
   const router = Router();
   // Hash lock hashes of POST /qsl requests currently being relayed. A replay of an in-flight
@@ -99,9 +101,17 @@ export function createQslRouter(deps: {
   // Unauthenticated: the node's partial pool is public, and the approver verifies each entry itself.
   router.get('/pending', async (req, res, next) => {
     try {
-      if (!deps.pendingListRateLimiter.checkAndConsume(req.ip ?? 'unknown')) throw new RateLimitError();
+      const callerKey = req.ip ?? 'unknown';
+      if (!deps.pendingListRateLimiter.checkAndConsume(callerKey)) throw new RateLimitError();
       const address = requireSymbolAddress(req.query.address);
-      res.json({ cards: await listPendingQslCards(address) });
+      // Each call fans out to up to ~63 node requests, so also cap how many run at once — across all
+      // callers and per caller — like POST /qsl's confirmation waits (security-critic, TODO-040).
+      const outcome = await deps.pendingListLimiter.tryRun(callerKey, () => listPendingQslCards(address));
+      if (!outcome) {
+        res.setHeader('Retry-After', '10');
+        throw new ServiceUnavailableError('Too many pending-card listings in progress; retry later');
+      }
+      res.json(outcome.value);
     } catch (error) {
       next(error);
     }

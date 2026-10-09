@@ -303,15 +303,23 @@ describe('verifyPendingQslCard (risk R9 / TODO-032)', () => {
 });
 
 describe('approvalWindowHours (TODO-040)', () => {
+  const network = { maxApprovalWindowHours: 47, blockGenerationTargetSeconds: 30 };
+
   it('gives the network maximum minus margin for the default 5760-block lock', () => {
-    expect(approvalWindowHours(5760n)).toBe(47);
+    expect(approvalWindowHours(5760n, network)).toBe(47);
   });
 
   it('stays an hour inside a shorter hash lock', () => {
-    expect(approvalWindowHours(1440n)).toBe(11); // 12h of lock
+    expect(approvalWindowHours(1440n, network)).toBe(11); // 12h of lock
   });
 
-  it('never exceeds the 47h cap even for longer locks', () => {
-    expect(approvalWindowHours(10_000n)).toBe(47);
+  it('follows a smaller network-published maximum or faster block time', () => {
+    expect(approvalWindowHours(5760n, { ...network, maxApprovalWindowHours: 23 })).toBe(23);
+    expect(approvalWindowHours(5760n, { ...network, blockGenerationTargetSeconds: 15 })).toBe(23); // 24h of lock
+  });
+
+  it('never lets server-supplied values lengthen the window', () => {
+    expect(approvalWindowHours(10_000n, { maxApprovalWindowHours: 1000, blockGenerationTargetSeconds: 300 })).toBe(47);
+    expect(approvalWindowHours(1440n, { maxApprovalWindowHours: 1000, blockGenerationTargetSeconds: 300 })).toBe(11);
   });
 });

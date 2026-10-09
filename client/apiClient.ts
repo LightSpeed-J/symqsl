@@ -35,6 +35,8 @@ export interface NetworkParams {
   feeMultiplier: string;
   hashLockAmountXym: number;
   hashLockDurationBlocks: string;
+  maxApprovalWindowHours: number;
+  blockGenerationTargetSeconds: number;
 }
 
 /** Fetches the network/config parameters needed to build a hash lock + QSL aggregate transaction. */
@@ -99,7 +101,10 @@ export function getPendingQslCard(baseUrl: string, aggregateTransactionHash: str
 }
 
 /** Lists QSL cards waiting for approval that involve `address` (TODO-040). Untrusted: verify each. */
-export function listPendingQslCards(baseUrl: string, address: string): Promise<{ cards: PendingQslCardFields[] }> {
+export function listPendingQslCards(
+  baseUrl: string,
+  address: string,
+): Promise<{ cards: PendingQslCardFields[]; truncated: boolean }> {
   return apiRequest(baseUrl, `/qsl/pending?${new URLSearchParams({ address }).toString()}`);
 }
 

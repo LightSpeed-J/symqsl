@@ -4,6 +4,7 @@ import { getNetworkProperties, getNodeTime, getTransactionFees } from './restCli
 // (or a full testnet reset), so a process-lifetime cache avoids a REST round trip per transaction.
 let currencyMosaicIdCache: bigint | undefined;
 let generationHashSeedCache: Buffer | undefined;
+let deadlineLimitsCache: DeadlineLimits | undefined;
 
 export async function getCurrencyMosaicId(): Promise<bigint> {
   if (currencyMosaicIdCache === undefined) {
@@ -54,4 +55,48 @@ export async function getMinFeeMultiplier(): Promise<bigint> {
 export async function getRecommendedFeeMultiplier(): Promise<bigint> {
   const fees = await getTransactionFees();
   return BigInt(Math.max(Math.ceil(fees.averageFeeMultiplier), fees.minFeeMultiplier, 1));
+}
+
+/** The network's deadline-related settings, in milliseconds (TODO-040). */
+export interface DeadlineLimits {
+  maxTransactionLifetimeMs: bigint;
+  maxBondedTransactionLifetimeMs: bigint;
+  blockGenerationTargetMs: bigint;
+}
+
+const DURATION_UNITS_MS: Record<string, bigint> = { ms: 1n, s: 1000n, m: 60_000n, h: 3_600_000n, d: 86_400_000n };
+const DURATION_PATTERN = /^(\d+)(ms|s|m|h|d)$/;
+
+/** Parses a catapult config duration such as "48h", "30s" or "2d" (apostrophe digit separators allowed). */
+export function parseConfigDuration(value: string | undefined, name: string): bigint {
+  const match = DURATION_PATTERN.exec((value ?? '').replaceAll("'", ''));
+  if (!match) throw new Error(`Symbol node returned a missing or malformed ${name}: "${value ?? ''}"`);
+  return BigInt(match[1]) * DURATION_UNITS_MS[match[2]];
+}
+
+/**
+ * Read from the node's `/network/properties` rather than assumed, because a wrong value here
+ * would make every aggregate deadline the server accepts one the node later rejects — after the
+ * hash lock confirmed, so every card's bond would be forfeited (security-critic finding, TODO-040
+ * round 1). Fails closed if any is missing. Cached for the process lifetime like the seed.
+ */
+export async function getDeadlineLimits(): Promise<DeadlineLimits> {
+  if (deadlineLimitsCache === undefined) {
+    const properties = await getNetworkProperties();
+    deadlineLimitsCache = {
+      maxTransactionLifetimeMs: parseConfigDuration(
+        properties.chain.maxTransactionLifetime,
+        'chain.maxTransactionLifetime',
+      ),
+      maxBondedTransactionLifetimeMs: parseConfigDuration(
+        properties.plugins?.aggregate?.maxBondedTransactionLifetime,
+        'plugins.aggregate.maxBondedTransactionLifetime',
+      ),
+      blockGenerationTargetMs: parseConfigDuration(
+        properties.chain.blockGenerationTargetTime,
+        'chain.blockGenerationTargetTime',
+      ),
+    };
+  }
+  return deadlineLimitsCache;
 }

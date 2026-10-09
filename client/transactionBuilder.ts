@@ -17,14 +17,23 @@ export const MAX_APPROVAL_WINDOW_HOURS = 47;
 const TARGET_BLOCK_SECONDS = 30;
 
 /**
- * How long the contacted station gets to approve: the aggregate's deadline, capped both by the
- * network maximum and by the hash lock — once the lock expires the pending aggregate is dropped and
- * the bond forfeited, so a deadline past it would only promise time that doesn't exist. One hour is
- * kept back from the lock's nominal duration since real block times vary (TODO-040).
+ * How long the contacted station gets to approve: the aggregate's deadline, capped by the network
+ * maximum and by the hash lock — once the lock expires the pending aggregate is dropped and the bond
+ * forfeited, so a deadline past it would only promise time that doesn't exist. One hour is kept back
+ * from the lock's nominal duration since real block times vary (TODO-040).
+ *
+ * `network` comes from the symqsl server's `GET /network/params`, which reads it from the node. It
+ * is untrusted (R8), so it can only shorten the window: the cap never exceeds
+ * {@link MAX_APPROVAL_WINDOW_HOURS} and the block time used never exceeds the 30s Symbol target.
  */
-export function approvalWindowHours(hashLockDurationBlocks: bigint): number {
-  const lockHours = Math.floor((Number(hashLockDurationBlocks) * TARGET_BLOCK_SECONDS) / 3600);
-  return Math.max(1, Math.min(MAX_APPROVAL_WINDOW_HOURS, lockHours - 1));
+export function approvalWindowHours(
+  hashLockDurationBlocks: bigint,
+  network: { maxApprovalWindowHours: number; blockGenerationTargetSeconds: number },
+): number {
+  const capHours = Math.min(MAX_APPROVAL_WINDOW_HOURS, network.maxApprovalWindowHours);
+  const blockSeconds = Math.min(TARGET_BLOCK_SECONDS, network.blockGenerationTargetSeconds);
+  const lockHours = Math.floor((Number(hashLockDurationBlocks) * blockSeconds) / 3600);
+  return Math.min(capHours, lockHours - 1);
 }
 
 /** Detached cosignature shape expected by symqsl's `POST /qsl/:hash/approve` and, in turn, by the

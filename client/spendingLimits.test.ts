@@ -17,6 +17,8 @@ const TYPICAL_PARAMS: NetworkParams = {
   feeMultiplier: '100',
   hashLockAmountXym: 10,
   hashLockDurationBlocks: '5760',
+  maxApprovalWindowHours: 47,
+  blockGenerationTargetSeconds: 30,
 };
 
 describe('parseXymAmount / formatXym', () => {
@@ -74,6 +76,8 @@ describe('checkNetworkParams', () => {
       feeMultiplier: 100n,
       hashLockMicroXym: 10_000_000n,
       hashLockDurationBlocks: 5760n,
+      maxApprovalWindowHours: 47,
+      blockGenerationTargetSeconds: 30,
     });
   });
 
@@ -103,6 +107,8 @@ describe('checkNetworkParams', () => {
       { hashLockAmountXym: Number.NaN },
       { hashLockAmountXym: -10 },
       { hashLockDurationBlocks: 'forever' },
+      { maxApprovalWindowHours: 0 },
+      { blockGenerationTargetSeconds: 1.5 },
     ];
     for (const override of malformed) {
       expect(() => checkNetworkParams({ ...TYPICAL_PARAMS, ...override }, DEFAULT_SPENDING_LIMITS)).toThrow();

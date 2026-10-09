@@ -64,6 +64,7 @@ docker run --rm -p 3000:3000 \
 | `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
 | `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限（署名検証済みなら公開鍵単位、未検証なら接続元IP単位）。正の整数でなければ起動時にエラーになる | `30` |
 | `MAX_CONCURRENT_QSL_CREATIONS` | ハッシュロックの確定待ち（1件あたり通常60秒程度、Symbolノードの応答が遅い場合は最大で90秒程度。[内部設計書 §6.2](../internal-design/internal-design.md#62-qslカードの作成validateqslsubmissionrelayqslcard)）を同時に行える`POST /qsl`の数の、サーバー全体での上限。超過分には`503`を返す（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)）。正の整数でなければ起動時にエラーになる | `10` |
+| `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠（`GET /qsl/pending`等）を共有する。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って制限を回避できる | （未設定） |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
 
 `SYMBOL_NODE_URL`で指定するノードが疎通しない場合は、他の公開テストネットノードに切り替えてください（[Symbol公式のノード一覧](https://testnet.symbol.tools)等から確認可能）。
@@ -97,6 +98,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`で�
 | `POST /qsl`が60秒程度でタイムアウトエラーになる | ハッシュロックトランザクションがブロックに取り込まれない（残高不足、手数料不足、ノード遅延等） | 送信元アカウントの残高を確認する。`SYMBOL_NODE_URL`のノードの同期状況を確認する |
 | `POST /qsl`が`400`を返す（`"... does not match ..."`、`"... invalid signature for this network"`等） | 署名済みペイロードが、サーバー側の事前検証（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の12項目）を満たさない。CLIクライアントとサーバーが別のネットワーク（ジェネレーションハッシュシード）を前提にしている場合にも起こる | CLIクライアントとサーバーのバージョン、およびサーバーの`SYMBOL_NODE_URL`がテストネットのノードを指しているかを確認する |
 | `POST /qsl`が`400`を返す（`"... deadline ... ahead of network time (check the client clock)"`） | CLIクライアントを実行した端末の時計が、ノードのネットワーク時刻と大きくずれている | 端末の時計をNTP等で合わせてから、`create`をやり直す（何もアナウンスされていないため、費用はかからない） |
+| `GET /qsl/pending`が`503`を返す | 一覧の処理が同時に4件（同じ接続元からは1件）を超えた | `Retry-After`の秒数（10秒）だけ待って再試行する |
 | `POST /qsl`が`503`を返す | ハッシュロックの確定待ちをしているリクエストの数が、`MAX_CONCURRENT_QSL_CREATIONS`（全体）または`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`（署名者ごと）に達している | `Retry-After`ヘッダーの秒数（30秒）だけ待って再試行する。正常な利用で頻発する場合は上限を引き上げる |
 | `POST /qsl`が`409`を返す（CLIでは`"This QSL card is already being submitted"`） | 同じ申請（`hashLockTransactionHash`が同じもの）が処理中のときに、再送した | 最初のリクエストの結果を待つ。その後、`GET /qsl/:hash`で状態を確認する |
 | CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの`HASH_LOCK_DURATION_BLOCKS`等の設定が既定の範囲外になっている場合と、サーバーの乗っ取りや偽サーバーへの接続の場合がある | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する |
@@ -107,7 +109,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`で�
 | `GET /qsl/:hash`が`404`を返す | 指定したハッシュのトランザクションが存在しない、またはまだアナウンスされていない | ハッシュの指定誤りがないか確認する |
 | `400`が返る（`"... must be a 64-character hex string"` 等） | ハッシュの形式が不正、または署名済みペイロード・コサインの形式が不正。symqsl自身の事前検証（`src/routes/validation.ts`）で検出したもの | リクエストの該当パラメータを確認する（通常はCLIクライアントが正しい形式で送信するため、直接APIを呼んでいる場合に発生しやすい） |
 | `approve`実行時に`400`（`"cosignature.parentHash must match the :hash path parameter"`） | 承認対象のハッシュとコサインの対象が一致していない | CLIクライアントに渡す`aggregateTransactionHash`が正しいか確認する |
-| アグリゲートボンデッドが期限切れで確定しない | 交信相手局が承認（コサイン）を行わないまま、ハッシュロックの有効期間（`HASH_LOCK_DURATION_BLOCKS`）を超過した | 発行局はロックしたXYMを失う。運用上、承認の督促手順を別途検討する（[プロジェクト管理文書](../project-management/project-charter.md) R3参照） |
+| アグリゲートボンデッドが期限切れで確定しない | 交信相手局が承認（コサイン）を行わないまま、アグリゲートの期限（`create`の出力の`approvalDeadlineUtc`。既定では作成から約47時間）を過ぎた | 期限が切れたカードは承認できず、ハッシュロックしたXYMは戻らない。交信相手局に、期限内の承認（`pending`で自分宛てのカードを一覧できる）を依頼する。期限を過ぎた場合は、`create`からやり直す |
 
 ## 5. セキュリティに関する重要な注意
 
@@ -127,3 +129,4 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`で�
 | 0.6.0 | 2026-10-08 | §2.3に`MAX_CONCURRENT_QSL_CREATIONS`・`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`を追加。§4.3に`POST /qsl`の`400`（事前検証）・`503`（同時実行数の上限）・`409`（処理中の重複）と、CLIの支出上限による終了を追加（TODO-015・TODO-016） |
 | 0.7.0 | 2026-10-09 | §4.3に、CLIの`approve`が承認対象の検証で拒否する場合、`create`が承認できないデータを拒否する場合、`GET /qsl/:hash/pending`の`404`・`409`を追加（TODO-032） |
 | 0.8.0 | 2026-10-09 | §4.3に、期限の検証による`400`（端末の時計のずれ）を追加（TODO-040） |
+| 0.9.0 | 2026-10-09 | §2.3に`TRUST_PROXY`を追加。§4.3に`GET /qsl/pending`の`503`を追加し、アグリゲートの期限切れの説明を承認期限に合わせて修正（TODO-040） |

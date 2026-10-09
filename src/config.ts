@@ -15,6 +15,12 @@ function positiveIntegerEnv(name: string, fallback: number): number {
   return value;
 }
 
+function trustProxyEnv(): string | number | undefined {
+  const raw = envOr('TRUST_PROXY', undefined);
+  if (raw === undefined) return undefined;
+  return /^\d+$/.test(raw) ? Number(raw) : raw;
+}
+
 function assertAuthMode(value: string): 'observation' | 'required' {
   if (value !== 'observation' && value !== 'required') {
     throw new Error(`AUTH_MODE must be "observation" or "required" (got "${value}")`);
@@ -49,6 +55,10 @@ export const config = {
   // (risk R7 / TODO-015).
   maxConcurrentQslCreations: positiveIntegerEnv('MAX_CONCURRENT_QSL_CREATIONS', 10),
   maxConcurrentQslCreationsPerSigner: positiveIntegerEnv('MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER', 2),
+  // Express `trust proxy` setting, for deployments behind a reverse proxy: a hop count (e.g. "1")
+  // or the proxy's address/subnet. Unset (the default) trusts no proxy — correct when exposed
+  // directly. See docs/technical-guide/technical-guide.md §2.3.
+  trustProxy: trustProxyEnv(),
 };
 
 // The CLI client refuses hash lock durations outside 1440-5760 blocks by default (risk R8 /

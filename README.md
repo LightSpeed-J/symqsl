@@ -42,7 +42,7 @@ SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
 
 # 交信相手局: 自分宛ての承認待ちQSLカードを一覧（公開鍵だけで使え、秘密鍵は不要）
-npm run client -- pending --public-key <自局の公開鍵>
+npm run client -- pending --public-key <自局の公開鍵（秘密鍵ではない）>
 
 # 交信相手局: aggregateTransactionHashを指定して承認（QSO内容が表示され、確認を求められる）
 COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
@@ -62,7 +62,7 @@ SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
 
 `create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
-承認できるのは作成からおよそ47時間以内です（`create`の出力の`approvalDeadlineUtc`）。期限を過ぎて未承認のカードは失効し、ハッシュロックしたXYMは没収されます。
+承認できるのは、`create`の出力の`approvalDeadlineUtc`までです（標準の設定で作成からおよそ47時間。サーバーのハッシュロック期間の設定によって短くなります）。`pending`の一覧はベストエフォートで、取りこぼしがありうるため、確実なのはハッシュを伝えて`approve <hash>`で承認する方法です。期限を過ぎて未承認のカードは失効し、ハッシュロックしたXYMは没収されます。
 
 `approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`は`approve`専用です）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
 

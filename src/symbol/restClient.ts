@@ -83,8 +83,17 @@ export interface PartialTransactionPage {
  * Lists aggregate bonded transactions waiting for cosignatures that involve `address` (as signer,
  * embedded signer, or recipient), newest first, one page of up to `pageSize` entries.
  */
-export function listPartialTransactions(address: string, pageSize: number): Promise<PartialTransactionPage> {
-  const query = new URLSearchParams({ address, pageSize: String(pageSize), order: 'desc' });
+export function listPartialTransactions(
+  address: string,
+  pageSize: number,
+  pageNumber = 1,
+): Promise<PartialTransactionPage> {
+  const query = new URLSearchParams({
+    address,
+    pageSize: String(pageSize),
+    pageNumber: String(pageNumber),
+    order: 'desc',
+  });
   return restRequest(`/transactions/partial?${query.toString()}`);
 }
 
@@ -118,7 +127,8 @@ export interface NetworkProperties {
   // Optional in the type because symqsl can't control the node's response shape — see
   // `getGenerationHashSeed`, which turns its absence into a clear error rather than a TypeError.
   network?: { generationHashSeed?: string };
-  chain: { currencyMosaicId: string };
+  chain: { currencyMosaicId: string; maxTransactionLifetime?: string; blockGenerationTargetTime?: string };
+  plugins?: { aggregate?: { maxBondedTransactionLifetime?: string } };
 }
 
 export function getNetworkProperties(): Promise<NetworkProperties> {

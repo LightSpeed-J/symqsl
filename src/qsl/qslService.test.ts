@@ -123,6 +123,11 @@ function buildSubmission(
       hashLockAmountMicroXym: 10_000_000n,
       hashLockDurationBlocks: durationBlocks,
       networkTimeMs: BigInt(facade.now().timestamp),
+      limits: {
+        maxTransactionLifetimeMs: 86_400_000n,
+        maxBondedTransactionLifetimeMs: 172_800_000n,
+        blockGenerationTargetMs: 30_000n,
+      },
     } satisfies SubmissionContext,
     senderPublicKey: sender.keyPair.publicKey.toString(),
   };
@@ -247,7 +252,7 @@ describe('assertConsistentQslSubmission', () => {
       const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
       expect(() =>
         assertConsistentQslSubmission(input, { ...context, networkTimeMs: context.networkTimeMs - 2n * HOUR }),
-      ).toThrow('1h-48h ahead of network time');
+      ).toThrow('between 1h and the network maximum');
     });
 
     it('rejects deadlines already in the past for the node (client clock running slow)', () => {
@@ -262,13 +267,29 @@ describe('assertConsistentQslSubmission', () => {
       const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, { approvalHours: 1 });
       expect(() =>
         assertConsistentQslSubmission(input, { ...context, networkTimeMs: context.networkTimeMs + HOUR / 2n }),
-      ).toThrow('1h-48h ahead of network time');
+      ).toThrow('between 1h and the network maximum');
+    });
+
+    it('rejects a hash lock deadline more than the network maximum ahead', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const limits = { ...context.limits, maxTransactionLifetimeMs: HOUR }; // the lock's 2h exceeds a 1h max
+      expect(() => assertConsistentQslSubmission(input, { ...context, limits })).toThrow('beyond the network maximum');
+    });
+
+    it('uses the network-published bonded lifetime, not a hardcoded 48h', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const limits = { ...context.limits, maxBondedTransactionLifetimeMs: 24n * HOUR }; // 47h window > 24h max
+      expect(() => assertConsistentQslSubmission(input, { ...context, limits })).toThrow(
+        'between 1h and the network maximum',
+      );
     });
 
     it('rejects an aggregate deadline that outlasts the hash lock', () => {
       // 1440 blocks x 30s = 12h of lock, but 47h to approve.
       const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, { durationBlocks: 1440n });
-      expect(() => assertConsistentQslSubmission(input, context)).toThrow('outlasts the hash lock duration');
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow(
+        'at least 1h before the hash lock nominally expires',
+      );
     });
   });
 

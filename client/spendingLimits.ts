@@ -63,6 +63,13 @@ function parseUnsignedInteger(value: string, fieldName: string): bigint {
   return BigInt(value);
 }
 
+function positiveIntegerFromServer(value: unknown, fieldName: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`Server returned an invalid ${fieldName}`);
+  }
+  return value;
+}
+
 /** Formats micro-XYM as a decimal XYM string for error messages. */
 export function formatXym(microXym: bigint): string {
   const fraction = (microXym % MICRO_XYM_PER_XYM).toString().padStart(6, '0').replace(/0+$/, '');
@@ -98,6 +105,8 @@ export interface CheckedNetworkParams {
   feeMultiplier: bigint;
   hashLockMicroXym: bigint;
   hashLockDurationBlocks: bigint;
+  maxApprovalWindowHours: number;
+  blockGenerationTargetSeconds: number;
 }
 
 /**
@@ -117,6 +126,12 @@ export function checkNetworkParams(params: NetworkParams, limits: SpendingLimits
     hashLockDurationBlocks: parseUnsignedInteger(
       String(params.hashLockDurationBlocks),
       'hashLockDurationBlocks from the server',
+    ),
+    // Untrusted like the rest (R8): `approvalWindowHours` only ever lets these *shorten* the window.
+    maxApprovalWindowHours: positiveIntegerFromServer(params.maxApprovalWindowHours, 'maxApprovalWindowHours'),
+    blockGenerationTargetSeconds: positiveIntegerFromServer(
+      params.blockGenerationTargetSeconds,
+      'blockGenerationTargetSeconds',
     ),
   };
 

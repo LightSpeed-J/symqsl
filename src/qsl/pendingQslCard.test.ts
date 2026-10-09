@@ -116,10 +116,31 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
           : partialFixture([{ transaction: {} }, { transaction: {} }, { transaction: {} }]),
       ),
     );
-    const cards = await listPendingQslCards(ADDRESS);
+    const { cards, truncated } = await listPendingQslCards(ADDRESS);
     expect(cards.map((card) => card.aggregateTransactionHash)).toEqual([qslHash.toUpperCase()]);
-    expect(listPartialTransactions).toHaveBeenCalledWith(ADDRESS, 20);
+    expect(truncated).toBe(false);
+    expect(listPartialTransactions).toHaveBeenCalledWith(ADDRESS, 20, 1);
     expect(getPartialTransaction).toHaveBeenCalledTimes(2); // the malformed hash is never fetched
+  });
+
+  it('pages through full pages, flags truncation, and skips entries that fail to fetch', async () => {
+    const page = (offset: number) => ({
+      data: Array.from({ length: 20 }, (_, i) => ({ meta: { hash: (offset + i).toString(16).padStart(64, '0') } })),
+    });
+    vi.mocked(listPartialTransactions).mockImplementation((_address, _size, pageNumber = 1) =>
+      Promise.resolve(page((pageNumber - 1) * 20)),
+    );
+    let calls = 0;
+    vi.mocked(getPartialTransaction).mockImplementation(() => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new Error('timeout'))
+        : Promise.resolve(partialFixture([{ transaction: { message: '007b7d' } }, { transaction: {} }]));
+    });
+    const { cards, truncated } = await listPendingQslCards(ADDRESS);
+    expect(listPartialTransactions).toHaveBeenCalledTimes(3);
+    expect(cards).toHaveLength(59); // 3 full pages, one entry failed
+    expect(truncated).toBe(true);
   });
 
   async function get(path: string, overrides = {}): Promise<Response[]> {
@@ -143,7 +164,7 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
     vi.mocked(listPartialTransactions).mockResolvedValue({ data: [] });
     const [first, second] = await get(`/qsl/pending?address=${ADDRESS.toLowerCase()}`, { rateLimitPerMinute: 1 });
     expect(first.status).toBe(200);
-    expect(await first.json()).toEqual({ cards: [] });
+    expect(await first.json()).toEqual({ cards: [], truncated: false });
     expect(second.status).toBe(429);
   });
 });

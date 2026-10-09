@@ -29,6 +29,7 @@ export interface CreateAppOverrides {
   submissionContextProvider?: () => Promise<SubmissionContext>;
   /** Tests only: replaces the Symbol-node relay step of POST /qsl. */
   relayQslCard?: (input: CreateQslCardInput) => Promise<CreateQslCardResult>;
+  trustProxy?: string | number;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -51,6 +52,11 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   const requireSignedRequest = createRequireSignedRequest({ authMode, nonceCache, rateLimiter, replayWindowSeconds });
 
   const app = express();
+  // Behind a reverse proxy every request otherwise appears to come from the proxy, so all callers
+  // would share one IP-keyed rate-limit/concurrency budget. Only set this to the proxy hop count (or
+  // its address) the deployment actually has: trusting more lets callers spoof X-Forwarded-For.
+  const trustProxy = overrides.trustProxy ?? config.trustProxy;
+  if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
   // Signed transaction payloads (POST /qsl, POST /qsl/:hash/approve) top out at a few KB — a Symbol
   // transfer message caps at 1023 bytes, hex-encoded to ~2KB, plus aggregate/hash-lock overhead.
   // Explicitly capping well below express.json()'s 100kb default shrinks the blast radius of the
@@ -86,8 +92,9 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       qslCreationLimiter,
       submissionContextProvider: overrides.submissionContextProvider,
       relay: overrides.relayQslCard,
-      // Its own budget, like `/accounts`: one call fans out to up to 21 node requests (TODO-040).
+      // Its own budget, like `/accounts`: one call fans out to many node requests (TODO-040).
       pendingListRateLimiter: new FixedWindowRateLimiter(rateLimitPerMinute),
+      pendingListLimiter: new ConcurrencyLimiter(4, 1),
     }),
   );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));

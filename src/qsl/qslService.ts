@@ -1,10 +1,12 @@
 import { config } from '../config.js';
 import {
   getCurrencyMosaicId,
+  getDeadlineLimits,
   getGenerationHashSeed,
   getMinFeeMultiplier,
   getNetworkTimeMs,
   getRecommendedFeeMultiplier,
+  type DeadlineLimits,
 } from '../symbol/networkInfo.js';
 import {
   announceCosignature,
@@ -51,6 +53,10 @@ export interface NetworkParams {
   feeMultiplier: string;
   hashLockAmountXym: number;
   hashLockDurationBlocks: string;
+  /** Longest approval window a client should give (the network's bonded-aggregate lifetime minus 1h), in hours. */
+  maxApprovalWindowHours: number;
+  /** The network's target block time, in seconds, for converting the hash lock duration to time. */
+  blockGenerationTargetSeconds: number;
 }
 
 /**
@@ -59,12 +65,18 @@ export interface NetworkParams {
  * multiplier, and the hash lock bond amount/duration this server's `POST /qsl` validation (`validateQslSubmission`) expects.
  */
 export async function getNetworkParams(): Promise<NetworkParams> {
-  const [currencyMosaicId, feeMultiplier] = await Promise.all([getCurrencyMosaicId(), getRecommendedFeeMultiplier()]);
+  const [currencyMosaicId, feeMultiplier, limits] = await Promise.all([
+    getCurrencyMosaicId(),
+    getRecommendedFeeMultiplier(),
+    getDeadlineLimits(),
+  ]);
   return {
     currencyMosaicId: currencyMosaicId.toString(),
     feeMultiplier: feeMultiplier.toString(),
     hashLockAmountXym: config.hashLockAmountXym,
     hashLockDurationBlocks: config.hashLockDurationBlocks.toString(),
+    maxApprovalWindowHours: Number((limits.maxBondedTransactionLifetimeMs - LOCK_EXPIRY_MARGIN_MS) / HOUR_MS),
+    blockGenerationTargetSeconds: Number(limits.blockGenerationTargetMs / 1000n),
   };
 }
 
@@ -102,33 +114,34 @@ export interface SubmissionContext {
   hashLockDurationBlocks: bigint;
   /** The node's current network time (ms since the network's epoch), which deadlines are measured against. */
   networkTimeMs: bigint;
+  /** The network's deadline-related settings, from the node's `/network/properties`. */
+  limits: DeadlineLimits;
 }
 
 async function currentSubmissionContext(): Promise<SubmissionContext> {
-  const [generationHashSeed, minFeeMultiplier, currencyMosaicId, networkTimeMs] = await Promise.all([
+  const [generationHashSeed, minFeeMultiplier, currencyMosaicId, networkTimeMs, limits] = await Promise.all([
     getGenerationHashSeed(),
     getMinFeeMultiplier(),
     getCurrencyMosaicId(),
     getNetworkTimeMs(),
+    getDeadlineLimits(),
   ]);
   return {
     generationHashSeed,
     minFeeMultiplier,
     currencyMosaicId,
     networkTimeMs,
+    limits,
     hashLockAmountMicroXym: BigInt(Math.round(config.hashLockAmountXym * 1_000_000)),
     hashLockDurationBlocks: config.hashLockDurationBlocks,
   };
 }
 
 const HOUR_MS = 3_600_000n;
-// Reference network config (`client/catapult/resources/config-network.properties` in symbol/symbol):
-// `maxTransactionLifetime = 24h`, `maxBondedTransactionLifetime = 48h`, block target time 30s.
-const MAX_TRANSACTION_LIFETIME_MS = 24n * HOUR_MS;
-const MAX_BONDED_TRANSACTION_LIFETIME_MS = 48n * HOUR_MS;
-const TARGET_BLOCK_MS = 30_000n;
-// The shortest approval window worth locking a bond for.
+// The shortest approval window worth locking a bond for, and the margin kept between a deadline and
+// the network maximum / the hash lock's nominal expiry, since clocks and real block times vary.
 const MIN_APPROVAL_WINDOW_MS = HOUR_MS;
+const LOCK_EXPIRY_MARGIN_MS = HOUR_MS;
 
 /**
  * A deadline the node would reject — or that leaves no realistic time to approve — must be caught
@@ -143,21 +156,21 @@ function assertDeadlinesWorkable(
   context: SubmissionContext,
 ): void {
   const now = context.networkTimeMs;
-  if (hashLock.deadline <= now || hashLock.deadline > now + MAX_TRANSACTION_LIFETIME_MS) {
+  const { maxTransactionLifetimeMs, maxBondedTransactionLifetimeMs, blockGenerationTargetMs } = context.limits;
+  if (hashLock.deadline <= now || hashLock.deadline > now + maxTransactionLifetimeMs) {
     throw new InvalidQslSubmissionError(
-      'signedHashLockPayload deadline is in the past or more than 24h ahead of network time (check the client clock)',
+      'signedHashLockPayload deadline is in the past or beyond the network maximum ahead of network time (check the client clock)',
     );
   }
-  if (
-    aggregate.deadline < now + MIN_APPROVAL_WINDOW_MS ||
-    aggregate.deadline > now + MAX_BONDED_TRANSACTION_LIFETIME_MS
-  ) {
+  if (aggregate.deadline < now + MIN_APPROVAL_WINDOW_MS || aggregate.deadline > now + maxBondedTransactionLifetimeMs) {
     throw new InvalidQslSubmissionError(
-      'signedAggregatePayload deadline must be 1h-48h ahead of network time (check the client clock)',
+      'signedAggregatePayload deadline must be between 1h and the network maximum ahead of network time (check the client clock)',
     );
   }
-  if (aggregate.deadline > now + context.hashLockDurationBlocks * TARGET_BLOCK_MS) {
-    throw new InvalidQslSubmissionError('signedAggregatePayload deadline outlasts the hash lock duration');
+  if (aggregate.deadline > now + context.hashLockDurationBlocks * blockGenerationTargetMs - LOCK_EXPIRY_MARGIN_MS) {
+    throw new InvalidQslSubmissionError(
+      'signedAggregatePayload deadline is not at least 1h before the hash lock nominally expires',
+    );
   }
 }
 
@@ -370,34 +383,45 @@ export async function getPendingQslCard(aggregateTransactionHash: string): Promi
   };
 }
 
-/** At most this many pending aggregates are looked at per `GET /qsl/pending` (one node page). */
-export const MAX_PENDING_LISTED = 20;
+// One node page per lookup, up to this many pages per `GET /qsl/pending`: bounds the per-call cost
+// (at most PAGES list requests + PAGES x PAGE_SIZE card fetches) while letting a station with many
+// cards of its own outstanding still see the ones awaiting it.
+export const PENDING_PAGE_SIZE = 20;
+export const PENDING_MAX_PAGES = 3;
 const HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
+
+export interface PendingQslCardList {
+  cards: PendingQslCardView[];
+  /** `true` when more pending transactions may exist beyond what was examined. */
+  truncated: boolean;
+}
 
 /**
  * Lists QSL cards waiting for approval that involve `address` — what lets a contacted station find
  * cards addressed to it without being handed each hash out of band (TODO-040). Each entry is the
- * same reshaped view as {@link getPendingQslCard}, and anything not shaped like a QSL card, or gone
- * from the pool by the time it's fetched, is skipped. As with the single-card endpoint, nothing here
- * is trusted by the approver: the CLI verifies every entry by rebuild-and-hash before showing it as
- * approvable. Costs at most `1 + MAX_PENDING_LISTED` node requests, so the route rate-limits it.
+ * same reshaped view as {@link getPendingQslCard}; anything not shaped like a QSL card, gone from the
+ * pool, or failing to fetch is skipped rather than failing the whole list. Best-effort by design:
+ * the node's `address` filter also matches cards the address *issued* and anything a third party
+ * addresses to it, so at most {@link PENDING_MAX_PAGES} pages are examined and `truncated` says when
+ * more may exist. As with the single-card endpoint, the approver trusts none of it: the CLI verifies
+ * every entry by rebuild-and-hash before showing it as approvable.
  */
-export async function listPendingQslCards(address: string): Promise<PendingQslCardView[]> {
-  const page = await listPartialTransactions(address, MAX_PENDING_LISTED);
-  const hashes = (Array.isArray(page.data) ? page.data : [])
-    .map((entry) => entry.meta?.hash)
-    .filter((hash): hash is string => typeof hash === 'string' && HASH_PATTERN.test(hash))
-    .slice(0, MAX_PENDING_LISTED);
-  const cards: PendingQslCardView[] = [];
-  for (const hash of hashes) {
-    try {
-      cards.push(await getPendingQslCard(hash));
-    } catch (error) {
-      const skippable = error instanceof NotAQslCardError || (error instanceof SymbolRestError && error.status === 404);
-      if (!skippable) throw error;
+export async function listPendingQslCards(address: string): Promise<PendingQslCardList> {
+  const hashes: string[] = [];
+  let truncated = false;
+  for (let pageNumber = 1; pageNumber <= PENDING_MAX_PAGES; pageNumber++) {
+    const page = await listPartialTransactions(address, PENDING_PAGE_SIZE, pageNumber);
+    const entries = Array.isArray(page.data) ? page.data : [];
+    for (const entry of entries) {
+      const hash = entry.meta?.hash;
+      if (typeof hash === 'string' && HASH_PATTERN.test(hash)) hashes.push(hash);
     }
+    if (entries.length < PENDING_PAGE_SIZE) break;
+    if (pageNumber === PENDING_MAX_PAGES) truncated = true;
   }
-  return cards;
+  const results = await Promise.allSettled(hashes.map((hash) => getPendingQslCard(hash)));
+  const cards = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  return { cards, truncated };
 }
 
 /**

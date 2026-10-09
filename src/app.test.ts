@@ -278,6 +278,11 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = 
         hashLockAmountMicroXym: 10_000_000n,
         hashLockDurationBlocks: 5760n,
         networkTimeMs: BigInt(facade.now().timestamp),
+        limits: {
+          maxTransactionLifetimeMs: 86_400_000n,
+          maxBondedTransactionLifetimeMs: 172_800_000n,
+          blockGenerationTargetMs: 30_000n,
+        },
       }),
   };
 }
