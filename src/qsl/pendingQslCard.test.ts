@@ -111,7 +111,7 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
     });
     vi.mocked(getPartialTransaction).mockImplementation((hash) =>
       Promise.resolve(
-        hash === qslHash
+        hash.toLowerCase() === qslHash
           ? partialFixture([{ transaction: { message: '007b7d' } }, { transaction: {} }])
           : partialFixture([{ transaction: {} }, { transaction: {} }, { transaction: {} }]),
       ),
@@ -143,6 +143,19 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
     expect(truncated).toBe(true);
   });
 
+  it('flags the list as incomplete when a card fails to load, but not for non-QSL or vanished entries', async () => {
+    vi.mocked(listPartialTransactions).mockResolvedValue({
+      data: [{ meta: { hash: 'a'.repeat(64) } }, { meta: { hash: 'b'.repeat(64) } }],
+    });
+    vi.mocked(getPartialTransaction).mockResolvedValue(
+      partialFixture([{ transaction: {} }, { transaction: {} }, { transaction: {} }]),
+    );
+    await expect(listPendingQslCards(ADDRESS)).resolves.toEqual({ cards: [], truncated: false });
+
+    vi.mocked(getPartialTransaction).mockImplementation(() => Promise.reject(new Error('timeout')));
+    await expect(listPendingQslCards(ADDRESS)).resolves.toEqual({ cards: [], truncated: true });
+  });
+
   async function get(path: string, overrides = {}): Promise<Response[]> {
     const server = createApp({ accountRegistryDbPath: ':memory:', ...overrides }).listen(0);
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -154,6 +167,37 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
     }
   }
 
+  it('enforces the process-wide budget across callers', async () => {
+    vi.mocked(listPartialTransactions).mockResolvedValue({ data: [] });
+    const [first, second] = await get(`/qsl/pending?address=${ADDRESS}`, { pendingListPerMinute: 1 });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(429);
+  });
+
+  it('answers 503 with Retry-After while the same caller already has a listing in flight', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(listPartialTransactions).mockImplementation(async () => {
+      await held;
+      return { data: [] };
+    });
+    const server = createApp({ accountRegistryDbPath: ':memory:' }).listen(0);
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const url = `http://127.0.0.1:${port}/qsl/pending?address=${ADDRESS}`;
+      const first = fetch(url);
+      await vi.waitFor(() => expect(listPartialTransactions).toHaveBeenCalled());
+      const second = await fetch(url);
+      expect(second.status).toBe(503);
+      expect(second.headers.get('retry-after')).toBe('10');
+      release();
+      expect((await first).status).toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('answers 400 for a malformed address without asking the node', async () => {
     const [res] = await get('/qsl/pending?address=nope');
     expect(res.status).toBe(400);
@@ -163,6 +207,7 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
   it('is not captured by GET /qsl/:hash, and is rate-limited per IP', async () => {
     vi.mocked(listPartialTransactions).mockResolvedValue({ data: [] });
     const [first, second] = await get(`/qsl/pending?address=${ADDRESS.toLowerCase()}`, { rateLimitPerMinute: 1 });
+    // (the process-wide budget is exercised separately below)
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ cards: [], truncated: false });
     expect(second.status).toBe(429);

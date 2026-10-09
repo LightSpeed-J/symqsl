@@ -30,6 +30,7 @@ export interface CreateAppOverrides {
   /** Tests only: replaces the Symbol-node relay step of POST /qsl. */
   relayQslCard?: (input: CreateQslCardInput) => Promise<CreateQslCardResult>;
   trustProxy?: string | number;
+  pendingListPerMinute?: number;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -94,6 +95,9 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       relay: overrides.relayQslCard,
       // Its own budget, like `/accounts`: one call fans out to many node requests (TODO-040).
       pendingListRateLimiter: new FixedWindowRateLimiter(rateLimitPerMinute),
+      pendingListGlobalRateLimiter: new FixedWindowRateLimiter(
+        overrides.pendingListPerMinute ?? config.pendingListPerMinute,
+      ),
       pendingListLimiter: new ConcurrencyLimiter(4, 1),
     }),
   );

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getFacade } from '../../client/facade.js';
 import {
   accountFromPrivateKey,
+  approvalWindowHours,
   buildHashLockTransaction,
   buildQslAggregateBonded,
 } from '../../client/transactionBuilder.js';
@@ -248,6 +249,28 @@ describe('assertConsistentQslSubmission', () => {
   describe("deadlines, measured against the node's network time (TODO-040)", () => {
     const HOUR = 3_600_000n;
 
+    it('accepts a client-built submission when the client clock is somewhat fast or slow', () => {
+      // The client keeps 1h back from both limits, the server only 10 minutes from the lock: a few
+      // seconds to tens of minutes of skew in either direction must pass (regression for a High
+      // where equal margins made any fast client clock fail).
+      for (const durationBlocks of [5760n, 1440n]) {
+        const hours = approvalWindowHours(durationBlocks, {
+          maxApprovalWindowHours: 47,
+          blockGenerationTargetSeconds: 30,
+        });
+        const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, {
+          approvalHours: hours,
+          durationBlocks,
+        });
+        for (const skewMs of [-30n * 60_000n, -5_000n, -500n, 0n, 5_000n, 30n * 60_000n]) {
+          // skew < 0: the node is behind the client, i.e. the client clock is fast.
+          expect(() =>
+            assertConsistentQslSubmission(input, { ...context, networkTimeMs: context.networkTimeMs + skewMs }),
+          ).not.toThrow();
+        }
+      }
+    });
+
     it('rejects a client clock running fast enough to push the aggregate past the 48h network maximum', () => {
       const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
       expect(() =>
@@ -288,7 +311,7 @@ describe('assertConsistentQslSubmission', () => {
       // 1440 blocks x 30s = 12h of lock, but 47h to approve.
       const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, { durationBlocks: 1440n });
       expect(() => assertConsistentQslSubmission(input, context)).toThrow(
-        'at least 1h before the hash lock nominally expires',
+        'at least 10 minutes before the hash lock nominally expires',
       );
     });
   });

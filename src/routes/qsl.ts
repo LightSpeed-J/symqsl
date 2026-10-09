@@ -37,6 +37,8 @@ export function createQslRouter(deps: {
   relay?: typeof relayQslCard;
   /** IP-keyed budget for `GET /qsl/pending`, whose calls each fan out to many node requests. */
   pendingListRateLimiter: FixedWindowRateLimiter;
+  /** Process-wide per-minute budget for `GET /qsl/pending`, across all callers. */
+  pendingListGlobalRateLimiter: FixedWindowRateLimiter;
   /** Caps concurrent `GET /qsl/pending` calls, in total and per caller IP. */
   pendingListLimiter: ConcurrencyLimiter;
 }): Router {
@@ -102,7 +104,10 @@ export function createQslRouter(deps: {
   router.get('/pending', async (req, res, next) => {
     try {
       const callerKey = req.ip ?? 'unknown';
+      // Per caller, and process-wide: each call costs up to ~63 node requests, so the total rate
+      // must stay bounded however many source IPs callers use (security-critic, TODO-040 round 2).
       if (!deps.pendingListRateLimiter.checkAndConsume(callerKey)) throw new RateLimitError();
+      if (!deps.pendingListGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
       const address = requireSymbolAddress(req.query.address);
       // Each call fans out to up to ~63 node requests, so also cap how many run at once — across all
       // callers and per caller — like POST /qsl's confirmation waits (security-critic, TODO-040).

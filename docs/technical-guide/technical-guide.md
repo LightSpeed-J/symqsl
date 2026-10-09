@@ -64,7 +64,8 @@ docker run --rm -p 3000:3000 \
 | `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
 | `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限（署名検証済みなら公開鍵単位、未検証なら接続元IP単位）。正の整数でなければ起動時にエラーになる | `30` |
 | `MAX_CONCURRENT_QSL_CREATIONS` | ハッシュロックの確定待ち（1件あたり通常60秒程度、Symbolノードの応答が遅い場合は最大で90秒程度。[内部設計書 §6.2](../internal-design/internal-design.md#62-qslカードの作成validateqslsubmissionrelayqslcard)）を同時に行える`POST /qsl`の数の、サーバー全体での上限。超過分には`503`を返す（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)）。正の整数でなければ起動時にエラーになる | `10` |
-| `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠（`GET /qsl/pending`等）を共有する。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って制限を回避できる | （未設定） |
+| `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠を共有する（`GET /qsl/pending`、`POST /accounts`、署名の無い`POST /qsl`等）。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って、これらすべての接続元IP単位の制限を回避できる | （未設定） |
+| `PENDING_LIST_PER_MINUTE` | `GET /qsl/pending`の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大63回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `20` |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
 
 `SYMBOL_NODE_URL`で指定するノードが疎通しない場合は、他の公開テストネットノードに切り替えてください（[Symbol公式のノード一覧](https://testnet.symbol.tools)等から確認可能）。
@@ -129,4 +130,4 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`で�
 | 0.6.0 | 2026-10-08 | §2.3に`MAX_CONCURRENT_QSL_CREATIONS`・`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`を追加。§4.3に`POST /qsl`の`400`（事前検証）・`503`（同時実行数の上限）・`409`（処理中の重複）と、CLIの支出上限による終了を追加（TODO-015・TODO-016） |
 | 0.7.0 | 2026-10-09 | §4.3に、CLIの`approve`が承認対象の検証で拒否する場合、`create`が承認できないデータを拒否する場合、`GET /qsl/:hash/pending`の`404`・`409`を追加（TODO-032） |
 | 0.8.0 | 2026-10-09 | §4.3に、期限の検証による`400`（端末の時計のずれ）を追加（TODO-040） |
-| 0.9.0 | 2026-10-09 | §2.3に`TRUST_PROXY`を追加。§4.3に`GET /qsl/pending`の`503`を追加し、アグリゲートの期限切れの説明を承認期限に合わせて修正（TODO-040） |
+| 0.9.0 | 2026-10-09 | §2.3に`TRUST_PROXY`・`PENDING_LIST_PER_MINUTE`を追加。§4.3に`GET /qsl/pending`の`503`を追加し、アグリゲートの期限切れの説明を承認期限に合わせて修正（TODO-040） |

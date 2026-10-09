@@ -75,7 +75,8 @@ export async function getNetworkParams(): Promise<NetworkParams> {
     feeMultiplier: feeMultiplier.toString(),
     hashLockAmountXym: config.hashLockAmountXym,
     hashLockDurationBlocks: config.hashLockDurationBlocks.toString(),
-    maxApprovalWindowHours: Number((limits.maxBondedTransactionLifetimeMs - LOCK_EXPIRY_MARGIN_MS) / HOUR_MS),
+    // One hour of clock-skew margin under the network maximum, as the client also assumes.
+    maxApprovalWindowHours: Number((limits.maxBondedTransactionLifetimeMs - HOUR_MS) / HOUR_MS),
     blockGenerationTargetSeconds: Number(limits.blockGenerationTargetMs / 1000n),
   };
 }
@@ -138,10 +139,14 @@ async function currentSubmissionContext(): Promise<SubmissionContext> {
 }
 
 const HOUR_MS = 3_600_000n;
-// The shortest approval window worth locking a bond for, and the margin kept between a deadline and
-// the network maximum / the hash lock's nominal expiry, since clocks and real block times vary.
+// The shortest approval window worth locking a bond for.
 const MIN_APPROVAL_WINDOW_MS = HOUR_MS;
-const LOCK_EXPIRY_MARGIN_MS = HOUR_MS;
+// Margin the server requires between the aggregate's deadline and the hash lock's nominal expiry.
+// Deliberately much smaller than the client's own 1h (client/transactionBuilder.ts
+// `approvalWindowHours`): if both sides took off the same hour, a client clock even a second fast
+// would fail this check on every create (qa-critic finding, TODO-040 round 2, High). The client's
+// larger margin is what absorbs block-time variance; this only rejects deadlines with none at all.
+const LOCK_EXPIRY_MARGIN_MS = 600_000n;
 
 /**
  * A deadline the node would reject — or that leaves no realistic time to approve — must be caught
@@ -169,7 +174,7 @@ function assertDeadlinesWorkable(
   }
   if (aggregate.deadline > now + context.hashLockDurationBlocks * blockGenerationTargetMs - LOCK_EXPIRY_MARGIN_MS) {
     throw new InvalidQslSubmissionError(
-      'signedAggregatePayload deadline is not at least 1h before the hash lock nominally expires',
+      'signedAggregatePayload deadline is not at least 10 minutes before the hash lock nominally expires',
     );
   }
 }
@@ -388,6 +393,7 @@ export async function getPendingQslCard(aggregateTransactionHash: string): Promi
 // cards of its own outstanding still see the ones awaiting it.
 export const PENDING_PAGE_SIZE = 20;
 export const PENDING_MAX_PAGES = 3;
+const PENDING_FETCH_PARALLELISM = 5;
 const HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 export interface PendingQslCardList {
@@ -407,21 +413,42 @@ export interface PendingQslCardList {
  * every entry by rebuild-and-hash before showing it as approvable.
  */
 export async function listPendingQslCards(address: string): Promise<PendingQslCardList> {
-  const hashes: string[] = [];
+  // A Set: entries can shift between pages while they are fetched one after another.
+  const hashSet = new Set<string>();
   let truncated = false;
   for (let pageNumber = 1; pageNumber <= PENDING_MAX_PAGES; pageNumber++) {
     const page = await listPartialTransactions(address, PENDING_PAGE_SIZE, pageNumber);
-    const entries = Array.isArray(page.data) ? page.data : [];
+    // Sliced so the fan-out stays bounded even if the node ignores `pageSize`.
+    const entries = (Array.isArray(page.data) ? page.data : []).slice(0, PENDING_PAGE_SIZE);
     for (const entry of entries) {
       const hash = entry.meta?.hash;
-      if (typeof hash === 'string' && HASH_PATTERN.test(hash)) hashes.push(hash);
+      if (typeof hash === 'string' && HASH_PATTERN.test(hash)) hashSet.add(hash.toUpperCase());
     }
     if (entries.length < PENDING_PAGE_SIZE) break;
     if (pageNumber === PENDING_MAX_PAGES) truncated = true;
   }
-  const results = await Promise.allSettled(hashes.map((hash) => getPendingQslCard(hash)));
-  const cards = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  const hashes = [...hashSet];
+  const cards: PendingQslCardView[] = [];
+  // A few at a time rather than all at once, to keep bursts against the shared node small.
+  for (let start = 0; start < hashes.length; start += PENDING_FETCH_PARALLELISM) {
+    const batch = hashes.slice(start, start + PENDING_FETCH_PARALLELISM);
+    const results = await Promise.allSettled(batch.map((hash) => getPendingQslCard(hash)));
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        cards.push(result.value);
+      } else if (!isExpectedPendingSkip(result.reason)) {
+        // A card that failed to load (timeout, 5xx...) may be one awaiting this address, so the
+        // list can no longer claim to be complete (security-critic finding, TODO-040 round 2).
+        truncated = true;
+      }
+    }
+  }
   return { cards, truncated };
+}
+
+/** Not a QSL card, or gone from the pool between listing and fetching: nothing was missed. */
+function isExpectedPendingSkip(error: unknown): boolean {
+  return error instanceof NotAQslCardError || (error instanceof SymbolRestError && error.status === 404);
 }
 
 /**

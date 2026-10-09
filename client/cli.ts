@@ -261,15 +261,15 @@ async function runPending(flags: Record<string, string>): Promise<void> {
     qslData: QslCardData;
   }[] = [];
   for (const card of cards) {
-    if (String(card.signerPublicKey).toUpperCase() === publicKeyHex.toUpperCase()) continue; // issued by this account
+    if (card.signerPublicKey.toUpperCase() === publicKeyHex.toUpperCase()) continue; // issued by this account
     const verification = verifyPendingQslCard({
       facade,
-      aggregateTransactionHash: String(card.aggregateTransactionHash),
+      aggregateTransactionHash: card.aggregateTransactionHash,
       cosignerPublicKey: publicKey,
       fields: card,
     });
     if (!verification.ok) {
-      report(`${String(card.aggregateTransactionHash)}: NOT approvable (${verification.reason})`);
+      report(`${card.aggregateTransactionHash}: NOT approvable (${verification.reason})`);
       continue;
     }
     try {

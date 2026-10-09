@@ -4,7 +4,10 @@ import { getNetworkProperties, getNodeTime, getTransactionFees } from './restCli
 // (or a full testnet reset), so a process-lifetime cache avoids a REST round trip per transaction.
 let currencyMosaicIdCache: bigint | undefined;
 let generationHashSeedCache: Buffer | undefined;
-let deadlineLimitsCache: DeadlineLimits | undefined;
+let deadlineLimitsCache: { value: DeadlineLimits; fetchedAtMs: number } | undefined;
+// Unlike the seed or mosaic id, a stale deadline limit would fail into lost bonds rather than
+// failed signatures, so it is re-read hourly instead of cached for the process lifetime.
+const DEADLINE_LIMITS_TTL_MS = 3_600_000;
 
 export async function getCurrencyMosaicId(): Promise<bigint> {
   if (currencyMosaicIdCache === undefined) {
@@ -78,12 +81,12 @@ export function parseConfigDuration(value: string | undefined, name: string): bi
  * Read from the node's `/network/properties` rather than assumed, because a wrong value here
  * would make every aggregate deadline the server accepts one the node later rejects — after the
  * hash lock confirmed, so every card's bond would be forfeited (security-critic finding, TODO-040
- * round 1). Fails closed if any is missing. Cached for the process lifetime like the seed.
+ * round 1). Fails closed if any is missing. Cached for an hour.
  */
 export async function getDeadlineLimits(): Promise<DeadlineLimits> {
-  if (deadlineLimitsCache === undefined) {
+  if (deadlineLimitsCache === undefined || Date.now() - deadlineLimitsCache.fetchedAtMs >= DEADLINE_LIMITS_TTL_MS) {
     const properties = await getNetworkProperties();
-    deadlineLimitsCache = {
+    const value: DeadlineLimits = {
       maxTransactionLifetimeMs: parseConfigDuration(
         properties.chain.maxTransactionLifetime,
         'chain.maxTransactionLifetime',
@@ -97,6 +100,7 @@ export async function getDeadlineLimits(): Promise<DeadlineLimits> {
         'chain.blockGenerationTargetTime',
       ),
     };
+    deadlineLimitsCache = { value, fetchedAtMs: Date.now() };
   }
-  return deadlineLimitsCache;
+  return deadlineLimitsCache.value;
 }

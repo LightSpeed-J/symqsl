@@ -59,6 +59,9 @@ export const config = {
   // or the proxy's address/subnet. Unset (the default) trusts no proxy — correct when exposed
   // directly. See docs/technical-guide/technical-guide.md §2.3.
   trustProxy: trustProxyEnv(),
+  // Process-wide per-minute budget for GET /qsl/pending across all callers (each call costs up to
+  // ~63 Symbol node requests), so the node load stays bounded regardless of how many IPs call it.
+  pendingListPerMinute: positiveIntegerEnv('PENDING_LIST_PER_MINUTE', 20),
 };
 
 // The CLI client refuses hash lock durations outside 1440-5760 blocks by default (risk R8 /

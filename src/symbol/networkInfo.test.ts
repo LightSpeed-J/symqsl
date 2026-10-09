@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./restClient.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./restClient.js')>()),
   getNodeTime: vi.fn(),
+  getNetworkProperties: vi.fn(),
 }));
 
-const { getNodeTime } = await import('./restClient.js');
-const { getNetworkTimeMs, parseConfigDuration } = await import('./networkInfo.js');
+const { getNetworkProperties, getNodeTime } = await import('./restClient.js');
+const { getDeadlineLimits, getNetworkTimeMs, parseConfigDuration } = await import('./networkInfo.js');
 
 describe('parseConfigDuration', () => {
   it('parses catapult config durations', () => {
@@ -35,5 +36,21 @@ describe('getNetworkTimeMs', () => {
     await expect(getNetworkTimeMs()).rejects.toThrow('malformed');
     vi.mocked(getNodeTime).mockResolvedValue({});
     await expect(getNetworkTimeMs()).rejects.toThrow('missing or malformed');
+  });
+});
+
+describe('getDeadlineLimits', () => {
+  it('fails closed when a limit is missing, then reads all three from /network/properties', async () => {
+    vi.mocked(getNetworkProperties).mockResolvedValueOnce({ chain: { currencyMosaicId: '0x1' } });
+    await expect(getDeadlineLimits()).rejects.toThrow('chain.maxTransactionLifetime');
+    vi.mocked(getNetworkProperties).mockResolvedValueOnce({
+      chain: { currencyMosaicId: '0x1', maxTransactionLifetime: '24h', blockGenerationTargetTime: '30s' },
+      plugins: { aggregate: { maxBondedTransactionLifetime: '48h' } },
+    });
+    await expect(getDeadlineLimits()).resolves.toEqual({
+      maxTransactionLifetimeMs: 86_400_000n,
+      maxBondedTransactionLifetimeMs: 172_800_000n,
+      blockGenerationTargetMs: 30_000n,
+    });
   });
 });
