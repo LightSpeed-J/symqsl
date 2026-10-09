@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { decodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
+  getPendingQslCard,
   getQslCard,
   registerAccountChallenge,
   SymqslApiError,
@@ -19,14 +22,20 @@ import {
   buildHashLockTransaction,
   buildQslAggregateBonded,
   buildQslApprovalCosignature,
+  verifyPendingQslCard,
 } from './transactionBuilder.js';
+
+/** Flags that take no value. */
+const BOOLEAN_FLAGS = new Set(['yes']);
 
 function parseArgs(args: string[]): { flags: Record<string, string>; positional: string[] } {
   const flags: Record<string, string> = {};
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg.startsWith('--')) {
+    if (arg.startsWith('--') && BOOLEAN_FLAGS.has(arg.slice(2))) {
+      flags[arg.slice(2)] = 'true';
+    } else if (arg.startsWith('--')) {
       const value = args[++i];
       if (value === undefined) throw new Error(`--${arg.slice(2)} requires a value`);
       flags[arg.slice(2)] = value;
@@ -124,6 +133,10 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   if (!aggregateTransactionHash) {
     throw new Error('approve requires <aggregateTransactionHash>');
   }
+  const assumeYes = flags.yes === 'true';
+  if (!assumeYes && !process.stdin.isTTY) {
+    throw new Error('approve needs an interactive terminal to confirm the QSO, or --yes to skip confirmation');
+  }
   const cosignerPrivateKey = await readPrivateKey(
     flags['key-env'] ?? 'COSIGNER_PRIVATE_KEY',
     "Contacted station's private key",
@@ -131,10 +144,45 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
 
   const facade = getFacade();
   const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
-  const cosignature = buildQslApprovalCosignature({ cosignerKeyPair: cosigner.keyPair, aggregateTransactionHash });
 
+  // Never cosign blind: cosigning approves everything embedded in the aggregate (risk R9 / TODO-032).
+  const pending = await getPendingQslCard(serverUrl, aggregateTransactionHash);
+  const verification = verifyPendingQslCard({
+    facade,
+    aggregateTransactionHash,
+    cosignerPublicKey: cosigner.keyPair.publicKey,
+    fields: pending,
+  });
+  if (!verification.ok) {
+    throw new Error(`Refusing to approve ${aggregateTransactionHash}: ${verification.reason}`);
+  }
+  let qslData: QslCardData;
+  try {
+    qslData = decodeQslMessage(Buffer.from(verification.message).toString('hex'));
+  } catch (error) {
+    throw new Error(`Refusing to approve ${aggregateTransactionHash}: its message is not valid QSL card data`, {
+      cause: error,
+    });
+  }
+
+  console.error(`QSL card ${aggregateTransactionHash} from issuing station ${pending.signerPublicKey}:`);
+  console.error(JSON.stringify(qslData, null, 2));
+  if (!assumeYes && !(await confirm('Approve this QSO? [y/N] '))) {
+    throw new Error('Approval cancelled; nothing was signed or sent');
+  }
+
+  const cosignature = buildQslApprovalCosignature({ cosignerKeyPair: cosigner.keyPair, aggregateTransactionHash });
   await submitApproval(serverUrl, aggregateTransactionHash, cosignature, cosigner.keyPair);
   console.log(JSON.stringify({ aggregateTransactionHash, state: 'cosignature_submitted' }, null, 2));
+}
+
+async function confirm(prompt: string): Promise<boolean> {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return /^y(?:es)?$/i.test((await rl.question(prompt)).trim());
+  } finally {
+    rl.close();
+  }
 }
 
 async function runRegister(flags: Record<string, string>): Promise<void> {
@@ -200,7 +248,7 @@ async function main(): Promise<void> {
           '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
           '                            [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
           '                            [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
-          '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>]\n' +
+          '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n' +
           '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
           '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
@@ -210,6 +258,9 @@ async function main(): Promise<void> {
           '\n`create` refuses to submit if the server-supplied parameters would exceed its spending limits\n' +
           '(defaults: 1 XYM total fees, 10 XYM hash lock, lock duration 1440-5760 blocks); relax them with\n' +
           'the --max-*/--min-* flags only for a server you trust.\n' +
+          '\n`approve` first checks the pending card is exactly a QSL card addressed to your account (nothing\n' +
+          'else embedded, e.g. no transfer of your funds), shows the QSO, and asks before signing;\n' +
+          '--yes skips the question (the check itself always runs).\n' +
           '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
           'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
           'of a future higher-quota tier).',

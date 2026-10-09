@@ -70,6 +70,11 @@ export function getConfirmedTransaction(hash: string): Promise<Record<string, un
   return restRequest(`/transactions/confirmed/${hash}`);
 }
 
+/** Fetches an aggregate bonded transaction still waiting for cosignatures (404 once it leaves the partial pool). */
+export function getPartialTransaction(hash: string): Promise<Record<string, unknown>> {
+  return restRequest(`/transactions/partial/${hash}`);
+}
+
 export interface NetworkFees {
   averageFeeMultiplier: number;
   medianFeeMultiplier: number;

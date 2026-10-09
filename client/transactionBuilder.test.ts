@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { SymbolTransactionFactory, models as sc } from 'symbol-sdk/symbol';
+import { SymbolFacade, SymbolTransactionFactory, models as sc } from 'symbol-sdk/symbol';
+import type { Address } from 'symbol-sdk/symbol';
+import { encodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { getFacade } from './facade.js';
-import { accountFromPrivateKey, buildQslAggregateBonded } from './transactionBuilder.js';
+import {
+  accountFromPrivateKey,
+  buildQslAggregateBonded,
+  verifyPendingQslCard,
+  type PendingQslCardFields,
+} from './transactionBuilder.js';
 
 const SENDER_PRIVATE_KEY = '1'.repeat(64);
 const RECIPIENT_PRIVATE_KEY = '2'.repeat(64);
@@ -83,5 +90,147 @@ describe('accountFromPrivateKey', () => {
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toBe('Invalid private key format');
     expect((thrown as Error).message).not.toContain(malformedKey);
+  });
+});
+
+/** Extracts what `GET /qsl/:hash/pending` would report from a signed aggregate payload. */
+function pendingFieldsOf(payloadJson: string, hash: string): PendingQslCardFields {
+  const { payload } = JSON.parse(payloadJson) as { payload: string };
+  const aggregate = SymbolTransactionFactory.deserialize(
+    Uint8Array.from(Buffer.from(payload, 'hex')),
+  ) as sc.AggregateBondedTransactionV3;
+  const embedded = (aggregate.transactions as sc.EmbeddedTransaction[]).map(
+    (transaction) => transaction.toJson() as unknown as DeserializedEmbedded,
+  );
+  const withMessage = embedded.find((transaction) => transaction.message !== '');
+  return {
+    aggregateTransactionHash: hash,
+    signerPublicKey: aggregate.signerPublicKey.toString(),
+    signature: aggregate.signature.toString(),
+    maxFee: aggregate.fee.value.toString(),
+    deadline: aggregate.deadline.value.toString(),
+    message: withMessage!.message,
+  };
+}
+
+describe('verifyPendingQslCard (risk R9 / TODO-032)', () => {
+  const facade = getFacade();
+  const sender = accountFromPrivateKey(facade, SENDER_PRIVATE_KEY);
+  const recipient = accountFromPrivateKey(facade, RECIPIENT_PRIVATE_KEY);
+
+  function genuine() {
+    const built = buildQslAggregateBonded({
+      facade,
+      senderKeyPair: sender.keyPair,
+      recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
+      qslData: SAMPLE_QSL_DATA,
+      feeMultiplier: 100n,
+    });
+    return { built, fields: pendingFieldsOf(built.payloadJson, built.hash) };
+  }
+
+  it('accepts a genuine QSL card addressed to the approver, returning its exact message bytes', () => {
+    const { built, fields } = genuine();
+    const result = verifyPendingQslCard({
+      facade,
+      aggregateTransactionHash: built.hash,
+      cosignerPublicKey: recipient.keyPair.publicKey,
+      fields,
+    });
+    expect(result).toEqual({ ok: true, message: encodeQslMessage(SAMPLE_QSL_DATA) });
+  });
+
+  it("rejects an aggregate that hides a transfer out of the approver's account next to the QSL data", () => {
+    // The attack R9 describes: same QSL transfer and acknowledgement, plus a third embedded transfer
+    // signed by the *approver* moving funds to the issuing station. Its approver-facing fields
+    // (signer, message, fee, deadline, signature) look exactly like a normal QSL card's.
+    const recipientAddress = facade.network.publicKeyToAddress(recipient.keyPair.publicKey) as Address;
+    const senderAddress = facade.network.publicKeyToAddress(sender.keyPair.publicKey) as Address;
+    const embedded = [
+      facade.transactionFactory.createEmbedded({
+        type: 'transfer_transaction_v1',
+        signerPublicKey: sender.keyPair.publicKey,
+        recipientAddress,
+        message: encodeQslMessage(SAMPLE_QSL_DATA),
+      }),
+      facade.transactionFactory.createEmbedded({
+        type: 'transfer_transaction_v1',
+        signerPublicKey: recipient.keyPair.publicKey,
+        recipientAddress: senderAddress,
+        mosaics: [],
+      }),
+      facade.transactionFactory.createEmbedded({
+        type: 'transfer_transaction_v1',
+        signerPublicKey: recipient.keyPair.publicKey,
+        recipientAddress: senderAddress,
+        mosaics: [{ mosaicId: 0x72c0212e67a08bcen, amount: 1_000_000_000n }],
+      }),
+    ];
+    const aggregate = facade.transactionFactory.create({
+      type: 'aggregate_bonded_transaction_v3',
+      signerPublicKey: sender.keyPair.publicKey,
+      fee: 100_000n,
+      deadline: facade.now().addHours(2).timestamp,
+      transactionsHash: SymbolFacade.hashEmbeddedTransactions(embedded),
+      transactions: embedded,
+    });
+    const signature = facade.signTransaction(sender.keyPair, aggregate);
+    const payloadJson = facade.transactionFactory.static.attachSignature(aggregate, signature);
+    const hash = facade.hashTransaction(aggregate).toString();
+
+    const result = verifyPendingQslCard({
+      facade,
+      aggregateTransactionHash: hash,
+      cosignerPublicKey: recipient.keyPair.publicKey,
+      fields: pendingFieldsOf(payloadJson, hash),
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a genuine card when the approver is not its recipient', () => {
+    const { built, fields } = genuine();
+    const someoneElse = accountFromPrivateKey(facade, '3'.repeat(64));
+    const result = verifyPendingQslCard({
+      facade,
+      aggregateTransactionHash: built.hash,
+      cosignerPublicKey: someoneElse.keyPair.publicKey,
+      fields,
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects doctored fields (a different message shown than the one being approved)', () => {
+    const { built, fields } = genuine();
+    const doctored = Buffer.from(encodeQslMessage({ ...SAMPLE_QSL_DATA, band: '14MHz' })).toString('hex');
+    for (const tampered of [
+      { ...fields, message: doctored },
+      { ...fields, maxFee: '1' },
+    ]) {
+      const result = verifyPendingQslCard({
+        facade,
+        aggregateTransactionHash: built.hash,
+        cosignerPublicKey: recipient.keyPair.publicKey,
+        fields: tampered,
+      });
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it('rejects malformed fields without throwing', () => {
+    const { built, fields } = genuine();
+    for (const tampered of [
+      { ...fields, signature: 'zz' },
+      { ...fields, message: 'abc' },
+      { ...fields, deadline: '-1' },
+      { ...fields, signerPublicKey: '00' },
+    ]) {
+      const result = verifyPendingQslCard({
+        facade,
+        aggregateTransactionHash: built.hash,
+        cosignerPublicKey: recipient.keyPair.publicKey,
+        fields: tampered,
+      });
+      expect(result).toEqual({ ok: false, reason: 'the pending transaction fields are malformed' });
+    }
   });
 });

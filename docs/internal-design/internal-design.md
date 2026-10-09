@@ -28,11 +28,11 @@ src/
     httpErrors.ts         ConflictError/NotFoundError/GoneError/ServiceUnavailableError
     concurrencyLimiter.ts  同時実行数の上限（全体・キーごと。POST /qslの確定待ち、§6.2参照）
   qsl/
-    types.ts            QslCardData / QslCardView 型定義
+    types.ts            QslCardData / QslCardView / PendingQslCardView 型定義
     message.ts           QslCardData ⇔ SYMBOLメッセージバイト列の相互変換（client/も利用）
     qslService.ts         ユースケース（作成・承認・参照・ネットワークパラメータ提供）の実装
   symbol/
-    restClient.ts          Symbol REST Gatewayへのfetchラッパー
+    restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクションの取得を含む）
     networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシードのキャッシュ取得、推奨・最低手数料乗数の都度取得
     transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証（symbol-sdk非依存、§6.2参照）
   auth/
@@ -96,9 +96,12 @@ SYMBOLの転送トランザクションのメッセージは生バイト列で�
 | `accountFromPrivateKey(facade, privateKeyHex)` | 秘密鍵から`SymbolAccount`を導出 |
 | `buildQslAggregateBonded(...)` | QSLデータを埋め込んだ`transfer_transaction_v1`を**2本**作成し、`aggregate_bonded_transaction_v3`（V1/V2は非推奨のため最新版を使用）にラップして発行局が署名。戻り値は`{payloadJson, hash}` |
 | `buildHashLockTransaction(...)` | `hash_lock_transaction_v1`を作成・署名。`mosaic`には通貨モザイクID、`hash`には対象アグリゲートのハッシュを指定 |
+| `verifyPendingQslCard(...)` | 承認前の検証（リスクR9、TODO-032）。`GET /qsl/:hash/pending`の値と、承認局自身の公開鍵から、`buildQslAggregateBonded`と共通の`createQslAggregate`でアグリゲートを組み立て直し、ハッシュが承認対象と一致し、発行局の署名が正しい場合にのみ`{ok: true, message}`を返す。不一致・不正な値は例外ではなく`{ok: false, reason}`で返す |
 | `buildQslApprovalCosignature(...)` | `SymbolFacade.cosignTransactionHash`（静的メソッド）でデタッチドコサインを生成し、`.toJson()`でREST送信用オブジェクトに変換 |
 
 手数料は`calculateTransactionFee(transaction, feeMultiplier)`（`symbol-sdk/symbol`が提供）で算出し、`transaction.fee = new models.Amount(fee)`で設定する。デッドラインは`facade.now().addHours(2).timestamp`で算出（固定2時間）。`CosignatureJson`型はサーバー側`src/symbol/restClient.ts`の同名の型とは独立に、このファイル内で定義している（クライアントはサーバー専用モジュールをimportしない）。
+
+**承認前の検証を「組み立て直してハッシュを照合する」方式にした理由**: コサインはアグリゲートに埋め込まれた全てのトランザクションへの同意である。そのため承認局は、承認対象がQSLカード以外のもの（例: 承認局の口座から発行局への送金）を含まないことを確かめてからコサインしなければならない。サーバーから受け取ったトランザクションの一覧を読んで判定する方式では、サーバーやノードが一覧を偽れば判定も偽られる。組み立て直す方式なら、アグリゲートの形はクライアント自身が決める（`createQslAggregate`、受信者は承認局自身の公開鍵）。サーバーから受け取る値（発行局の公開鍵・署名・最大手数料・期限・メッセージ）がどう偽られても、ハッシュはクライアントがローカルで計算するため、承認対象と同じハッシュになるのは、承認対象が実際にその形である場合に限られる。ハッシュには`transactionsHash`（埋め込みトランザクションのマークルルート）と`payload_size`が含まれるため、埋め込みトランザクションの追加・変更は必ずハッシュの不一致になる。`buildQslAggregateBonded`と`verifyPendingQslCard`が同じ`createQslAggregate`を使うため、「発行局が作る形」と「承認局が受け入れる形」がずれることはない。
 
 **`buildQslAggregateBonded`が2本の埋め込みトランザクションを持つ理由（重要・セキュリティ上の設計）**: SYMBOLのアグリゲートトランザクションが要求する「必要なコサイン（cosignature）」は、埋め込みトランザクションの**署名者**から決まる。単純な転送トランザクションでは受取人は署名者にならないため、1本目（発行局が署名、QSLデータをメッセージに埋め込んだ発行局→相手局の転送）だけでは、発行局が自分自身の署名だけでアグリゲートの必要署名をすべて満たしてしまい、相手局のコサイン（＝承認）が構造的に不要になってしまう。これは2026-09-13の`security-critic`初回セキュリティレビュー（TODO-011）でCritical指摘として発見された。対策として、**相手局を署名者とする、モザイク無し（無価値）・メッセージ無しの「確認応答」転送（相手局→発行局）を2本目として埋め込む**。これにより相手局がアグリゲートの必須コサイン者に構造的に組み込まれ、「相手局が承認するまで確定しない」という要求仕様（FR-1/FR-2）が実際にオンチェーンで強制される。`client/transactionBuilder.test.ts`でこの構造（2本目の署名者が相手局であること）を検証している。
 
@@ -147,7 +150,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 ### 6.3 `approveQslCard(cosignature)`
 
-クライアントが既に構築・署名した`cosignature`をそのまま`announceCosignature`でアナウンスするのみ。対象トランザクションの内容を事前に取得・検証する処理は実装していない。承認待ちのQSLカードについて、`GET /qsl/:hash`は状態（`awaiting_approval`）しか返さないため、利用者がsymqslを通じて承認対象の中身を確認する手段も無い。この問題はリスクR9として登録し、[TODO-032](../../todo/TODO.md)で対応を検討している。`cosignature.parentHash`が`:hash`パスパラメータと一致するかどうかは`src/routes/qsl.ts`のハンドラ側で検証する。
+クライアントが既に構築・署名した`cosignature`をそのまま`announceCosignature`でアナウンスするのみ。承認対象の内容の検証は、コサインを構築する前にCLIクライアントが行う（§4の`verifyPendingQslCard`、§6.6、リスクR9、TODO-032）。サーバー側では検証しない。サーバーが検証しても、利用者の資金を守る判断をサーバーに委ねることになるためである。`cosignature.parentHash`が`:hash`パスパラメータと一致するかどうかは`src/routes/qsl.ts`のハンドラ側で検証する。
 
 ### 6.4 `getQslCard(aggregateTransactionHash)`
 
@@ -161,6 +164,14 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 2. `assertTotalFeeWithinLimit`は、トランザクションを構築・署名した後、送信の前に、ハッシュロックとアグリゲートの手数料の合計（`BuiltTransaction.fee`）を上限と比較する。手数料はトランザクションのサイズに依存するため、構築前の手数料乗数だけでは正確に判定できない。
 
 上限の既定値は`DEFAULT_SPENDING_LIMITS`で定める。手数料の合計は1 XYM（アグリゲートとハッシュロックの合計サイズは、コサインを含めない場合〔CLIが手数料を計算する基準と同じ〕、最小のQSLカードで約0.66KB、メッセージ上限〔1024バイト〕近くまでコメントを書いたQSLカードで約1.54KBである。1 XYMに収まる手数料乗数は、前者でおよそ1500まで、後者でおよそ650までであり、通常の推奨値〔100前後〕を大きく上回る）、ハッシュロック量は10 XYM（SYMBOLがアグリゲートボンデッド1件に要求する額）、期間の上限は5760ブロック（ネットワークの最大ロック期間、約48時間）、期間の下限は1440ブロック（約12時間）である。下限は、交信相手局が承認する前にハッシュロックが期限切れとなり、ロックしたXYMが没収されることを防ぐ。CLIの`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できる。超過時は`SpendingLimitError`で終了する。確認プロンプトで続行させる方式は採らない。対話の無いスクリプトからの実行でも、上限を超える支出が起こらないようにするためである。
+
+### 6.6 `getPendingQslCard(aggregateTransactionHash)`
+
+`GET /qsl/:hash/pending`（[外部設計書 3.8節](../external-design/external-design.md#38-get-qslhashpending--承認待ちのqslカードの確認情報)）に対応する。`restClient.getPartialTransaction`でノードの`/transactions/partial/{hash}`を取得し（部分トランザクションプールに無ければノードの404がそのまま返る）、承認局のCLIが検証に使う項目（発行局の公開鍵・署名・最大手数料・期限・メッセージ）だけを取り出して返す。
+
+- 埋め込みトランザクションが2本で、メッセージ付きが1本でなければ`NotAQslCardError`（`status`=409）を送出する。メッセージの有無は`extractQslData`と同じく、`message`フィールドが無いか空文字列なら「無し」とみなす。
+- 各項目の形式（16進数、10進数）を検証し、ノードの応答が想定外の形式なら`Error`（502）とする。16進数の項目は大文字に正規化する。
+- これはあくまで粗い形の確認であり、承認してよいかの判断はクライアントの`verifyPendingQslCard`が行う（§4）。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -219,6 +230,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 - `src/auth/**`のテストは`node:crypto`が生成するEd25519キーペアのみを使い、`symbol-sdk`を一切importしない（§1・§7.3で述べた「サーバーは`symbol-sdk`に依存しない」という不変条件を、テストコードでも崩さないため）。`client/httpSignature.test.ts`は逆に`symbol-sdk`（`accountFromPrivateKey`）で署名を作り、`src/auth/requestVerifier.ts`の実際の検証関数に通すことで、クライアント・サーバー間の相互運用性（署名フォーマットの一致）を検証している。`src/app.test.ts`には、`req.path`ではなく`req.originalUrl`から`@path`を組み立てていることを保証する統合テスト（実際にマウントされたルートへ、本物の署名付きリクエストを送る）がある（§7.1参照）。
 - `src/symbol/transactionPayload.test.ts`・`src/qsl/qslService.test.ts`（`assertConsistentQslSubmission`）・`client/spendingLimits.test.ts`は、`client/transactionBuilder.ts`で実際にトランザクションを構築して検証する（`symbol-sdk`は開発時依存のためテストからは利用できる。サーバーの本番コードは引き続き`symbol-sdk`に依存しない）。サーバー側のハッシュ算出・署名検証がSDKと一致すること、不整合な組み合わせ（ハッシュの不一致、ペイロードの入れ替え、別のアグリゲートをロックするハッシュロック、署名者の不一致、別ネットワークのシード、広告値と異なるモザイク・量・期間、最低手数料に満たない手数料）を拒否することを確かめる。`src/app.test.ts`は、`submissionContextProvider`で検証の比較対象を、`relayQslCard`で中継処理を差し替え、ネットワーク通信を伴わずにルート経由の応答を確かめる。対象は、400応答（不整合な申請、リクエスト署名の`keyid`と署名者の不一致）、503応答（全体の上限を0にした場合、署名者あたりの上限に達した場合）、409応答（処理中の申請の再送。最初の申請が終わった後は再び受け付けること）である。
+- 承認前の検証（TODO-032）は2つのテストで確かめる。`client/transactionBuilder.test.ts`は、実際に構築したアグリゲートから`GET /qsl/:hash/pending`相当の値を取り出して`verifyPendingQslCard`に通す。正規のQSLカードを受け入れること、承認局の口座からの送金を3本目として埋め込んだアグリゲート（R9の攻撃）・宛先が承認局でないアグリゲート・改ざんした値・不正な形式の値を拒否することを確かめる。`src/qsl/pendingQslCard.test.ts`は、`restClient.getPartialTransaction`をモックし、`getPendingQslCard`の項目の取り出し・409・不正な応答の拒否を確かめる。
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
@@ -264,3 +276,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.6.0 | 2026-09-22 | サーバー・クライアント間認証とアカウントレジストリの実装完了（TODO-028）を反映。新規§7「HTTPリクエスト署名の検証（`src/auth/`）」を挿入し、以降の節番号を1つずつ繰り下げ（旧§7〜§11 → §8〜§12）。§1のモジュール構成図に`src/http/`・`src/auth/`・`client/httpSignature.ts`を追加し、「client/がsrc/から借用するファイル」を2つから4つに更新。§8（旧§7）に新しいエラークラス、§9（旧§8）に新しいテストファイルを追記 |
 | 0.7.0 | 2026-09-22 | DXペディション向けの任意項目（`frequencyMhz`・`dxccEntity`・`cqZone`・`ituZone`）のADIF対応関係を§5に追記 |
 | 0.8.0 | 2026-10-08 | リソース枯渇対策（R7・TODO-015）と支出上限チェック（R8・TODO-016）を反映。§1のモジュール構成図に`symbol/transactionPayload.ts`・`routes/concurrencyLimiter.ts`・`client/spendingLimits.ts`を追加。§6.2を検証・中継の2関数構成に改め、事前検証（手順0）、処理中の重複リクエストの拒否、同時実行数の上限（全体・署名者ごと）を追記。新規§6.5を追加。§8・§9に新しいエラークラスとテストを追記 |
+| 0.9.0 | 2026-10-09 | 承認前の内容確認（リスクR9・TODO-032）を反映。§4に`verifyPendingQslCard`と、組み立て直してハッシュを照合する方式の理由を追記。§6.3を更新し、新規§6.6`getPendingQslCard`を追加。§1・§9を更新 |

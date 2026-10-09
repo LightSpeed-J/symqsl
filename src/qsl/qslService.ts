@@ -10,6 +10,7 @@ import {
   announcePartialTransaction,
   announceTransaction,
   getConfirmedTransaction,
+  getPartialTransaction,
   getTransactionStatus,
   type CosignatureJson,
 } from '../symbol/restClient.js';
@@ -24,7 +25,7 @@ import {
   type ParsedTransactionPayload,
 } from '../symbol/transactionPayload.js';
 import { decodeQslMessage } from './message.js';
-import type { QslCardData, QslCardView } from './types.js';
+import type { PendingQslCardView, QslCardData, QslCardView } from './types.js';
 
 export interface CreateQslCardInput {
   /** Hash lock transaction, already built and signed client-side (`attachSignature` JSON). */
@@ -251,6 +252,68 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
   }
 
   return { aggregateTransactionHash, state: 'awaiting_approval' };
+}
+
+/** Thrown when a pending aggregate exists but is not shaped like a QSL card; maps to HTTP 409. */
+export class NotAQslCardError extends Error {
+  readonly status = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotAQslCardError';
+  }
+}
+
+const HEX_FIELD_PATTERN = /^(?:[0-9a-fA-F]{2})+$/;
+const DECIMAL_FIELD_PATTERN = /^\d+$/;
+
+/**
+ * Looks up a QSL card still waiting for the contacted station's approval and returns what that
+ * station's CLI needs to verify it before cosigning (see {@link PendingQslCardView}). The server
+ * does only a coarse shape check (exactly one message-bearing embedded transfer); the binding check
+ * is the CLI's local rebuild-and-hash, which doesn't trust this server or the node.
+ */
+export async function getPendingQslCard(aggregateTransactionHash: string): Promise<PendingQslCardView> {
+  const partial = await getPartialTransaction(aggregateTransactionHash);
+  const transaction = partial.transaction as
+    | {
+        signerPublicKey?: unknown;
+        signature?: unknown;
+        maxFee?: unknown;
+        deadline?: unknown;
+        transactions?: { transaction?: { message?: unknown } }[];
+      }
+    | undefined;
+  const embedded = Array.isArray(transaction?.transactions) ? transaction.transactions : [];
+  const messages = embedded
+    .map((entry) => entry.transaction?.message)
+    .filter((message) => message !== undefined && message !== ''); // like extractQslData: the acknowledgement has none
+  if (embedded.length !== 2 || messages.length !== 1) {
+    throw new NotAQslCardError(
+      `Pending transaction ${aggregateTransactionHash} is not a symqsl QSL card (${embedded.length} embedded transactions, ${messages.length} with a message)`,
+    );
+  }
+  const fields = {
+    signerPublicKey: transaction?.signerPublicKey,
+    signature: transaction?.signature,
+    maxFee: transaction?.maxFee,
+    deadline: transaction?.deadline,
+    message: messages[0],
+  };
+  for (const [name, value] of Object.entries(fields)) {
+    const pattern = name === 'maxFee' || name === 'deadline' ? DECIMAL_FIELD_PATTERN : HEX_FIELD_PATTERN;
+    if (typeof value !== 'string' || !pattern.test(value)) {
+      throw new Error(`Symbol node returned a pending transaction with a malformed ${name}`);
+    }
+  }
+  const strings = fields as Record<keyof typeof fields, string>;
+  return {
+    aggregateTransactionHash: aggregateTransactionHash.toUpperCase(),
+    signerPublicKey: strings.signerPublicKey.toUpperCase(),
+    signature: strings.signature.toUpperCase(),
+    maxFee: strings.maxFee,
+    deadline: strings.deadline,
+    message: strings.message.toUpperCase(),
+  };
 }
 
 /**

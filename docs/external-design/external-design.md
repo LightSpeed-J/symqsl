@@ -78,6 +78,7 @@ QSLカードの記録本体。CLIクライアントがトランザクション�
 | POST | `/qsl` | QSLカードの作成（署名済みトランザクションのアナウンス） |
 | POST | `/qsl/:hash/approve` | QSLカードの承認（署名済みコサインのアナウンス） |
 | GET | `/qsl/:hash` | QSLカードの参照 |
+| GET | `/qsl/:hash/pending` | 承認待ちのQSLカードの、承認前の確認に必要な情報の取得（3.8節） |
 | POST | `/accounts` | アカウント登録チャレンジの発行 |
 | POST | `/accounts/:challengeId/confirm` | チャレンジへの署名によるアカウントの有効化 |
 
@@ -188,6 +189,8 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 ### 3.4 POST /qsl/:hash/approve — QSLカードの承認
 
 交信相手局のCLIクライアントが、`hash`（`aggregateTransactionHash`）に対するデタッチドコサインをローカルで構築・署名し、このエンドポイントに送信する。
+
+コサインは、アグリゲートに埋め込まれた**全ての**トランザクションへの同意を意味する。そのためCLIクライアントは、コサインを構築する前に3.8節の`GET /qsl/:hash/pending`で承認対象を取得し、ローカルで検証する（リスクR9、TODO-032）。CLIクライアントは、取得した値と自局の公開鍵から、QSLカードとして許される唯一の形（発行局から自局へのQSLデータの転送と、自局から発行局への価値ゼロの確認応答の、2本の埋め込み転送）でアグリゲートを組み立て直す。組み立て直したアグリゲートのハッシュが`hash`と一致し、発行局の署名が正しい場合に限り、QSO内容を表示して利用者の確認を求め、コサインする。ハッシュが一致しない場合（他のトランザクションが埋め込まれている、宛先が自局でない、取得した値が改ざんされている等）は、何も署名・送信せずに終了する。この検証はsymqslサーバーもSymbolノードも信用しない（ハッシュはローカルで計算するため）。
 
 1.1節の認証ヘッダーは、`AUTH_MODE=required`のフェーズでは必須になる（既定の`observation`フェーズでは省略可能）。
 
@@ -318,6 +321,42 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 
 **スコープ外**: アカウントの失効（revoke）・鍵ローテーションのための自己サービスAPIは提供しない。管理者認証の仕組みが未設計のため、運用者がSQLiteファイルを直接操作する運用とする。課金集計（利用量の期間集計）は課金要件確定後に別途追加する（[TODO-027](../../todo/TODO.md)）。
 
+### 3.8 GET /qsl/:hash/pending — 承認待ちのQSLカードの確認情報
+
+交信相手局のCLIクライアントが、`approve`でコサインする前に呼び出す（3.4節、リスクR9、TODO-032）。承認待ちのトランザクションは、もともとSymbolノードの部分トランザクションプールで公開されているため、認証不要とする（`GET /qsl/:hash`と同じ）。クライアントがSymbolノードを直接意識せずに済むよう、symqslサーバーがノードの`GET /transactions/partial/{hash}`から必要な項目だけを取り出して返す。
+
+サーバーは、埋め込みトランザクションが2本で、そのうちメッセージ付きが1本であることだけを確認する（満たさなければ`409`）。承認してよいかどうかの判断は、クライアントが3.4節のとおりローカルで行う。そのため、このレスポンスの値をクライアントが信用する必要はない。
+
+**パスパラメータ**
+
+| パラメータ | 説明 |
+|---|---|
+| `hash` | 承認対象のアグリゲートトランザクションハッシュ（64桁16進数） |
+
+**レスポンス（200 OK）**
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `aggregateTransactionHash` | string (hex) | 対象のトランザクションハッシュ（大文字） |
+| `signerPublicKey` | string (hex) | アグリゲートの署名者（発行局）の公開鍵（大文字） |
+| `signature` | string (hex) | 発行局によるアグリゲートの署名（大文字） |
+| `maxFee` | string (10進数) | アグリゲートの最大手数料（マイクロXYM） |
+| `deadline` | string (10進数) | アグリゲートの有効期限（ネットワーク時刻） |
+| `message` | string (hex) | QSLデータを運ぶ転送トランザクションのメッセージのバイト列（大文字。先頭の`00`を含む、チェーン上のままの値） |
+
+```json
+{
+  "aggregateTransactionHash": "8F3A...E1",
+  "signerPublicKey": "3B6A...27",
+  "signature": "9C1D...0F",
+  "maxFee": "48000",
+  "deadline": "123456789000",
+  "message": "007B2266726F6D43616C6C7369676E223A...7D"
+}
+```
+
+**エラー**: 承認待ちのトランザクションとして存在しない場合は`404`、QSLカードの形でない場合は`409`。
+
 ## 4. エラー応答
 
 すべてのエンドポイントで、エラー時は以下の形式でJSONを返す。
@@ -330,9 +369,9 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 |---|---|
 | 400 | リクエストの形式が不正（ハッシュが64桁の16進数でない、`signedHashLockPayload`/`signedAggregatePayload`が`{payload: string}`形式でない、`cosignature`の形式が不正、`cosignature.parentHash`が`:hash`と不一致、`POST /qsl`の署名済みペイロードが3.3節の事前検証（9項目）を満たさない、`POST /accounts/:challengeId/confirm`で署名が`nonce`と一致しない等）。symqsl自身が事前検証で検出したもの |
 | 400系（`SYMBOL REST` 由来） | symqslの事前検証を通過した後、Symbol REST Gatewayが署名や内容を不正と判断した場合（例: 署名が対象データと一致しない、手数料が不足している） |
-| 404 | 指定したトランザクションハッシュが存在しない。または`POST /accounts/:challengeId/confirm`で、チャレンジが存在しない・既に消費済みの場合（3.7節） |
+| 404 | 指定したトランザクションハッシュが存在しない（`GET /qsl/:hash/pending`では、承認待ちのトランザクションとして存在しない。承認済み・期限切れも含む）。または`POST /accounts/:challengeId/confirm`で、チャレンジが存在しない・既に消費済みの場合（3.7節） |
 | 401 | `AUTH_MODE=required`のフェーズで、1.1節の認証ヘッダーが欠落・不正、または期限切れ・nonce重複によりリプレイと判定された場合。既定の`observation`フェーズでは発生しない |
-| 409 | `POST /accounts`で、指定した公開鍵が既に有効なアカウントとして登録済みの場合（3.6節）。または`POST /qsl`で、`hashLockTransactionHash`が同じリクエストが処理中の場合（3.3節） |
+| 409 | `POST /accounts`で、指定した公開鍵が既に有効なアカウントとして登録済みの場合（3.6節）。または`POST /qsl`で、`hashLockTransactionHash`が同じリクエストが処理中の場合（3.3節）。または`GET /qsl/:hash/pending`で、承認待ちのトランザクションがQSLカードの形（埋め込みトランザクション2本、うちメッセージ付き1本）でない場合（3.8節） |
 | 410 | `POST /accounts/:challengeId/confirm`で、チャレンジが有効期限切れの場合（3.7節） |
 | 429 | レート制限（`RATE_LIMIT_FREE_PER_MINUTE`、既定60秒あたり30リクエスト）を超過した場合 |
 | 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー |
@@ -361,7 +400,10 @@ sequenceDiagram
     API->>Node: PUT /transactions/partial (アグリゲートボンデッド)
     API-->>SenderCli: 202 { aggregateTransactionHash, hashLockTransactionHash }
 
-    Note over RecipientCli: ローカルでデタッチドコサインを構築・署名
+    RecipientCli->>API: GET /qsl/{hash}/pending
+    API->>Node: GET /transactions/partial/{hash}
+    API-->>RecipientCli: 200 { signerPublicKey, signature, maxFee, deadline, message }
+    Note over RecipientCli: QSLカードの形で組み立て直してハッシュを照合し、<br/>QSO内容を表示して利用者が確認した後、<br/>ローカルでデタッチドコサインを構築・署名
     RecipientCli->>API: POST /qsl/{hash}/approve (cosignature)
     API->>Node: PUT /transactions/cosignature
     API-->>RecipientCli: 202 { state: cosignature_submitted }
@@ -385,3 +427,4 @@ sequenceDiagram
 | 0.5.0 | 2026-09-22 | サーバー・クライアント間認証とアカウントレジストリの実装完了（TODO-028）を反映。全節から「設計決定・未実装」を削除し、`AUTH_MODE`による段階的導入の実際の挙動を記載。3.7節に署名対象（`nonce`文字列のUTF-8バイト列）を明記し、署名不一致時の`400`応答を追加。エラー応答表（4章）から「実装後」の但し書きを削除し、429のレート制限値を記載 |
 | 0.6.0 | 2026-09-22 | DXペディション向けの任意項目（`frequencyMhz`・`dxccEntity`・`cqZone`・`ituZone`）を2章のQslCardData定義に追加 |
 | 0.7.0 | 2026-10-08 | リソース枯渇対策（R7・TODO-015）として、3.3節に`POST /qsl`のサーバー側事前検証（9項目）、同時実行数の上限（全体・署名者あたり）、処理中の重複リクエストの拒否（409）、残るリスクを追加し、エラー応答に`409`・`503`の発生条件を追加。手数料・ハッシュロック量の上限チェック（R8・TODO-016）として、3.2節にCLIクライアントがレスポンスを検証する条件（期間の下限を含む）と、この検証で防げない場合を追加 |
+| 0.8.0 | 2026-10-09 | 承認前の内容確認（リスクR9・TODO-032）のため、3.8節`GET /qsl/:hash/pending`を新設し、エンドポイント一覧・3.4節・4章（404・409）・5.1節の処理シーケンスを更新 |

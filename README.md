@@ -40,7 +40,7 @@ SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
 SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
 
-# 交信相手局: 提示されたaggregateTransactionHashを承認
+# 交信相手局: 提示されたaggregateTransactionHashを承認（QSO内容が表示され、確認を求められる）
 COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
 
 # 誰でも: QSLカードの状態を参照
@@ -57,6 +57,8 @@ SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
 秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
 `create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
+
+`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません）。
 
 `create`は、サーバーから受け取った手数料乗数・ハッシュロック量・ハッシュロック期間を無条件には使いません。上限（既定: 手数料合計1 XYM、ハッシュロック10 XYM、期間5760ブロック）を超える場合や、期間が下限（既定1440ブロック＝約12時間）を下回る場合は、何も送信せずにエラーで終了します。信頼できるサーバーに限り、`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できます。
 

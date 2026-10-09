@@ -1,7 +1,7 @@
 import type { KeyPair } from 'symbol-sdk/symbol';
 import type { QslCardView } from '../src/qsl/types.js';
 import { buildSignedHeaders } from './httpSignature.js';
-import type { CosignatureJson } from './transactionBuilder.js';
+import type { CosignatureJson, PendingQslCardFields } from './transactionBuilder.js';
 
 /** Thrown when the symqsl server returns a non-2xx response; `status` mirrors its HTTP status. */
 export class SymqslApiError extends Error {
@@ -91,6 +91,11 @@ export function submitApproval(
   const body = JSON.stringify({ cosignature });
   const headers = buildSignedHeaders({ method: 'POST', path, body, keyPair });
   return apiRequest(baseUrl, path, { method: 'POST', body, headers });
+}
+
+/** Fetches what the approving CLI needs to check a pending QSL card before cosigning it (TODO-032). */
+export function getPendingQslCard(baseUrl: string, aggregateTransactionHash: string): Promise<PendingQslCardFields> {
+  return apiRequest(baseUrl, `/qsl/${aggregateTransactionHash}/pending`);
 }
 
 export function getQslCard(baseUrl: string, aggregateTransactionHash: string): Promise<QslCardView> {

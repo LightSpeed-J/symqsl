@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import { Router } from 'express';
 import {
   approveQslCard,
+  getPendingQslCard,
   getQslCard,
   relayQslCard,
   validateQslSubmission,
@@ -77,6 +78,17 @@ export function createQslRouter(deps: {
       await approveQslCard(cosignature);
       const result: ApproveQslCardResult = { aggregateTransactionHash: hash, state: 'cosignature_submitted' };
       res.status(202).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Unauthenticated like GET /qsl/:hash: a pending aggregate is already public in the node's
+  // partial pool; this only reshapes it for the approving CLI's pre-cosign check (TODO-032).
+  router.get('/:hash/pending', async (req, res, next) => {
+    try {
+      const hash = requireHexKey(req.params.hash, 'hash');
+      res.json(await getPendingQslCard(hash));
     } catch (error) {
       next(error);
     }

@@ -52,3 +52,21 @@ export interface ApproveQslCardResult {
   aggregateTransactionHash: string;
   state: 'cosignature_submitted';
 }
+
+/**
+ * The parts of a pending (not yet approved) QSL aggregate that the contacted station's CLI needs to
+ * check what it is about to cosign (risk R9 / TODO-032). Deliberately not the full transaction: the
+ * CLI rebuilds the aggregate in the one shape a QSL card may have from these fields and its own
+ * public key, and only cosigns if that rebuild hashes to the requested hash — so anything else
+ * embedded in the real aggregate (e.g. a transfer out of the approver's account) makes the hashes
+ * differ, whatever this response claims. Hex fields are uppercase; amounts/timestamps are decimal.
+ */
+export interface PendingQslCardView {
+  aggregateTransactionHash: string;
+  signerPublicKey: string;
+  signature: string;
+  maxFee: string;
+  deadline: string;
+  /** The QSL data transfer's raw message bytes (hex), exactly as on-chain. */
+  message: string;
+}
