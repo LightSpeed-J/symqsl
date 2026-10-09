@@ -22,7 +22,7 @@ QSLカードの作成・承認には、発行局・交信相手局それぞれ�
 
 - 未取得の場合は、Symbolのウォレット（Symbol Desktop Wallet 等）でテストネット用アカウントを作成してください。
 - 発行局のアカウントには、ハッシュロック用のテストXYM（既定10 XYM＋手数料分）が必要です。テストXYMは[テストネットフォーセット](https://testnet.symbol.tools)から入手できます。
-- QSLカードの作成・承認は、秘密鍵をこのAPIサーバーに送らずローカルで署名するため、同梱のCLIクライアント（`client/`。`npm run client -- ...`で実行、Node.jsが必要）を利用者の端末で実行できる必要があります。詳細は[README](../../README.md#cliクライアントclient)参照。
+- QSLカードの作成・承認は、秘密鍵をこのAPIサーバーに送らずローカルで署名するため、同梱のCLIクライアント（`client/`。`npm run client -- ...`で実行、Node.jsが必要）を利用者の端末で実行できる必要があります。詳細は[README](../../README.ja.md#cliクライアントclient)参照。
 
 ## 2. デプロイ
 
@@ -79,7 +79,7 @@ curl http://localhost:3000/network/params
 # => {"currencyMosaicId":"...","feeMultiplier":"...","hashLockAmountXym":10,"hashLockDurationBlocks":"5760"}
 ```
 
-QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`ではなく同梱のCLIクライアントで行います（[README](../../README.md#cliクライアントclient)参照）。APIの詳細仕様は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)を参照してください。
+QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`ではなく同梱のCLIクライアントで行います（[README](../../README.ja.md#cliクライアントclient)参照）。APIの詳細仕様は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)を参照してください。
 
 ## 4. 運用
 

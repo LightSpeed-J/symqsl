@@ -10,6 +10,8 @@ symqsl is a REST API, written in TypeScript, that uses the SYMBOL blockchain (`s
 
 `docs/` holds the full formal documentation set (プロジェクト文書, see `docs/README.md` for the index): project management, requirements, architecture, external design (API spec), internal design, a technical/operator guide, and an end-user guide, each in its own subdirectory. Those documents are the source of truth for specs and design decisions — this file is a condensed, task-oriented summary of `docs/internal-design/internal-design.md` for quick reference while coding. When a change here would also affect behavior or design described in `docs/`, update the corresponding document there too rather than letting them drift apart.
 
+Project documents are written in Japanese and the Japanese version is the source of truth. `README.md` is English (the Japanese quickstart is `README.ja.md`), and the API spec has an English translation, `docs/external-design/external-design.en.md`, whose header records the Japanese version it was translated from. When you change `README.ja.md` or `external-design.md`, update the English counterpart in the same change (TODO-042).
+
 `todo/` is separate from `docs/` — it's a lightweight, ongoing task list shared between the user and Claude Code (see `todo/README.md` for the rules: IDs, states, priorities). When a task gets decided on in conversation (by either party), add it to `todo/TODO.md` rather than letting it live only in chat history; when one gets finished/dropped, update its state and date there.
 
 ## Commands

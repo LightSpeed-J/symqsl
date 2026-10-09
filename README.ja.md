@@ -1,0 +1,97 @@
+# symqsl
+
+[English README](README.md)
+
+SYMBOLブロックチェーンを使って、アマチュア無線局向けのQSLカード情報を作成・承認・保管・参照するREST APIサービス。
+
+QSLカードの一生（作成 → 承認 → 保管 → 参照）を、SYMBOLのアグリゲートボンデッドトランザクション（発行局の署名＋交信相手局のコサインで確定するトランザクション）にそのまま対応させています。詳細な設計は[プロジェクト文書](docs/README.md)を参照してください。
+
+## セットアップ
+
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+
+現在はSYMBOL **テストネット**に接続する設定です。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。
+
+## コマンド
+
+- `npm run dev` — `tsx watch` によるホットリロード開発サーバー
+- `npm run build` — `dist/` へのTypeScriptビルド
+- `npm start` — ビルド済みサーバーの起動
+- `npm run typecheck` — サーバー（`src/`）の型チェックのみ実行
+- `npm run typecheck:client` — CLIクライアント（`client/`）の型チェックのみ実行
+- `npm test` — vitest によるユニットテスト実行（単体テストは `npm test -- <ファイル名>` のように絞り込み可能）
+- `npm run lint` / `npm run lint:fix` — ESLint（型情報を使った規則を含む）によるコード品質チェック
+- `npm run format` / `npm run format:check` — Prettierによるフォーマット統一（対象はソースコードのみ、ドキュメントは対象外）
+
+上記のtypecheck・lint・format:check・test・buildは、`main`へのpushおよびすべてのPull Requestで[GitHub Actions](.github/workflows/ci.yml)により自動実行されます。
+
+## CLIクライアント（`client/`）
+
+QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要です。秘密鍵はAPIサーバーには一切送信されず、同梱のCLIクライアントがローカル環境でトランザクションを構築・署名してからAPIサーバーに送信します。
+
+```bash
+# 発行局: QSLカードを作成（qsl-data.jsonにQSLカードの内容を記述しておく。項目はすべて文字列で、
+# comment以外は半角英数字・記号のみ。外部設計書2章の制約を満たさないデータは送信前に拒否される）
+SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
+  --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
+
+# 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）
+SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
+  --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
+
+# 交信相手局: 自分宛ての承認待ちQSLカードを一覧（公開鍵だけで使え、秘密鍵は不要）
+npm run client -- pending --public-key <自局の公開鍵（秘密鍵ではない）>
+
+# 交信相手局: aggregateTransactionHashを指定して承認（QSO内容が表示され、確認を求められる）
+COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
+
+# 誰でも: QSLカードの状態を参照
+npm run client -- get <aggregateTransactionHash>
+
+# 誰でも: 承認済みQSLカードをADIF形式で出力（既存ロギングソフトへの取り込みに。LoTW等のアワードのクレジットにはならない）
+npm run client -- get <aggregateTransactionHash> --format adif
+
+# 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
+# 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）
+SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
+```
+
+秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+
+`create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
+
+承認できるのは、`create`の出力の`approvalDeadlineUtc`までです（標準の設定で作成からおよそ47時間。サーバーのハッシュロック期間の設定によって短くなります）。`pending`の一覧はベストエフォートで、取りこぼしがありうるため、確実なのはハッシュを伝えて`approve <hash>`で承認する方法です。期限を過ぎて未承認のカードは失効し、ハッシュロックしたXYMは没収されます。
+
+`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`は`approve`専用です）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
+
+`create`は、サーバーから受け取った手数料乗数・ハッシュロック量・ハッシュロック期間を無条件には使いません。上限（既定: 手数料合計1 XYM、ハッシュロック10 XYM、期間5760ブロック）を超える場合や、期間が下限（既定1440ブロック＝約12時間）を下回る場合は、何も送信せずにエラーで終了します。信頼できるサーバーに限り、`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できます。
+
+## ドキュメント
+
+詳しい仕様・設計・利用方法は [`docs/`](docs/README.md) 配下のプロジェクト文書を参照してください。
+
+| 文書 | 内容 |
+|---|---|
+| [プロジェクト管理文書](docs/project-management/project-charter.md) | プロジェクトの目的・スコープ・意思決定・課題 |
+| [要求仕様書](docs/requirements/requirements.md) | 機能・非機能要件（第三者向け概要を兼ねる） |
+| [アーキテクチャ設計書](docs/architecture/architecture.md) | システム構成・デプロイ方法・ネットワーク要件 |
+| [外部設計書](docs/external-design/external-design.md)（[英語版](docs/external-design/external-design.en.md)） | API仕様（インタフェース仕様） |
+| [内部設計書](docs/internal-design/internal-design.md) | ソフトウェア内部設計 |
+| [技術者向けの文書](docs/technical-guide/technical-guide.md) | 導入・デプロイ・運用ガイド |
+| [エンドユーザ向けの文書](docs/user-guide/user-guide.md) | 利用者向けの事前準備・操作説明 |
+
+進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
+
+貢献方法は[CONTRIBUTING.md](CONTRIBUTING.md)、脆弱性の報告方法は[SECURITY.md](SECURITY.md)を参照してください。
+
+## セキュリティ上の注意（開発中のMVP scaffold）
+
+秘密鍵はAPIサーバーに送信・保持されません（クライアント側署名、上記参照）。ただし現状は開発・検証用途のMVPであり、接続先は必ずテストネットのままにしてください。本番運用（メインネット・実XYM）に切り替える前には、エンドツーエンドでの実証（[TODO-002](todo/TODO.md)）や認証・認可の追加など、別途の検討が必要です。
+
+## ライセンス
+
+[MIT License](LICENSE)。QSLカードを代替するOSSとして広く採用されることを優先し、商用・非商用を問わず組み込みやすい寛容型ライセンスを採用しています。依存パッケージ（`symbol-sdk`、`express`、`dotenv`ほか）はほぼ全てMIT・BSD・Apache-2.0等の寛容型ライセンスのみで構成されており、コピーレフト由来の制約はありません（1点未確認の依存あり。[プロジェクト管理文書 リスクR5](docs/project-management/project-charter.md#6-リスク課題一覧)参照）。詳しい検討経緯は[プロジェクト管理文書](docs/project-management/project-charter.md#5-意思決定ログ)を参照してください。

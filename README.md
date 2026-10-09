@@ -1,10 +1,14 @@
 # symqsl
 
-SYMBOLブロックチェーンを使って、アマチュア無線局向けのQSLカード情報を作成・承認・保管・参照するREST APIサービス。
+[日本語版 README はこちら / Japanese README](README.ja.md)
 
-QSLカードの一生（作成 → 承認 → 保管 → 参照）を、SYMBOLのアグリゲートボンデッドトランザクション（発行局の署名＋交信相手局のコサインで確定するトランザクション）にそのまま対応させています。詳細な設計は[プロジェクト文書](docs/README.md)を参照してください。
+A REST API service that uses the SYMBOL blockchain to create, approve, store, and reference QSL card records for amateur radio contacts (QSOs).
 
-## セットアップ
+A QSL card's lifecycle (create → approve → store → reference) maps directly onto a SYMBOL aggregate bonded transaction: a transaction that settles only once it carries both the issuing station's signature and the contacted station's cosignature. See the [project documents](docs/README.md) for the full design.
+
+> **Language note:** the formal project documents under `docs/` are written in Japanese and are the source of truth. English translations currently exist for this README and for the [API specification (external design)](docs/external-design/external-design.en.md); where a translation and the Japanese original disagree, the Japanese original wins.
+
+## Setup
 
 ```bash
 npm install
@@ -12,84 +16,88 @@ cp .env.example .env
 npm run dev
 ```
 
-現在はSYMBOL **テストネット**に接続する設定です。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。
+The default configuration connects to the SYMBOL **testnet**. Test XYM can be obtained from the [testnet faucet](https://testnet.symbol.tools).
 
-## コマンド
+## Commands
 
-- `npm run dev` — `tsx watch` によるホットリロード開発サーバー
-- `npm run build` — `dist/` へのTypeScriptビルド
-- `npm start` — ビルド済みサーバーの起動
-- `npm run typecheck` — サーバー（`src/`）の型チェックのみ実行
-- `npm run typecheck:client` — CLIクライアント（`client/`）の型チェックのみ実行
-- `npm test` — vitest によるユニットテスト実行（単体テストは `npm test -- <ファイル名>` のように絞り込み可能）
-- `npm run lint` / `npm run lint:fix` — ESLint（型情報を使った規則を含む）によるコード品質チェック
-- `npm run format` / `npm run format:check` — Prettierによるフォーマット統一（対象はソースコードのみ、ドキュメントは対象外）
+- `npm run dev` — hot-reloading development server (`tsx watch`)
+- `npm run build` — TypeScript build into `dist/`
+- `npm start` — run the built server
+- `npm run typecheck` — type-check the server (`src/`) only
+- `npm run typecheck:client` — type-check the CLI client (`client/`) only
+- `npm test` — run the unit tests with vitest (narrow to one file with `npm test -- <file>`)
+- `npm run lint` / `npm run lint:fix` — code-quality checks with ESLint (including type-aware rules)
+- `npm run format` / `npm run format:check` — formatting with Prettier (source code only, not documentation)
 
-上記のtypecheck・lint・format:check・test・buildは、`main`へのpushおよびすべてのPull Requestで[GitHub Actions](.github/workflows/ci.yml)により自動実行されます。
+The typecheck, lint, format:check, test and build steps above run automatically via [GitHub Actions](.github/workflows/ci.yml) on every push to `main` and on every pull request.
 
-## CLIクライアント（`client/`）
+## CLI client (`client/`)
 
-QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要です。秘密鍵はAPIサーバーには一切送信されず、同梱のCLIクライアントがローカル環境でトランザクションを構築・署名してからAPIサーバーに送信します。
+Creating and approving a QSL card requires signing with a SYMBOL private key. The private key is never sent to the API server: the bundled CLI client builds and signs the transactions locally, then sends the signed result to the API server.
 
 ```bash
-# 発行局: QSLカードを作成（qsl-data.jsonにQSLカードの内容を記述しておく。項目はすべて文字列で、
-# comment以外は半角英数字・記号のみ。外部設計書2章の制約を満たさないデータは送信前に拒否される）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
-  --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
+# Issuing station: create a QSL card (write the card's contents in qsl-data.json first. Every field
+# is a string, and every field except comment uses printable ASCII only. Data that violates the
+# constraints in external design §2 is refused before anything is sent.)
+SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- create \
+  --qsl-data qsl-data.json --recipient-public-key <contacted station's public key>
 
-# 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
-  --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
+# Issuing station: you can also create one from an ADIF file exported by your logging software
+# (one record only)
+SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- create \
+  --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <contacted station's public key>
 
-# 交信相手局: 自分宛ての承認待ちQSLカードを一覧（公開鍵だけで使え、秘密鍵は不要）
-npm run client -- pending --public-key <自局の公開鍵（秘密鍵ではない）>
+# Contacted station: list QSL cards waiting for your approval (needs only your public key, no
+# private key)
+npm run client -- pending --public-key <your PUBLIC key (not your private key)>
 
-# 交信相手局: aggregateTransactionHashを指定して承認（QSO内容が表示され、確認を求められる）
-COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
+# Contacted station: approve by aggregateTransactionHash (the QSO is shown and you are asked to
+# confirm)
+COSIGNER_PRIVATE_KEY=<64 hex digits> npm run client -- approve <aggregateTransactionHash>
 
-# 誰でも: QSLカードの状態を参照
+# Anyone: look up a QSL card's state
 npm run client -- get <aggregateTransactionHash>
 
-# 誰でも: 承認済みQSLカードをADIF形式で出力（LoTW/eQSL等への手動申請や既存ロギングソフトへの取り込みに）
+# Anyone: export an approved QSL card as ADIF (for importing into your own logging software)
 npm run client -- get <aggregateTransactionHash> --format adif
 
-# 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
-# 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
+# Optional: register your public key in the account registry (only the free tier exists today, but
+# you can register ahead of future higher tiers; unregistered keys get the free-tier rate limit)
+SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- register
 ```
 
-秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+Pass private keys through environment variables (`SENDER_PRIVATE_KEY` / `COSIGNER_PRIVATE_KEY` above; `--key-env` selects a different variable name). If the variable is not set, you are prompted with a masked input. Never pass a private key as a command-line argument: it would stay in your shell history. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
 
-`create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
+`create` and `approve` sign not only the SYMBOL transactions but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
 
-承認できるのは、`create`の出力の`approvalDeadlineUtc`までです（標準の設定で作成からおよそ47時間。サーバーのハッシュロック期間の設定によって短くなります）。`pending`の一覧はベストエフォートで、取りこぼしがありうるため、確実なのはハッシュを伝えて`approve <hash>`で承認する方法です。期限を過ぎて未承認のカードは失効し、ハッシュロックしたXYMは没収されます。
+A card can be approved until the `approvalDeadlineUtc` shown in `create`'s output (about 47 hours after creation with standard settings; shorter if the server's hash lock duration is shorter). The `pending` list is best-effort and may miss cards, so the reliable way is still to send the hash to the contacted station and have them run `approve <hash>`. A card not approved by its deadline expires, and the XYM locked by its hash lock is forfeited.
 
-`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`は`approve`専用です）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
+Before signing anything, `approve` fetches the card being approved and recomputes its hash locally to confirm that it is exactly a QSL card addressed to your account, with no other transaction embedded (such as one moving your funds). Only then does it show the issuing account and the QSO and ask for confirmation (`--yes` skips the question but never the verification; `--yes` is accepted by `approve` only). The `fromCallsign` shown is the issuer's own claim; symqsl does not verify it.
 
-`create`は、サーバーから受け取った手数料乗数・ハッシュロック量・ハッシュロック期間を無条件には使いません。上限（既定: 手数料合計1 XYM、ハッシュロック10 XYM、期間5760ブロック）を超える場合や、期間が下限（既定1440ブロック＝約12時間）を下回る場合は、何も送信せずにエラーで終了します。信頼できるサーバーに限り、`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できます。
+`create` does not blindly use the fee multiplier, hash lock amount, or hash lock duration it receives from the server. If they exceed the upper limits (defaults: 1 XYM total fees, 10 XYM hash lock, 5760-block duration) or the duration is below the lower limit (default 1440 blocks, about 12 hours), it exits with an error without sending anything. Only for a server you trust, you can change these with `--max-fee-xym`, `--max-hash-lock-xym`, `--max-hash-lock-duration-blocks` and `--min-hash-lock-duration-blocks`.
 
-## ドキュメント
+## Documentation
 
-詳しい仕様・設計・利用方法は [`docs/`](docs/README.md) 配下のプロジェクト文書を参照してください。
+See the project documents under [`docs/`](docs/README.md) for the detailed specification, design, and usage. They are written in Japanese unless noted.
 
-| 文書 | 内容 |
+| Document | Contents |
 |---|---|
-| [プロジェクト管理文書](docs/project-management/project-charter.md) | プロジェクトの目的・スコープ・意思決定・課題 |
-| [要求仕様書](docs/requirements/requirements.md) | 機能・非機能要件（第三者向け概要を兼ねる） |
-| [アーキテクチャ設計書](docs/architecture/architecture.md) | システム構成・デプロイ方法・ネットワーク要件 |
-| [外部設計書](docs/external-design/external-design.md) | API仕様（インタフェース仕様） |
-| [内部設計書](docs/internal-design/internal-design.md) | ソフトウェア内部設計 |
-| [技術者向けの文書](docs/technical-guide/technical-guide.md) | 導入・デプロイ・運用ガイド |
-| [エンドユーザ向けの文書](docs/user-guide/user-guide.md) | 利用者向けの事前準備・操作説明 |
+| [Project charter](docs/project-management/project-charter.md) | Purpose, scope, decisions, risks and issues |
+| [Requirements](docs/requirements/requirements.md) | Functional and non-functional requirements (also serves as an overview for third parties) |
+| [Architecture](docs/architecture/architecture.md) | System structure, deployment, network requirements |
+| [External design](docs/external-design/external-design.md) ([English](docs/external-design/external-design.en.md)) | API specification (interface specification) |
+| [Internal design](docs/internal-design/internal-design.md) | Internal software design |
+| [Technical guide](docs/technical-guide/technical-guide.md) | Installation, deployment, and operations guide |
+| [User guide](docs/user-guide/user-guide.md) | Preparation and usage for end users |
 
-進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
+Ongoing tasks are tracked separately from the project documents, in [`todo/`](todo/TODO.md).
 
-貢献方法は[CONTRIBUTING.md](CONTRIBUTING.md)、脆弱性の報告方法は[SECURITY.md](SECURITY.md)を参照してください。
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
-## セキュリティ上の注意（開発中のMVP scaffold）
+## Security notice (MVP scaffold under development)
 
-秘密鍵はAPIサーバーに送信・保持されません（クライアント側署名、上記参照）。ただし現状は開発・検証用途のMVPであり、接続先は必ずテストネットのままにしてください。本番運用（メインネット・実XYM）に切り替える前には、エンドツーエンドでの実証（[TODO-002](todo/TODO.md)）や認証・認可の追加など、別途の検討が必要です。
+Private keys are never sent to or held by the API server (client-side signing, see above). However, this is currently an MVP for development and verification: always keep it connected to the testnet. Before switching to production use (mainnet, real XYM), further work is required, such as end-to-end verification ([TODO-002](todo/TODO.md)) and adding authentication/authorization.
 
-## ライセンス
+## License
 
-[MIT License](LICENSE)。QSLカードを代替するOSSとして広く採用されることを優先し、商用・非商用を問わず組み込みやすい寛容型ライセンスを採用しています。依存パッケージ（`symbol-sdk`、`express`、`dotenv`ほか）はほぼ全てMIT・BSD・Apache-2.0等の寛容型ライセンスのみで構成されており、コピーレフト由来の制約はありません（1点未確認の依存あり。[プロジェクト管理文書 リスクR5](docs/project-management/project-charter.md#6-リスク課題一覧)参照）。詳しい検討経緯は[プロジェクト管理文書](docs/project-management/project-charter.md#5-意思決定ログ)を参照してください。
+[MIT License](LICENSE). A permissive license was chosen so that symqsl can be widely adopted as an open-source replacement for QSL cards and embedded easily in both commercial and non-commercial software. Nearly all dependencies (`symbol-sdk`, `express`, `dotenv`, and others) use permissive licenses such as MIT, BSD or Apache-2.0, with no copyleft constraints (one dependency's license is still unconfirmed; see [project charter risk R5](docs/project-management/project-charter.md#6-リスク課題一覧)). See the [project charter's decision log](docs/project-management/project-charter.md#5-意思決定ログ) for the reasoning.
