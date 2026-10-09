@@ -98,6 +98,11 @@ export function getPendingQslCard(baseUrl: string, aggregateTransactionHash: str
   return apiRequest(baseUrl, `/qsl/${aggregateTransactionHash}/pending`);
 }
 
+/** Lists QSL cards waiting for approval that involve `address` (TODO-040). Untrusted: verify each. */
+export function listPendingQslCards(baseUrl: string, address: string): Promise<{ cards: PendingQslCardFields[] }> {
+  return apiRequest(baseUrl, `/qsl/pending?${new URLSearchParams({ address }).toString()}`);
+}
+
 export function getQslCard(baseUrl: string, aggregateTransactionHash: string): Promise<QslCardView> {
   return apiRequest(baseUrl, `/qsl/${aggregateTransactionHash}`);
 }

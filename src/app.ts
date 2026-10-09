@@ -86,6 +86,8 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       qslCreationLimiter,
       submissionContextProvider: overrides.submissionContextProvider,
       relay: overrides.relayQslCard,
+      // Its own budget, like `/accounts`: one call fans out to up to 21 node requests (TODO-040).
+      pendingListRateLimiter: new FixedWindowRateLimiter(rateLimitPerMinute),
     }),
   );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));

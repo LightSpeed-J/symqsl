@@ -83,7 +83,11 @@ describe('extractQslData', () => {
 });
 
 /** Builds a genuine submission exactly as `client/cli.ts`'s `create` does. */
-function buildSubmission(qslData: QslCardData, senderPrivateKey = '1'.repeat(64)) {
+function buildSubmission(
+  qslData: QslCardData,
+  senderPrivateKey = '1'.repeat(64),
+  { approvalHours = 47, durationBlocks = 5760n }: { approvalHours?: number; durationBlocks?: bigint } = {},
+) {
   const facade = getFacade();
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
   const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
@@ -93,6 +97,7 @@ function buildSubmission(qslData: QslCardData, senderPrivateKey = '1'.repeat(64)
     recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
     qslData,
     feeMultiplier: 100n,
+    approvalHours,
   });
   const hashLock = buildHashLockTransaction({
     facade,
@@ -100,7 +105,7 @@ function buildSubmission(qslData: QslCardData, senderPrivateKey = '1'.repeat(64)
     aggregateTransactionHash: aggregate.hash,
     currencyMosaicId: 0x72c0212e67a08bcen,
     lockedAmountMicroXym: 10_000_000n,
-    durationBlocks: 5760n,
+    durationBlocks,
     feeMultiplier: 100n,
   });
   const input: CreateQslCardInput = {
@@ -116,7 +121,8 @@ function buildSubmission(qslData: QslCardData, senderPrivateKey = '1'.repeat(64)
       minFeeMultiplier: 100n,
       currencyMosaicId: 0x72c0212e67a08bcen,
       hashLockAmountMicroXym: 10_000_000n,
-      hashLockDurationBlocks: 5760n,
+      hashLockDurationBlocks: durationBlocks,
+      networkTimeMs: BigInt(facade.now().timestamp),
     } satisfies SubmissionContext,
     senderPublicKey: sender.keyPair.publicKey.toString(),
   };
@@ -232,6 +238,38 @@ describe('assertConsistentQslSubmission', () => {
     expect(() => assertConsistentQslSubmission(input, { ...context, minFeeMultiplier: 101n })).toThrow(
       'below the network minimum',
     );
+  });
+
+  describe("deadlines, measured against the node's network time (TODO-040)", () => {
+    const HOUR = 3_600_000n;
+
+    it('rejects a client clock running fast enough to push the aggregate past the 48h network maximum', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      expect(() =>
+        assertConsistentQslSubmission(input, { ...context, networkTimeMs: context.networkTimeMs - 2n * HOUR }),
+      ).toThrow('1h-48h ahead of network time');
+    });
+
+    it('rejects deadlines already in the past for the node (client clock running slow)', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      expect(() =>
+        assertConsistentQslSubmission(input, { ...context, networkTimeMs: context.networkTimeMs + 3n * HOUR }),
+      ).toThrow('signedHashLockPayload deadline is in the past');
+    });
+
+    it('rejects an approval window shorter than 1h', () => {
+      // 1h of window at build time, 30 minutes of which have already passed by node time.
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, { approvalHours: 1 });
+      expect(() =>
+        assertConsistentQslSubmission(input, { ...context, networkTimeMs: context.networkTimeMs + HOUR / 2n }),
+      ).toThrow('1h-48h ahead of network time');
+    });
+
+    it('rejects an aggregate deadline that outlasts the hash lock', () => {
+      // 1440 blocks x 30s = 12h of lock, but 47h to approve.
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, { durationBlocks: 1440n });
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow('outlasts the hash lock duration');
+    });
   });
 
   it('rejects a payload that is not valid hex', () => {

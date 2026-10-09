@@ -252,6 +252,7 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = 
       rstReceived: '599',
     },
     feeMultiplier: 100n,
+    approvalHours: 47,
   });
   const hashLock = buildHashLockTransaction({
     facade,
@@ -276,6 +277,7 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = 
         currencyMosaicId: 1n,
         hashLockAmountMicroXym: 10_000_000n,
         hashLockDurationBlocks: 5760n,
+        networkTimeMs: BigInt(facade.now().timestamp),
       }),
   };
 }

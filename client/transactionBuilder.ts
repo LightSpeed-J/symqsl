@@ -4,7 +4,28 @@ import type { Address, KeyPair } from 'symbol-sdk/symbol';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import type { PendingQslCardView, QslCardData } from '../src/qsl/types.js';
 
-const DEADLINE_HOURS = 2;
+// The hash lock only has to confirm within the next block or so; the aggregate's deadline is what
+// bounds how long the contacted station has to approve (see `approvalWindowHours`).
+const HASH_LOCK_DEADLINE_HOURS = 2;
+// Symbol caps an aggregate bonded transaction's deadline at `maxBondedTransactionLifetime` (48h in
+// the reference network config) from the network's current time. One hour of margin keeps a client
+// whose clock runs somewhat fast from producing a deadline the node rejects — which, since that
+// would happen only after the hash lock confirmed, would forfeit the bond.
+export const MAX_APPROVAL_WINDOW_HOURS = 47;
+// The network's target block time (`blockGenerationTargetTime`, 30s on Symbol), used to convert a
+// hash lock duration in blocks into wall-clock time.
+const TARGET_BLOCK_SECONDS = 30;
+
+/**
+ * How long the contacted station gets to approve: the aggregate's deadline, capped both by the
+ * network maximum and by the hash lock — once the lock expires the pending aggregate is dropped and
+ * the bond forfeited, so a deadline past it would only promise time that doesn't exist. One hour is
+ * kept back from the lock's nominal duration since real block times vary (TODO-040).
+ */
+export function approvalWindowHours(hashLockDurationBlocks: bigint): number {
+  const lockHours = Math.floor((Number(hashLockDurationBlocks) * TARGET_BLOCK_SECONDS) / 3600);
+  return Math.max(1, Math.min(MAX_APPROVAL_WINDOW_HOURS, lockHours - 1));
+}
 
 /** Detached cosignature shape expected by symqsl's `POST /qsl/:hash/approve` and, in turn, by the
  * Symbol REST gateway's `/transactions/cosignature` endpoint. */
@@ -41,6 +62,8 @@ export interface BuiltTransaction {
   hash: string;
   /** The fee set on the transaction, in micro-XYM (see `client/spendingLimits.ts`). */
   fee: bigint;
+  /** The transaction's deadline, as a network timestamp (ms since the network's epoch). */
+  deadline: bigint;
 }
 
 /**
@@ -68,21 +91,28 @@ export function buildQslAggregateBonded(params: {
   recipientPublicKeyHex: string;
   qslData: QslCardData;
   feeMultiplier: bigint;
+  /** How many hours the contacted station gets to approve (see {@link approvalWindowHours}). */
+  approvalHours: number;
 }): BuiltTransaction {
-  const { facade, senderKeyPair, recipientPublicKeyHex, qslData, feeMultiplier } = params;
+  const { facade, senderKeyPair, recipientPublicKeyHex, qslData, feeMultiplier, approvalHours } = params;
   const aggregate = createQslAggregate({
     facade,
     senderPublicKey: senderKeyPair.publicKey,
     recipientPublicKey: new PublicKey(recipientPublicKeyHex),
     message: encodeQslMessage(qslData),
-    deadline: facade.now().addHours(DEADLINE_HOURS).timestamp,
+    deadline: facade.now().addHours(approvalHours).timestamp,
   });
 
   applyFee(aggregate, feeMultiplier);
   const signature = facade.signTransaction(senderKeyPair, aggregate);
   const payloadJson = facade.transactionFactory.static.attachSignature(aggregate, signature);
 
-  return { payloadJson, hash: facade.hashTransaction(aggregate).toString(), fee: BigInt(aggregate.fee.value) };
+  return {
+    payloadJson,
+    hash: facade.hashTransaction(aggregate).toString(),
+    fee: BigInt(aggregate.fee.value),
+    deadline: BigInt(aggregate.deadline.value),
+  };
 }
 
 /**
@@ -218,7 +248,7 @@ export function buildHashLockTransaction(params: {
     feeMultiplier,
   } = params;
 
-  const deadline = facade.now().addHours(DEADLINE_HOURS).timestamp;
+  const deadline = facade.now().addHours(HASH_LOCK_DEADLINE_HOURS).timestamp;
 
   const hashLock = facade.transactionFactory.create({
     type: 'hash_lock_transaction_v1',
@@ -234,7 +264,12 @@ export function buildHashLockTransaction(params: {
   const signature = facade.signTransaction(senderKeyPair, hashLock);
   const payloadJson = facade.transactionFactory.static.attachSignature(hashLock, signature);
 
-  return { payloadJson, hash: facade.hashTransaction(hashLock).toString(), fee: BigInt(hashLock.fee.value) };
+  return {
+    payloadJson,
+    hash: facade.hashTransaction(hashLock).toString(),
+    fee: BigInt(hashLock.fee.value),
+    deadline: BigInt(hashLock.deadline.value),
+  };
 }
 
 /** Builds the recipient's approval: a detached cosignature over the QSL aggregate's hash. */

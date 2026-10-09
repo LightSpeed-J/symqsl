@@ -37,6 +37,7 @@ function buildSample() {
     recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
     qslData: SAMPLE_QSL_DATA,
     feeMultiplier: 100n,
+    approvalHours: 47,
   });
   const hashLock = buildHashLockTransaction({
     facade,
@@ -99,6 +100,7 @@ describe('transactionPayload', () => {
       lockedHash: aggregate.hash,
     });
     expect(parsed.fee).toBe(hashLock.fee);
+    expect(parsed.deadline).toBe(BigInt(hashLock.deadline));
     expect(parseTransactionPayload(aggregate.payloadHex).fee).toBe(aggregate.fee);
   });
 

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
+import { NetworkTimestamp } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import { assertApprovableQslCardData, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { displaySafe } from './displaySafe.js';
@@ -12,6 +13,7 @@ import {
   getNetworkParams,
   getPendingQslCard,
   getQslCard,
+  listPendingQslCards,
   registerAccountChallenge,
   SymqslApiError,
   submitApproval,
@@ -24,6 +26,7 @@ import {
   accountFromPrivateKey,
   buildHashLockTransaction,
   buildQslAggregateBonded,
+  approvalWindowHours,
   buildQslApprovalCosignature,
   verifyPendingQslCard,
 } from './transactionBuilder.js';
@@ -104,12 +107,16 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   const facade = getFacade();
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
 
+  // The contacted station can approve only until the aggregate's deadline (TODO-040).
+  const approvalHours = approvalWindowHours(params.hashLockDurationBlocks);
+  const approvalDeadlineUtc = new Date(Date.now() + approvalHours * 3_600_000).toISOString();
   const aggregate = buildQslAggregateBonded({
     facade,
     senderKeyPair: sender.keyPair,
     recipientPublicKeyHex: recipientPublicKey,
     qslData,
     feeMultiplier: params.feeMultiplier,
+    approvalHours,
   });
   const hashLock = buildHashLockTransaction({
     facade,
@@ -145,7 +152,11 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     }
     throw error;
   }
-  console.log(JSON.stringify(result, null, 2));
+  console.log(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2));
+  console.error(
+    `Ask the contacted station to approve before ${approvalDeadlineUtc} (about ${approvalHours}h); after that the card ` +
+      'expires and the hash lock bond is forfeited. They can find it with: npm run client -- pending --public-key <theirs>',
+  );
 }
 
 async function runApprove(positional: string[], flags: Record<string, string>): Promise<void> {
@@ -194,6 +205,9 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   console.error(`QSL card ${aggregateTransactionHash}`);
   console.error(`Issued by account ${issuerAddress} (public key ${pending.signerPublicKey}).`);
   console.error("Note: fromCallsign is the issuer's own claim; symqsl does not verify it belongs to that account.");
+  console.error(
+    `Approve before ${networkTimestampToIso(facade, BigInt(pending.deadline))} (the card expires after that).`,
+  );
   console.error(displaySafe(JSON.stringify(qslData, null, 2)));
   if (!assumeYes && !(await confirm('Approve this QSO? [y/N] '))) {
     throw new Error('Approval cancelled; nothing was signed or sent');
@@ -211,6 +225,58 @@ async function confirm(prompt: string): Promise<boolean> {
   } finally {
     rl.close();
   }
+}
+
+/**
+ * Lists QSL cards waiting for this station's approval (TODO-040), so the contacted station doesn't
+ * need each hash handed over out of band. Needs only the public key — nothing is signed. Every entry
+ * gets the same rebuild-and-hash and strict-decode checks `approve` applies, and anything failing
+ * them is reported as not approvable rather than shown as a card.
+ */
+async function runPending(flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const publicKeyHex = flags['public-key'];
+  if (!publicKeyHex || !/^[0-9a-fA-F]{64}$/.test(publicKeyHex)) {
+    throw new Error('pending requires --public-key <64-character hex> (your own account public key)');
+  }
+  const facade = getFacade();
+  const publicKey = new PublicKey(publicKeyHex);
+  const address = (facade.network.publicKeyToAddress(publicKey) as Address).toString();
+
+  const { cards } = await listPendingQslCards(serverUrl, address);
+  const approvable = [];
+  for (const card of cards) {
+    if (card.signerPublicKey === publicKeyHex.toUpperCase()) continue; // issued by this account, not awaiting it
+    const verification = verifyPendingQslCard({
+      facade,
+      aggregateTransactionHash: card.aggregateTransactionHash,
+      cosignerPublicKey: publicKey,
+      fields: card,
+    });
+    if (!verification.ok) {
+      console.error(`${card.aggregateTransactionHash}: NOT approvable (${verification.reason})`);
+      continue;
+    }
+    try {
+      const qslData = decodeQslMessageStrict(verification.message);
+      approvable.push({
+        aggregateTransactionHash: card.aggregateTransactionHash,
+        issuerAddress: (facade.network.publicKeyToAddress(new PublicKey(card.signerPublicKey)) as Address).toString(),
+        approveBeforeUtc: networkTimestampToIso(facade, BigInt(card.deadline)),
+        qslData,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'undecodable';
+      console.error(`${card.aggregateTransactionHash}: NOT approvable (its QSL card data is invalid: ${reason})`);
+    }
+  }
+  console.error("fromCallsign values are the issuers' own claims; symqsl does not verify them.");
+  console.log(displaySafe(JSON.stringify(approvable, null, 2)));
+}
+
+/** Converts a network timestamp (ms since the network's epoch) to an ISO 8601 UTC string. */
+function networkTimestampToIso(facade: ReturnType<typeof getFacade>, timestamp: bigint): string {
+  return facade.network.toDatetime(new NetworkTimestamp(timestamp)).toISOString();
 }
 
 async function runRegister(flags: Record<string, string>): Promise<void> {
@@ -272,6 +338,8 @@ async function main(): Promise<void> {
       return runGet(positional, flags);
     case 'register':
       return runRegister(flags);
+    case 'pending':
+      return runPending(flags);
     default:
       console.error(
         'Usage:\n' +
@@ -282,6 +350,7 @@ async function main(): Promise<void> {
           '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n' +
           '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
           '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
+          '  npm run client -- pending --public-key <hex> [--server <url>]\n' +
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
@@ -292,6 +361,8 @@ async function main(): Promise<void> {
           '\n`approve` first checks the pending card is exactly a QSL card addressed to your account (nothing\n' +
           'else embedded, e.g. no transfer of your funds), shows the QSO, and asks before signing;\n' +
           '--yes skips the question (the check itself always runs).\n' +
+          '\n`pending` lists cards waiting for your approval (only the public key is needed; nothing is\n' +
+          'signed). Each is checked the same way approve checks it; anything failing is reported, not listed.\n' +
           '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
           'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
           'of a future higher-quota tier).',

@@ -75,9 +75,31 @@ export function getConfirmedTransaction(hash: string): Promise<Record<string, un
   return restRequest(`/transactions/confirmed/${hash}`);
 }
 
+export interface PartialTransactionPage {
+  data?: { meta?: { hash?: unknown } }[];
+}
+
+/**
+ * Lists aggregate bonded transactions waiting for cosignatures that involve `address` (as signer,
+ * embedded signer, or recipient), newest first, one page of up to `pageSize` entries.
+ */
+export function listPartialTransactions(address: string, pageSize: number): Promise<PartialTransactionPage> {
+  const query = new URLSearchParams({ address, pageSize: String(pageSize), order: 'desc' });
+  return restRequest(`/transactions/partial?${query.toString()}`);
+}
+
 /** Fetches an aggregate bonded transaction still waiting for cosignatures (404 once it leaves the partial pool). */
 export function getPartialTransaction(hash: string): Promise<Record<string, unknown>> {
   return restRequest(`/transactions/partial/${hash}`);
+}
+
+export interface NodeTime {
+  communicationTimestamps?: { sendTimestamp?: string; receiveTimestamp?: string };
+}
+
+/** The node's current network time (ms since the network's epoch, as decimal strings). */
+export function getNodeTime(): Promise<NodeTime> {
+  return restRequest('/node/time');
 }
 
 export interface NetworkFees {

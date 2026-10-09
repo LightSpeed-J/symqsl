@@ -6,6 +6,7 @@ import type { QslCardData } from '../src/qsl/types.js';
 import { getFacade } from './facade.js';
 import {
   accountFromPrivateKey,
+  approvalWindowHours,
   buildQslAggregateBonded,
   verifyPendingQslCard,
   type PendingQslCardFields,
@@ -48,6 +49,7 @@ describe('buildQslAggregateBonded', () => {
       recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
       qslData: SAMPLE_QSL_DATA,
       feeMultiplier: 100n,
+      approvalHours: 47,
     });
 
     const { payload } = JSON.parse(built.payloadJson) as { payload: string };
@@ -125,6 +127,7 @@ describe('verifyPendingQslCard (risk R9 / TODO-032)', () => {
       recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
       qslData: SAMPLE_QSL_DATA,
       feeMultiplier: 100n,
+      approvalHours: 47,
     });
     return { built, fields: pendingFieldsOf(built.payloadJson, built.hash) };
   }
@@ -296,5 +299,19 @@ describe('verifyPendingQslCard (risk R9 / TODO-032)', () => {
       });
       expect(result).toEqual({ ok: false, reason: 'the pending transaction fields are malformed' });
     }
+  });
+});
+
+describe('approvalWindowHours (TODO-040)', () => {
+  it('gives the network maximum minus margin for the default 5760-block lock', () => {
+    expect(approvalWindowHours(5760n)).toBe(47);
+  });
+
+  it('stays an hour inside a shorter hash lock', () => {
+    expect(approvalWindowHours(1440n)).toBe(11); // 12h of lock
+  });
+
+  it('never exceeds the 47h cap even for longer locks', () => {
+    expect(approvalWindowHours(10_000n)).toBe(47);
   });
 });

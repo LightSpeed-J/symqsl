@@ -57,3 +57,15 @@ export function requireCosignature(value: unknown): CosignatureJson {
   requireHexKey(data.parentHash, 'cosignature.parentHash');
   return data as unknown as CosignatureJson;
 }
+
+// A Symbol address in its usual text form: 39 base32 characters (e.g. "TB...") for both networks.
+const SYMBOL_ADDRESS_PATTERN = /^[A-Z2-7]{39}$/;
+
+/** Validates a Symbol address query parameter, normalizing case and dropping `-` separators. */
+export function requireSymbolAddress(value: unknown): string {
+  const normalized = typeof value === 'string' ? value.replaceAll('-', '').toUpperCase() : '';
+  if (!SYMBOL_ADDRESS_PATTERN.test(normalized)) {
+    throw new ValidationError('address must be a 39-character Symbol address');
+  }
+  return normalized;
+}

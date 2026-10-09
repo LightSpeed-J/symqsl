@@ -130,6 +130,7 @@ describe('assertTotalFeeWithinLimit', () => {
         comment: 'x'.repeat(800),
       },
       feeMultiplier,
+      approvalHours: 47,
     });
     const hashLock = buildHashLockTransaction({
       facade,

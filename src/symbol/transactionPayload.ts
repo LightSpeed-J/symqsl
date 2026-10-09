@@ -15,6 +15,7 @@ const HEADER_SIZE = SIGNER_OFFSET + PUBLIC_KEY_SIZE + 4; // + entity_body_reserv
 const VERSION_OFFSET = HEADER_SIZE;
 const TYPE_OFFSET = HEADER_SIZE + 2; // after version (1) + network (1)
 const FEE_OFFSET = HEADER_SIZE + 4; // after version/network/type
+const DEADLINE_OFFSET = FEE_OFFSET + 8;
 // version/network/type (4) + fee (8) + deadline (8)
 const COMMON_BODY_SIZE = 4 + 8 + 8;
 const HASH_SIZE = 32;
@@ -54,6 +55,8 @@ export interface ParsedTransactionPayload {
   signature: Buffer;
   /** The max fee the signer agreed to pay, in micro-XYM. */
   fee: bigint;
+  /** Network timestamp (ms since the network's epoch) after which the transaction is invalid. */
+  deadline: bigint;
 }
 
 /** Decodes a hex transaction payload and checks the fields every Symbol transaction must have. */
@@ -78,6 +81,7 @@ export function parseTransactionPayload(payloadHex: string): ParsedTransactionPa
       .toUpperCase(),
     signature: bytes.subarray(SIGNATURE_OFFSET, SIGNATURE_OFFSET + SIGNATURE_SIZE),
     fee: bytes.readBigUInt64LE(FEE_OFFSET),
+    deadline: bytes.readBigUInt64LE(DEADLINE_OFFSET),
   };
   // Checked here, not lazily while hashing, so every malformed-payload case surfaces from this one
   // function and callers only need to translate `MalformedPayloadError` in one place.

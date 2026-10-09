@@ -1,4 +1,4 @@
-import { getNetworkProperties, getTransactionFees } from './restClient.js';
+import { getNetworkProperties, getNodeTime, getTransactionFees } from './restClient.js';
 
 // Currency mosaic id and generation hash seed only change on rare network-wide reconfigurations
 // (or a full testnet reset), so a process-lifetime cache avoids a REST round trip per transaction.
@@ -26,6 +26,21 @@ export async function getGenerationHashSeed(): Promise<Buffer> {
     generationHashSeedCache = Buffer.from(seedHex, 'hex');
   }
   return generationHashSeedCache;
+}
+
+const DECIMAL_PATTERN = /^\d+$/;
+
+/**
+ * The node's current network time (ms since the network's epoch) — the clock transaction deadlines
+ * are measured against. Fetched fresh; deliberately not the server's own clock, which may drift.
+ */
+export async function getNetworkTimeMs(): Promise<bigint> {
+  const time = await getNodeTime();
+  const value = time.communicationTimestamps?.sendTimestamp ?? '';
+  if (!DECIMAL_PATTERN.test(value)) {
+    throw new Error(`Symbol node returned a missing or malformed communicationTimestamps.sendTimestamp: "${value}"`);
+  }
+  return BigInt(value);
 }
 
 /** The network's current minimum fee multiplier (fetched fresh, like the recommended one below). */

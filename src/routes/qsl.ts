@@ -3,6 +3,7 @@ import { Router } from 'express';
 import {
   approveQslCard,
   getPendingQslCard,
+  listPendingQslCards,
   getQslCard,
   relayQslCard,
   validateQslSubmission,
@@ -10,8 +11,17 @@ import {
 } from '../qsl/qslService.js';
 import type { ApproveQslCardResult } from '../qsl/types.js';
 import type { ConcurrencyLimiter } from './concurrencyLimiter.js';
+import { RateLimitError } from '../auth/errors.js';
+import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
 import { ConflictError, ServiceUnavailableError } from './httpErrors.js';
-import { ValidationError, requestBody, requireCosignature, requireHexKey, requirePayloadObject } from './validation.js';
+import {
+  ValidationError,
+  requestBody,
+  requireSymbolAddress,
+  requireCosignature,
+  requireHexKey,
+  requirePayloadObject,
+} from './validation.js';
 
 /**
  * `requireSignedRequest` is applied only to the two POST routes (`POST /qsl`,
@@ -25,6 +35,8 @@ export function createQslRouter(deps: {
   submissionContextProvider?: () => Promise<SubmissionContext>;
   /** Overridable so tests can hold a relay in flight without a Symbol node. */
   relay?: typeof relayQslCard;
+  /** IP-keyed budget for `GET /qsl/pending`, which costs up to 21 node requests per call. */
+  pendingListRateLimiter: FixedWindowRateLimiter;
 }): Router {
   const router = Router();
   // Hash lock hashes of POST /qsl requests currently being relayed. A replay of an in-flight
@@ -78,6 +90,18 @@ export function createQslRouter(deps: {
       await approveQslCard(cosignature);
       const result: ApproveQslCardResult = { aggregateTransactionHash: hash, state: 'cosignature_submitted' };
       res.status(202).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Must be registered before `/:hash` (which would otherwise capture "pending" as a hash).
+  // Unauthenticated: the node's partial pool is public, and the approver verifies each entry itself.
+  router.get('/pending', async (req, res, next) => {
+    try {
+      if (!deps.pendingListRateLimiter.checkAndConsume(req.ip ?? 'unknown')) throw new RateLimitError();
+      const address = requireSymbolAddress(req.query.address);
+      res.json({ cards: await listPendingQslCards(address) });
     } catch (error) {
       next(error);
     }
