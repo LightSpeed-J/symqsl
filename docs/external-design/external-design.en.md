@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.10.0 (2026-10-10) |
+| Translated from | [`external-design.md`](external-design.md) version 0.10.1 (2026-10-10) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -87,7 +87,7 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 | POST | `/qsl/:hash/approve` | Approve a QSL card (announce a signed cosignature) |
 | GET | `/qsl/:hash` | Look up a QSL card |
 | GET | `/qsl/:hash/pending` | Fetch what is needed to check a pending QSL card before approving it (§3.8) |
-| GET | `/qsl/pending` | List pending QSL cards addressed to you (§3.9) |
+| GET | `/qsl/pending` | List pending QSL cards involving the given address (the CLI's `pending` shows only those addressed to you; §3.9) |
 | POST | `/accounts` | Issue an account-registration challenge |
 | POST | `/accounts/:challengeId/confirm` | Activate an account by signing the challenge |
 | GET | `/` (and `/app.js`, `/display.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
@@ -502,3 +502,4 @@ sequenceDiagram
 | 2026-10-10 | `external-design.md` 0.9.2 | Followed 0.9.2 (sequence diagram `...`); preamble wording on what is reproduced verbatim corrected |
 | 2026-10-10 | `external-design.md` 0.9.3 | Followed 0.9.3 (read-only browser page in the endpoint list) |
 | 2026-10-10 | `external-design.md` 0.10.0 | Followed 0.10.0 (§3.5 shape check, `409` and the two public-key fields; §4 409; security headers in §1; `/` row moved to the end of the endpoint list) |
+| 2026-10-10 | `external-design.md` 0.10.1 | Followed 0.10.1 (§3.5: `409` when the message is not readable QslCardData; endpoint-list summary of `GET /qsl/pending`) |

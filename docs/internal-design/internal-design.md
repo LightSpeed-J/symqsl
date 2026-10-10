@@ -180,7 +180,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 `GET /qsl/:hash/pending`（[外部設計書 3.8節](../external-design/external-design.md#38-get-qslhashpending--承認待ちのqslカードの確認情報)）に対応する。`restClient.getPartialTransaction`でノードの`/transactions/partial/{hash}`を取得し（部分トランザクションプールに無ければノードの404がそのまま返る）、承認局のCLIが検証に使う項目（発行局の公開鍵・署名・最大手数料・期限・メッセージ）だけを取り出して返す。
 
-- 埋め込みトランザクションが2本で、メッセージ付きが1本でなければ`NotAQslCardError`（`status`=409）を送出する。メッセージの有無は`extractQslData`と同じく、`message`フィールドが無いか空文字列なら「無し」とみなす。
+- 埋め込みトランザクションが2本で、メッセージ付きが1本でなければ`NotAQslCardError`（`status`=409）を送出する。メッセージの有無は`extractConfirmedQslCard`と同じく、`message`フィールドが無いか空文字列なら「無し」とみなす。
 - Symbol REST Gatewayへのリクエストは、`restClient.ts`で一律10秒のタイムアウトを設けている（`AbortSignal.timeout`）。
 - 各項目の形式（16進数、10進数）を検証し、ノードの応答が想定外の形式なら`Error`（502）とする。16進数の項目は大文字に正規化する。
 - これはあくまで粗い形の確認であり、承認してよいかの判断はクライアントの`verifyPendingQslCard`が行う（§4）。
@@ -300,4 +300,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.8.0 | 2026-10-08 | リソース枯渇対策（R7・TODO-015）と支出上限チェック（R8・TODO-016）を反映。§1のモジュール構成図に`symbol/transactionPayload.ts`・`routes/concurrencyLimiter.ts`・`client/spendingLimits.ts`を追加。§6.2を検証・中継の2関数構成に改め、事前検証（手順0）、処理中の重複リクエストの拒否、同時実行数の上限（全体・署名者ごと）を追記。新規§6.5を追加。§8・§9に新しいエラークラスとテストを追記 |
 | 0.9.0 | 2026-10-09 | 承認前の内容確認（リスクR9・TODO-032）を反映。§4に`verifyPendingQslCard`、組み立て直してハッシュを照合する方式の理由、メッセージの厳密な復号（作成側の同じ検証を含む）を追記。§6.2に、REST呼び出しのタイムアウトと、確定待ちで404・タイムアウトを許容する処理（TODO-034）を追記。§6.3を更新し、新規§6.6`getPendingQslCard`を追加。§1・§9を更新 |
 | 0.10.0 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）を反映。§4のデッドラインの説明を更新し、§6.2の事前検証を12項目に、新規§6.7`listPendingQslCards`を追加。§9にテストを追記 |
-| 0.11.0 | 2026-10-10 | 閲覧用のWebページ（TODO-031）とそのレビュー指摘を反映。§1に`web/`・`symbol/address.ts`・`client/webDisplay.test.ts`を追加し、`app.ts`の責務（全レスポンスのセキュリティヘッダー、静的配信の位置）を追記。§6.4を、確定済みトランザクションの形状検証（`extractConfirmedQslCard`）と2つの公開鍵の返却に改訂。§9にテストを、§11.1に`web/`のlintの範囲を追記 |
+| 0.11.0 | 2026-10-10 | 閲覧用のWebページ（TODO-031）とそのレビュー指摘を反映。§1に`web/`・`symbol/address.ts`・`client/webDisplay.test.ts`を追加し、`app.ts`の責務（全レスポンスのセキュリティヘッダー、静的配信の位置）を追記。§2.2の`approved`の判定条件と§6.4を、確定済みトランザクションの形状検証（`extractConfirmedQslCard`。メッセージがQslCardDataの型を満たさない場合も409）と2つの公開鍵の返却に改訂。§6.6の関数名を修正。§9にテストを、§11.1に`web/`のlintの範囲を追記 |

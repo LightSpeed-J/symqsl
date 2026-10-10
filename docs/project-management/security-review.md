@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.6.0 |
-| 最終更新日 | 2026-10-09 |
+| バージョン | 0.7.0 |
+| 最終更新日 | 2026-10-10 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -72,6 +72,7 @@
 | 2026-10-08 | `POST /qsl`のリソース枯渇対策（R7・TODO-015）とCLIの支出上限チェック（R8・TODO-016）。対象: `src/symbol/transactionPayload.ts`・`src/symbol/networkInfo.ts`・`src/symbol/restClient.ts`・`src/qsl/qslService.ts`・`src/routes/qsl.ts`・`src/routes/concurrencyLimiter.ts`・`src/routes/httpErrors.ts`・`src/app.ts`・`src/config.ts`・`client/spendingLimits.ts`・`client/cli.ts`・`client/transactionBuilder.ts`と各テスト、関連文書。コミット2dea83f→480a2c6→66e57cd | 3 | ラウンド1: High 2件・Medium 1件・Low 2件。ラウンド2: Medium 1件・Low 2件（今回の変更によるCritical/Highは0件）。ラウンド3: Medium 1件（既存の問題）・Low 2件、今回の差分によるCritical/High 0件でT1合格 | High 2件発見→1件解消（1つのアカウントが同時実行の枠を占有できる問題: 検証を枠の取得前に移し、処理中の同一申請の再送を409で拒否し、署名者ごとの上限を追加）。残る1件（`approve`が承認対象の中身を確認せずにコサインする、既存の問題）は外部設計の判断が必要なため、リスクR9・[TODO-032](../../todo/TODO.md)として登録し、ユーザーにエスカレーション | R9（High、既存）はユーザー判断待ち。Medium・Lowは修正済み、または以下に登録: ハッシュロックのアナウンス直後の404による中継中断（既存、Medium）→TODO-034、`POST /qsl`検証前のノード問い合わせ・`HASH_LOCK_AMOUNT_XYM`未検証（Low）→TODO-035。サーバーがハッシュロックのパラメータを広告値と照合しない（ラウンド1のLow）はラウンド2で実装 |
 | 2026-10-09 | 承認前の内容確認（R9・TODO-032）。対象: `src/qsl/qslService.ts`（`getPendingQslCard`・`waitForConfirmation`）・`src/qsl/message.ts`（`decodeQslMessageStrict`・`assertApprovableQslCardData`）・`src/qsl/types.ts`・`src/routes/qsl.ts`・`src/symbol/restClient.ts`・`client/transactionBuilder.ts`（`verifyPendingQslCard`・`createQslAggregate`）・`client/cli.ts`・`client/apiClient.ts`・`client/displaySafe.ts`と各テスト、関連文書。コミット14aa8cf→ae9a3c4→b21b66d | 3 | ラウンド1: Medium 1件・Low 4件。ラウンド2: Medium 3件・Low 2件。ラウンド3: Medium 2件・Low 3件。全ラウンドでCritical/High 0件、T1合格。資金面（承認局に、自局宛てのQSLカード以外へ署名させること）は、悪意ある発行局・サーバー・ノードのいずれによっても不可能と判定 | 0件（R9自体はこのレビューの対象となった修正で解消） | Medium・Lowは各ラウンドで修正済み、または以下に登録: メッセージのサイズ上限の未検証（Medium）→TODO-037、確定待ち中の5xx・通信エラーによる中断（Medium）→TODO-038、ハッシュロック確定後の中継失敗（ラウンド2のMedium）→TODO-036、エラー出力の改行・`get`出力のエスケープ・GET系のレート制限（Low）→TODO-035 |
 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）。対象: `client/transactionBuilder.ts`（`approvalWindowHours`）・`client/cli.ts`（`pending`）・`client/spendingLimits.ts`・`src/symbol/networkInfo.ts`（`getDeadlineLimits`・`getNetworkTimeMs`）・`src/symbol/restClient.ts`・`src/symbol/transactionPayload.ts`・`src/qsl/qslService.ts`（期限の事前検証、`listPendingQslCards`）・`src/routes/qsl.ts`・`src/routes/validation.ts`・`src/app.ts`・`src/config.ts`と各テスト、関連文書。コミット4accd40→3164b2a→f286eb6 | 3 | ラウンド1: Medium 4件・Low 3件。ラウンド2: Medium 1件・Low 5件。ラウンド3: Medium 1件・Low 1件。全ラウンドでCritical/High 0件、T1合格 | 0件 | ラウンド1・2のMedium（期限の上限のハードコード、一覧APIによるノードへの負荷の増幅、20件の打ち切りの無通知、`pending`の出力の未エスケープ、全体の呼び出し回数の上限の欠如）は修正済み。ラウンド3のMedium（1つの接続元で一覧APIのサーバー全体の枠を使い切れる。ラウンド2の修正で生じた）→[TODO-043](../../todo/TODO.md)、期限の余裕の比例化（Low）→TODO-035 (9) |
+| 2026-10-10 | 閲覧用のWebページ（TODO-031）。対象: 新規`web/`（`app.js`・`display.js`・`index.html`）・`src/app.ts`（CSP等のヘッダー、静的配信）・`src/config.ts`（`WEB_UI_ENABLED`）・`src/qsl/qslService.ts`（`getQslCard`の読み取り経路）。コミット692a5ff→e9ea491→c3c4ff1 | 2 | ラウンド1: **High 1件**（`GET /qsl/:hash`が確定済みトランザクションの形も承認者も確かめずに「承認済み」と答えており、1つのアカウントだけで、QSLカード風の転送を1本含むアグリゲート〔コンプリートを含む〕を確定させれば「承認済み」と表示させられた）。`extractConfirmedQslCard`で`createQslAggregate`と同じ形〔アグリゲートボンデッド、モザイクを送らない2本の転送、発行局→承認局のアドレスへのQSLデータ、承認局→発行局のアドレスへの受領確認、承認局≠発行局〕を確かめ、違えば409とし、2つのアカウントの公開鍵を返すよう修正（アドレスは`node:crypto`で算出し、`symbol-sdk`と照合するテストを追加）。Medium 1件（アカウントの識別情報を表示していない）、Low 5件（一覧の見出し、`WEB_UI_ENABLED`の解釈、ヘッダーが静的ファイルだけ、改行のエスケープ、TLS・フィッシングの注意）も全て修正。ラウンド2: Critical/High 0件でT1合格。Low 2件（復号できない・型の違うメッセージが502または型違いの`data`になる、テストのコメントが未確認の前提を事実として書いていた）を修正 | 1件→1件 | なし。正規のカードが409にならないことの前提（ノードの応答のJSON形式）は[TODO-002](../../todo/TODO.md)の(11)で実地確認する |
 
 ## 9. 変更履歴
 
@@ -83,3 +84,4 @@
 | 0.4.0 | 2026-10-08 | R7・R8対応（TODO-015・TODO-016）の`security-critic`レビュー（3ラウンド、T1合格、既存のHigh 1件をR9・TODO-032としてエスカレーション）の結果を§8に記録 |
 | 0.5.0 | 2026-10-09 | R9対応（TODO-032）の`security-critic`レビュー（3ラウンド、T1合格）の結果を§8に記録 |
 | 0.6.0 | 2026-10-09 | TODO-040の`security-critic`レビュー（3ラウンド、T1合格）の結果を§8に記録 |
+| 0.7.0 | 2026-10-10 | TODO-031（閲覧用のWebページ）の`security-critic`レビュー（2ラウンド、High 1件発見・解消、T1合格）の結果を§8に記録 |

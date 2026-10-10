@@ -36,7 +36,9 @@ async function getJson(path) {
   }
   if (!response.ok) {
     const message = body && typeof body.error === 'string' ? body.error : response.statusText;
-    throw new Error(`${response.status}: ${message}`);
+    const error = new Error(`${response.status}: ${message}`);
+    error.status = response.status;
+    throw error;
   }
   return body;
 }
@@ -99,8 +101,16 @@ async function lookUp(isLatest) {
   try {
     card = await getJson(`/qsl/${hash}`);
   } catch (error) {
-    if (isLatest()) {
-      output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    if (!isLatest()) return;
+    output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    if (error.status === 409) {
+      output.prepend(
+        element(
+          'p',
+          'このIDの記録は、symqslのQSLカード（発行局と交信相手局の双方が署名したもの）ではありません。 / This ID is not a symqsl QSL card (one signed by both the issuing and the contacted station).',
+          'warning',
+        ),
+      );
     }
     return;
   }
