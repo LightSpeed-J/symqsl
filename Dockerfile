@@ -13,6 +13,8 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+# The read-only browser UI (TODO-031), served by the API from <app>/web.
+COPY web ./web
 # The account registry's SQLite file (ACCOUNT_REGISTRY_DB_PATH, default ./data/accounts.sqlite) is
 # the server's first persistent state (TODO-028) — mount a volume here in production so it survives
 # container restarts; accountRegistry.ts also creates this directory itself on first run.

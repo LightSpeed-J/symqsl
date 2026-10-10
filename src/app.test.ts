@@ -405,3 +405,36 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
     expect((await holding).status).toBe(202);
   });
 });
+
+describe('createApp read-only web UI (TODO-031)', () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    if (server) {
+      await stopServer(server);
+      server = undefined;
+    }
+  });
+
+  it('serves the page and its script with a strict CSP', async () => {
+    const started = await startServer();
+    server = started.server;
+    const page = await fetch(`${started.baseUrl}/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect(page.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await page.text()).toContain('<script type="module" src="app.js">');
+    const script = await fetch(`${started.baseUrl}/app.js`);
+    expect(script.status).toBe(200);
+    expect(script.headers.get('content-type')).toContain('javascript');
+    expect(script.headers.get('content-security-policy')).toContain("default-src 'none'");
+  });
+
+  it('can be turned off, leaving only the API', async () => {
+    const started = await startServer({ webUiEnabled: false });
+    server = started.server;
+    expect((await fetch(`${started.baseUrl}/`)).status).toBe(404);
+    expect((await fetch(`${started.baseUrl}/health`)).status).toBe(200);
+  });
+});

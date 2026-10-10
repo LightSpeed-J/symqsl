@@ -14,6 +14,8 @@ cp .env.example .env
 npm run dev
 ```
 
+起動後、ブラウザで http://localhost:3000/ を開くと、閲覧用のWebページ（QSLカードの参照と、自分宛ての承認待ちの一覧。作成・承認はできません）が表示されます（`WEB_UI_ENABLED=false`で無効）。
+
 現在はSYMBOL **テストネット**に接続する設定です。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。
 
 ## コマンド

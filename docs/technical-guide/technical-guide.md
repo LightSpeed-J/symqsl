@@ -65,6 +65,7 @@ docker run --rm -p 3000:3000 \
 | `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限（署名検証済みなら公開鍵単位、未検証なら接続元IP単位）。正の整数でなければ起動時にエラーになる | `30` |
 | `MAX_CONCURRENT_QSL_CREATIONS` | ハッシュロックの確定待ち（1件あたり通常60秒程度、Symbolノードの応答が遅い場合は最大で90秒程度。[内部設計書 §6.2](../internal-design/internal-design.md#62-qslカードの作成validateqslsubmissionrelayqslcard)）を同時に行える`POST /qsl`の数の、サーバー全体での上限。超過分には`503`を返す（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)）。正の整数でなければ起動時にエラーになる | `10` |
 | `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠を共有する（`GET /qsl/pending`、`POST /accounts`、署名の無い`POST /qsl`等）。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って、これらすべての接続元IP単位の制限を回避できる | （未設定） |
+| `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する | `true` |
 | `PENDING_LIST_PER_MINUTE` | `GET /qsl/pending`の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大63回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `20` |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
 
@@ -79,7 +80,9 @@ curl http://localhost:3000/network/params
 # => {"currencyMosaicId":"...","feeMultiplier":"...","hashLockAmountXym":10,"hashLockDurationBlocks":"5760"}
 ```
 
-QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`ではなく同梱のCLIクライアントで行います（[README](../../README.ja.md#cliクライアントclient)参照）。APIの詳細仕様は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)を参照してください。
+ブラウザで`http://localhost:3000/`を開くと、閲覧用のWebページ（QSLカードの参照と、自分宛ての承認待ちの一覧）が表示されます（`WEB_UI_ENABLED=false`の場合は表示されません）。Dockerイメージにも含まれます。
+
+QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWebページではなく、同梱のCLIクライアントで行います（[README](../../README.ja.md#cliクライアントclient)参照）。APIの詳細仕様は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)を参照してください。
 
 ## 4. 運用
 
@@ -131,3 +134,4 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`で�
 | 0.7.0 | 2026-10-09 | §4.3に、CLIの`approve`が承認対象の検証で拒否する場合、`create`が承認できないデータを拒否する場合、`GET /qsl/:hash/pending`の`404`・`409`を追加（TODO-032） |
 | 0.8.0 | 2026-10-09 | §4.3に、期限の検証による`400`（端末の時計のずれ）を追加（TODO-040） |
 | 0.9.0 | 2026-10-09 | §2.3に`TRUST_PROXY`・`PENDING_LIST_PER_MINUTE`を追加。§4.3に`GET /qsl/pending`の`503`を追加し、アグリゲートの期限切れの説明を承認期限に合わせて修正（TODO-040） |
+| 0.10.0 | 2026-10-10 | §2.3に`WEB_UI_ENABLED`を、§3に閲覧用のWebページの確認方法を追加（TODO-031） |

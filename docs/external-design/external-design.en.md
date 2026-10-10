@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.9.2 (2026-10-10) |
+| Translated from | [`external-design.md`](external-design.md) version 0.9.3 (2026-10-10) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -88,6 +88,7 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 | GET | `/qsl/:hash/pending` | Fetch what is needed to check a pending QSL card before approving it (§3.8) |
 | GET | `/qsl/pending` | List pending QSL cards addressed to you (§3.9) |
 | POST | `/accounts` | Issue an account-registration challenge |
+| GET | `/` (and `/app.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
 | POST | `/accounts/:challengeId/confirm` | Activate an account by signing the challenge |
 
 ### 3.1 GET /health
@@ -490,3 +491,4 @@ sequenceDiagram
 |---|---|---|
 | 2026-10-09 | `external-design.md` 0.9.1 | First English translation (TODO-042). The Japanese change history (§6 of the original) is not translated |
 | 2026-10-10 | `external-design.md` 0.9.2 | Followed 0.9.2 (sequence diagram `...`); preamble wording on what is reproduced verbatim corrected |
+| 2026-10-10 | `external-design.md` 0.9.3 | Followed 0.9.3 (read-only browser page in the endpoint list) |

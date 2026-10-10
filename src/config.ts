@@ -62,6 +62,8 @@ export const config = {
   // Process-wide per-minute budget for GET /qsl/pending across all callers (each call costs up to
   // ~63 Symbol node requests), so the node load stays bounded regardless of how many IPs call it.
   pendingListPerMinute: positiveIntegerEnv('PENDING_LIST_PER_MINUTE', 20),
+  // Serves the read-only browser UI in web/ at "/" (TODO-031). "false" turns it off (API only).
+  webUiEnabled: envOr('WEB_UI_ENABLED', 'true') !== 'false',
 };
 
 // The CLI client refuses hash lock durations outside 1440-5760 blocks by default (risk R8 /

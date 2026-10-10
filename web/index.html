@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>symqsl</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>symqsl</h1>
+      <p>SYMBOLブロックチェーン上のQSLカードの閲覧 / Browse QSL cards on the SYMBOL blockchain</p>
+      <p class="note">
+        このページは閲覧専用です。QSLカードの作成・承認はできず、秘密鍵を入力する場所もありません。作成・承認はCLIクライアントで行ってください。
+        / This page is read-only: it cannot create or approve cards and never asks for a private key. Use the CLI client
+        to create or approve.
+      </p>
+    </header>
+
+    <main>
+      <section aria-labelledby="lookup-heading">
+        <h2 id="lookup-heading">QSLカードの参照 / Look up a QSL card</h2>
+        <form id="lookup-form">
+          <label for="lookup-hash"
+            >QSLカードのID（トランザクションハッシュ、64桁の16進数） / Card ID (64 hex digits)</label
+          >
+          <input
+            id="lookup-hash"
+            name="hash"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            pattern="[0-9a-fA-F]{64}"
+          />
+          <button type="submit">参照 / Look up</button>
+        </form>
+        <div id="lookup-result" aria-live="polite"></div>
+      </section>
+
+      <section aria-labelledby="pending-heading">
+        <h2 id="pending-heading">自分宛ての承認待ち / Cards awaiting your approval</h2>
+        <form id="pending-form">
+          <label for="pending-address">自局のSYMBOLアドレス（39文字） / Your SYMBOL address (39 characters)</label>
+          <input
+            id="pending-address"
+            name="address"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            pattern="[A-Za-z2-7\-]{39,}"
+          />
+          <button type="submit">一覧 / List</button>
+        </form>
+        <p class="note">
+          ここに表示される内容は検証されていません。承認する前に、必ずCLIの<code>approve</code>で確認してください（CLIは、承認対象がQSLカード以外を含まないことを検証します）。一覧は取りこぼしがありうるベストエフォートです。
+          / Entries shown here are NOT verified. Always approve with the CLI's <code>approve</code>, which checks that
+          the card contains nothing but a QSL card. The list is best-effort and may be incomplete.
+        </p>
+        <div id="pending-result" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer>
+      <p>symqsl — MIT License</p>
+    </footer>
+  </body>
+</html>

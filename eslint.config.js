@@ -30,5 +30,13 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
+  {
+    // The read-only browser UI (TODO-031): plain ES modules run in the browser, no build step.
+    files: ['web/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: { document: 'readonly', fetch: 'readonly', TextDecoder: 'readonly', URLSearchParams: 'readonly' },
+    },
+  },
   eslintConfigPrettier,
 );

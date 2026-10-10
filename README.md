@@ -16,6 +16,8 @@ cp .env.example .env
 npm run dev
 ```
 
+Once it is running, open http://localhost:3000/ in a browser for the read-only web page (look up QSL cards and list cards awaiting your approval; it cannot create or approve). Disable it with `WEB_UI_ENABLED=false`.
+
 The default configuration connects to the SYMBOL **testnet**. Test XYM can be obtained from the [testnet faucet](https://testnet.symbol.tools).
 
 ## Commands

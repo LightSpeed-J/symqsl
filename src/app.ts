@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import express, { type ErrorRequestHandler } from 'express';
 import { createAccountRegistry } from './auth/accountRegistry.js';
 import { createRequireSignedRequest, type AuthMode } from './auth/middleware.js';
@@ -17,6 +18,16 @@ import { createQslRouter } from './routes/qsl.js';
 import { ValidationError } from './routes/validation.js';
 import { SymbolRestError } from './symbol/restClient.js';
 
+const WEB_UI_CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 export interface CreateAppOverrides {
   authMode?: AuthMode;
   accountRegistryDbPath?: string;
@@ -31,6 +42,7 @@ export interface CreateAppOverrides {
   relayQslCard?: (input: CreateQslCardInput) => Promise<CreateQslCardResult>;
   trustProxy?: string | number;
   pendingListPerMinute?: number;
+  webUiEnabled?: boolean;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -73,6 +85,22 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       },
     }),
   );
+
+  // Read-only browser UI (TODO-031): static files from <repo>/web, resolved relative to this module
+  // so it works from both src/ (tsx) and dist/ (built). It never handles keys; everything it shows
+  // is issuer-controlled, hence a strict CSP that only allows this origin's own script and styles.
+  if (overrides.webUiEnabled ?? config.webUiEnabled) {
+    app.use(
+      express.static(fileURLToPath(new URL('../web', import.meta.url)), {
+        index: 'index.html',
+        setHeaders: (res) => {
+          res.setHeader('Content-Security-Policy', WEB_UI_CSP);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Referrer-Policy', 'no-referrer');
+        },
+      }),
+    );
+  }
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/network/params', async (_req, res, next) => {
