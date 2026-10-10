@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.9.1 |
-| 最終更新日 | 2026-10-09 |
+| バージョン | 0.9.2 |
+| 最終更新日 | 2026-10-10 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
 
@@ -459,7 +459,7 @@ sequenceDiagram
     participant RecipientCli as 交信相手局のCLI
 
     SenderCli->>API: GET /network/params
-    API-->>SenderCli: 200 { currencyMosaicId, feeMultiplier, hashLockAmountXym, hashLockDurationBlocks }
+    API-->>SenderCli: 200 { currencyMosaicId, feeMultiplier, hashLockAmountXym, hashLockDurationBlocks, ... }
     Note over SenderCli: ローカルでハッシュロック・<br/>アグリゲートボンデッドを構築・署名
 
     SenderCli->>API: POST /qsl (signedHashLockPayload, signedAggregatePayload, ...)
@@ -498,3 +498,4 @@ sequenceDiagram
 | 0.8.0 | 2026-10-09 | 承認前の内容確認（リスクR9・TODO-032）のため、3.8節`GET /qsl/:hash/pending`を新設し、エンドポイント一覧・3.4節・4章（404・409）・5.1節の処理シーケンスを更新。3.4節に、準拠クライアントが行わなければならない検証、組み立て直すアグリゲートの正確な形、メッセージの厳密な復号の条件を記載。2章に、承認できるQSLカードの制約（作成側でも検証する）を追記 |
 | 0.9.0 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）を反映。3.2節に承認期限を追記し、ハッシュロック期間の下限の説明との食い違いを解消。3.3節の事前検証に期限に関する3項目（10〜12、ネットワークの設定値はノードから取得）を追加。3.2節のレスポンスに`maxApprovalWindowHours`・`blockGenerationTargetSeconds`を追加。3.9節`GET /qsl/pending`（ベストエフォートの一覧、ページ送り、`truncated`、同時実行数の上限）を新設し、エンドポイント一覧・4章を更新 |
 | 0.9.1 | 2026-10-09 | 英語版（`external-design.en.md`、TODO-042）へのリンクを追加。3.3節の期限関連の設定値のキャッシュ期間の記述（1時間）を実装に合わせて修正 |
+| 0.9.2 | 2026-10-10 | 5.1節の処理シーケンス図の`GET /network/params`の応答に、0.9.0で追加した項目があることを示す`...`を追記 |

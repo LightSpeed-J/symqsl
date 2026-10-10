@@ -58,7 +58,8 @@ COSIGNER_PRIVATE_KEY=<64 hex digits> npm run client -- approve <aggregateTransac
 # Anyone: look up a QSL card's state
 npm run client -- get <aggregateTransactionHash>
 
-# Anyone: export an approved QSL card as ADIF (for importing into your own logging software)
+# Anyone: export an approved QSL card as ADIF (for importing into your own logging software;
+# it does not earn LoTW or other award credit)
 npm run client -- get <aggregateTransactionHash> --format adif
 
 # Optional: register your public key in the account registry (only the free tier exists today, but

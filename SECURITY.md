@@ -10,7 +10,7 @@ If that option isn't visible, it means private vulnerability reporting hasn't be
 
 ## Scope
 
-This project currently targets SYMBOL **testnet** only (see `docs/requirements/requirements.md` NFR-1) and is an early-stage MVP scaffold — see `README.md`'s "セキュリティ上の注意" section and `docs/project-management/project-charter.md`'s risk register (`docs/project-management/project-charter.md#6-リスク課題一覧`) for already-known, tracked limitations. Reports about issues already listed there are still welcome, but check first to avoid duplicates.
+This project currently targets SYMBOL **testnet** only (see `docs/requirements/requirements.md` NFR-1) and is an early-stage MVP scaffold — see `README.md`'s "Security notice" section (in Japanese: `README.ja.md`'s "セキュリティ上の注意") and `docs/project-management/project-charter.md`'s risk register (`docs/project-management/project-charter.md#6-リスク課題一覧`) for already-known, tracked limitations. Reports about issues already listed there are still welcome, but check first to avoid duplicates.
 
 ## Response
 

@@ -3,10 +3,10 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.9.1 (2026-10-09) |
+| Translated from | [`external-design.md`](external-design.md) version 0.9.2 (2026-10-10) |
 | Target system | symqsl |
 
-> This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Error messages and field names are reproduced exactly as the API returns them.
+> This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
 
 ## 1. General
 
@@ -489,3 +489,4 @@ sequenceDiagram
 | Date | Translated from | Notes |
 |---|---|---|
 | 2026-10-09 | `external-design.md` 0.9.1 | First English translation (TODO-042). The Japanese change history (§6 of the original) is not translated |
+| 2026-10-10 | `external-design.md` 0.9.2 | Followed 0.9.2 (sequence diagram `...`); preamble wording on what is reproduced verbatim corrected |
