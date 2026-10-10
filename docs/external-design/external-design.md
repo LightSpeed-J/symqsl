@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.9.3 |
+| バージョン | 0.10.0 |
 | 最終更新日 | 2026-10-10 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
@@ -14,6 +14,7 @@
 - リクエスト／レスポンスは `application/json`。
 - 認証: RFC 9421の限定サブセットに基づく自己署名リクエスト方式（[プロジェクト管理文書 決定ログ](../project-management/project-charter.md#5-意思決定ログ)）。詳細は1.1節を参照。
 - 日時形式: ISO 8601（UTC、例 `2026-09-12T10:00:00Z`）。
+- 全てのレスポンス（APIと閲覧用のWebページの両方）に、`Content-Security-Policy`（`default-src 'none'`を基本とする厳格な指定）・`X-Content-Type-Options: nosniff`・`Referrer-Policy: no-referrer`の各ヘッダーを付ける。
 - **署名の責務分担**: 本APIサーバーは秘密鍵を一切受け取らない。SYMBOLトランザクション（ハッシュロック・アグリゲートボンデッド・コサイン）の構築と署名は、利用者のローカル環境で同梱のCLIクライアント（`client/`）が行う。本APIサーバーは、署名済みのトランザクションをSYMBOL REST Gatewayへアナウンスする中継・オーケストレーション（手数料/モザイクID等のネットワークパラメータ提供、ハッシュロック確定待ち、送信順序の制御）のみを担う。
 
 ### 1.1 認証
@@ -88,8 +89,8 @@ QSLカードの記録本体。CLIクライアントがトランザクション�
 | GET | `/qsl/:hash/pending` | 承認待ちのQSLカードの、承認前の確認に必要な情報の取得（3.8節） |
 | GET | `/qsl/pending` | 自分宛ての承認待ちQSLカードの一覧（3.9節） |
 | POST | `/accounts` | アカウント登録チャレンジの発行 |
-| GET | `/`（および`/app.js`・`/style.css`） | 閲覧用のWebページ（APIではない。`WEB_UI_ENABLED=false`で無効。TODO-031） |
 | POST | `/accounts/:challengeId/confirm` | チャレンジへの署名によるアカウントの有効化 |
+| GET | `/`（および`/app.js`・`/display.js`・`/style.css`） | 閲覧用のWebページ（APIではない。`WEB_UI_ENABLED=false`で無効。TODO-031） |
 
 ### 3.1 GET /health
 
@@ -267,6 +268,12 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 | `state` | `"awaiting_approval"` \| `"approved"` \| `"rejected_or_expired"` | カードの状態 |
 | `confirmedAtHeight` | string | 確定ブロック高（`state`が`approved`の場合のみ） |
 | `data` | [QslCardData](#2-データ定義-qslcarddata) | カードの記録内容（`state`が`approved`の場合のみ） |
+| `issuerPublicKey` | string | QSLカードに署名した（発行した）アカウントの公開鍵（64桁の16進数、大文字。`state`が`approved`の場合のみ） |
+| `approverPublicKey` | string | QSLカードにコサインした（承認した）アカウントの公開鍵（64桁の16進数、大文字。`state`が`approved`の場合のみ） |
+
+**`approved`と答える条件**: トランザクションが確定していることに加えて、確定したトランザクションが、3.4節で準拠クライアントが組み立て直すQSLカードの形と同じ構造であること。すなわち、(1) アグリゲートボンデッドトランザクションであり、(2) 埋め込みトランザクションはちょうど2本で、どちらもモザイクを送らない転送トランザクションであり、(3) メッセージ付きの1本（QSLデータ）はアグリゲートの署名者（発行アカウント）が署名し、もう1本の署名者（承認アカウント）のアドレスに宛てたものであり、(4) メッセージ無しの1本（受領確認）は発行アカウントと異なる承認アカウントが署名し、発行アカウントのアドレスに宛てたものであること。2本は位置ではなく役割で区別する。承認アカウントが確定したアグリゲートの埋め込みトランザクションの署名者であることから、そのアカウントがコサインしたことはSYMBOLのコンセンサスが保証する。この条件を満たさない確定済みトランザクションには、`409`を返す（1つのアカウントだけで確定させたトランザクションを「承認済み」と答えないため。TODO-031のセキュリティレビュー指摘）。`data`の復号は寛容に行う（2章の制約を満たさない内容でも、チェーン上の内容をそのまま返す）。
+
+`data.fromCallsign`・`data.toCallsign`は発行局の自己申告であり、本APIは検証しない。チェーンが保証するのは、`issuerPublicKey`と`approverPublicKey`の2つのアカウントが`data`に署名したことである。
 
 **レスポンス例（承認待ち）**
 
@@ -281,6 +288,8 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
   "aggregateTransactionHash": "8F3A...E1",
   "state": "approved",
   "confirmedAtHeight": "1234567",
+  "issuerPublicKey": "3B6A...DA29",
+  "approverPublicKey": "9A49...6B24",
   "data": {
     "fromCallsign": "JA1ZZZ",
     "toCallsign": "JA2YYY",
@@ -440,7 +449,7 @@ QSLカードの形でないものと、取得の間にプールから消えた�
 | 400系（`SYMBOL REST` 由来） | symqslの事前検証を通過した後、Symbol REST Gatewayが署名や内容を不正と判断した場合（例: 署名が対象データと一致しない、手数料が不足している） |
 | 404 | 指定したトランザクションハッシュが存在しない（`GET /qsl/:hash/pending`では、承認待ちのトランザクションとして存在しない。承認済み・期限切れも含む）。または`POST /accounts/:challengeId/confirm`で、チャレンジが存在しない・既に消費済みの場合（3.7節） |
 | 401 | `AUTH_MODE=required`のフェーズで、1.1節の認証ヘッダーが欠落・不正、または期限切れ・nonce重複によりリプレイと判定された場合。既定の`observation`フェーズでは発生しない |
-| 409 | `POST /accounts`で、指定した公開鍵が既に有効なアカウントとして登録済みの場合（3.6節）。または`POST /qsl`で、`hashLockTransactionHash`が同じリクエストが処理中の場合（3.3節）。または`GET /qsl/:hash/pending`で、承認待ちのトランザクションがQSLカードの形（埋め込みトランザクション2本、うちメッセージ付き1本）でない場合（3.8節） |
+| 409 | `POST /accounts`で、指定した公開鍵が既に有効なアカウントとして登録済みの場合（3.6節）。または`POST /qsl`で、`hashLockTransactionHash`が同じリクエストが処理中の場合（3.3節）。または`GET /qsl/:hash/pending`で、承認待ちのトランザクションがQSLカードの形（埋め込みトランザクション2本、うちメッセージ付き1本）でない場合（3.8節）。または`GET /qsl/:hash`で、確定済みのトランザクションがQSLカードの形でない場合（3.5節） |
 | 410 | `POST /accounts/:challengeId/confirm`で、チャレンジが有効期限切れの場合（3.7節） |
 | 429 | レート制限（`RATE_LIMIT_FREE_PER_MINUTE`、既定60秒あたり30リクエスト。`GET /qsl/pending`は接続元IP単位の別枠と、サーバー全体の`PENDING_LIST_PER_MINUTE`）を超過した場合 |
 | 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー |
@@ -501,3 +510,4 @@ sequenceDiagram
 | 0.9.1 | 2026-10-09 | 英語版（`external-design.en.md`、TODO-042）へのリンクを追加。3.3節の期限関連の設定値のキャッシュ期間の記述（1時間）を実装に合わせて修正 |
 | 0.9.2 | 2026-10-10 | 5.1節の処理シーケンス図の`GET /network/params`の応答に、0.9.0で追加した項目があることを示す`...`を追記 |
 | 0.9.3 | 2026-10-10 | エンドポイント一覧に、閲覧用のWebページ（`/`、TODO-031）を追加 |
+| 0.10.0 | 2026-10-10 | TODO-031のレビュー指摘を反映。3.5節: 確定済みのトランザクションがQSLカードの形であることを確かめてから`approved`と答える条件と、満たさない場合の`409`を追加し、レスポンスに`issuerPublicKey`・`approverPublicKey`を追加。4章の409に同じ条件を追加。1章に、全レスポンスに付けるセキュリティ関連ヘッダーを追記。エンドポイント一覧の`/`の行を末尾へ移動し、`/display.js`を追記 |

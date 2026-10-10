@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.9.0 |
-| 最終更新日 | 2026-10-09 |
+| バージョン | 0.11.0 |
+| 最終更新日 | 2026-10-10 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -64,10 +64,10 @@ docker run --rm -p 3000:3000 \
 | `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
 | `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限（署名検証済みなら公開鍵単位、未検証なら接続元IP単位）。正の整数でなければ起動時にエラーになる | `30` |
 | `MAX_CONCURRENT_QSL_CREATIONS` | ハッシュロックの確定待ち（1件あたり通常60秒程度、Symbolノードの応答が遅い場合は最大で90秒程度。[内部設計書 §6.2](../internal-design/internal-design.md#62-qslカードの作成validateqslsubmissionrelayqslcard)）を同時に行える`POST /qsl`の数の、サーバー全体での上限。超過分には`503`を返す（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)）。正の整数でなければ起動時にエラーになる | `10` |
-| `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠を共有する（`GET /qsl/pending`、`POST /accounts`、署名の無い`POST /qsl`等）。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って、これらすべての接続元IP単位の制限を回避できる | （未設定） |
-| `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する | `true` |
-| `PENDING_LIST_PER_MINUTE` | `GET /qsl/pending`の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大63回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `20` |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
+| `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠を共有する（`GET /qsl/pending`、`POST /accounts`、署名の無い`POST /qsl`等）。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って、これらすべての接続元IP単位の制限を回避できる | （未設定） |
+| `PENDING_LIST_PER_MINUTE` | `GET /qsl/pending`の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大63回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `20` |
+| `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する。`true`・`false`（大文字・小文字は区別しない）以外の値は起動時にエラーになる。localhost以外へ公開する場合は§5のTLSの注意を参照 | `true` |
 
 `SYMBOL_NODE_URL`で指定するノードが疎通しない場合は、他の公開テストネットノードに切り替えてください（[Symbol公式のノード一覧](https://testnet.symbol.tools)等から確認可能）。
 
@@ -80,7 +80,7 @@ curl http://localhost:3000/network/params
 # => {"currencyMosaicId":"...","feeMultiplier":"...","hashLockAmountXym":10,"hashLockDurationBlocks":"5760"}
 ```
 
-ブラウザで`http://localhost:3000/`を開くと、閲覧用のWebページ（QSLカードの参照と、自分宛ての承認待ちの一覧）が表示されます（`WEB_UI_ENABLED=false`の場合は表示されません）。Dockerイメージにも含まれます。
+ブラウザで`http://localhost:3000/`を開くと、閲覧用のWebページ（QSLカードの参照と、このアドレスが関わる承認待ちの一覧）が表示されます（`WEB_UI_ENABLED=false`の場合は表示されません）。Dockerイメージにも含まれます。
 
 QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWebページではなく、同梱のCLIクライアントで行います（[README](../../README.ja.md#cliクライアントclient)参照）。APIの詳細仕様は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)を参照してください。
 
@@ -110,12 +110,15 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | CLIの`approve`が`"Refusing to approve ..."`で終了する | 承認対象が、自局宛てのQSLカードそのものではない（他のトランザクションが埋め込まれている、宛先が別の局、取得した値が改ざんされている等）。または承認対象のメッセージが、厳密な復号の条件（[外部設計書 3.4節](../external-design/external-design.md#34-post-qslhashapprove--qslカードの承認)。不正なUTF-8、必須項目の欠落、未知の項目、`comment`以外の非ASCII文字、正規形でない等）を満たさない | 承認しない。意図せず受け取った承認依頼であれば、送り主を確認する。ハッシュの指定誤りがないかも確認する |
 | `GET /qsl/:hash/pending`が`404`を返す（CLIの`approve`の失敗として表示される） | 指定したハッシュが承認待ちではない（未アナウンス、承認済み、期限切れ、ハッシュの誤り） | `GET /qsl/:hash`で状態を確認する |
 | `GET /qsl/:hash/pending`が`409`を返す | 承認待ちのトランザクションがQSLカードの形ではない | 承認しない |
+| `GET /qsl/:hash`が`409`を返す | 確定済みのトランザクションが、symqslのQSLカードの形ではない（1つのアカウントだけで確定させた等。[外部設計書 3.5節](../external-design/external-design.md#35-get-qslhash--qslカードの参照)） | QSLカードとして扱わない |
 | `GET /qsl/:hash`が`404`を返す | 指定したハッシュのトランザクションが存在しない、またはまだアナウンスされていない | ハッシュの指定誤りがないか確認する |
 | `400`が返る（`"... must be a 64-character hex string"` 等） | ハッシュの形式が不正、または署名済みペイロード・コサインの形式が不正。symqsl自身の事前検証（`src/routes/validation.ts`）で検出したもの | リクエストの該当パラメータを確認する（通常はCLIクライアントが正しい形式で送信するため、直接APIを呼んでいる場合に発生しやすい） |
 | `approve`実行時に`400`（`"cosignature.parentHash must match the :hash path parameter"`） | 承認対象のハッシュとコサインの対象が一致していない | CLIクライアントに渡す`aggregateTransactionHash`が正しいか確認する |
 | アグリゲートボンデッドが期限切れで確定しない | 交信相手局が承認（コサイン）を行わないまま、アグリゲートの期限（`create`の出力の`approvalDeadlineUtc`。既定では作成から約47時間）を過ぎた | 期限が切れたカードは承認できず、ハッシュロックしたXYMは戻らない。交信相手局に、期限内の承認（`pending`で自分宛てのカードを一覧できる）を依頼する。期限を過ぎた場合は、`create`からやり直す |
 
 ## 5. セキュリティに関する重要な注意
+
+localhost以外へ公開する場合は、リバースプロキシ等でTLS（HTTPS）を必須とし、HSTS（`Strict-Transport-Security`）ヘッダーを付けてください（symqsl自体はHTTPだけを話します）。閲覧用のWebページを平文のHTTPで配信すると、通信経路上の第三者がページを書き換え、偽の承認待ちの一覧や、秘密鍵の入力欄を差し込むことができます（本物のページは秘密鍵を求めません。[エンドユーザ向けの文書](../user-guide/user-guide.md)§2参照）。HTTPSにしたうえで`TRUST_PROXY`も設定してください（§2.3）。
 
 秘密鍵はこのAPIサーバーに送信・保持されません。QSLカードの作成・承認はCLIクライアント（`client/`）が利用者のローカル環境で署名してから、署名済みのトランザクションのみをこのAPIサーバーに送信します。
 
@@ -135,3 +138,4 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | 0.8.0 | 2026-10-09 | §4.3に、期限の検証による`400`（端末の時計のずれ）を追加（TODO-040） |
 | 0.9.0 | 2026-10-09 | §2.3に`TRUST_PROXY`・`PENDING_LIST_PER_MINUTE`を追加。§4.3に`GET /qsl/pending`の`503`を追加し、アグリゲートの期限切れの説明を承認期限に合わせて修正（TODO-040） |
 | 0.10.0 | 2026-10-10 | §2.3に`WEB_UI_ENABLED`を、§3に閲覧用のWebページの確認方法を追加（TODO-031） |
+| 0.11.0 | 2026-10-10 | TODO-031のレビュー指摘を反映。§2.3の設定項目の並びを整理し、`WEB_UI_ENABLED`が`true`・`false`以外でエラーになることを追記。§4.3に`GET /qsl/:hash`の`409`を追加。§5に、localhost以外へ公開する場合のTLS・HSTSの必須化を追記 |

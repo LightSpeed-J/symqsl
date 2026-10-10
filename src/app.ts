@@ -65,6 +65,14 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   const requireSignedRequest = createRequireSignedRequest({ authMode, nonceCache, rateLimiter, replayWindowSeconds });
 
   const app = express();
+  // On every response, not just the web page's: a JSON error echoing issuer- or caller-supplied text
+  // must not be sniffed into HTML either, and the strict CSP costs a JSON API nothing.
+  app.use((_req, res, next) => {
+    res.setHeader('Content-Security-Policy', WEB_UI_CSP);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   // Behind a reverse proxy every request otherwise appears to come from the proxy, so all callers
   // would share one IP-keyed rate-limit/concurrency budget. Only set this to the proxy hop count (or
   // its address) the deployment actually has: trusting more lets callers spoof X-Forwarded-For.
@@ -85,22 +93,6 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       },
     }),
   );
-
-  // Read-only browser UI (TODO-031): static files from <repo>/web, resolved relative to this module
-  // so it works from both src/ (tsx) and dist/ (built). It never handles keys; everything it shows
-  // is issuer-controlled, hence a strict CSP that only allows this origin's own script and styles.
-  if (overrides.webUiEnabled ?? config.webUiEnabled) {
-    app.use(
-      express.static(fileURLToPath(new URL('../web', import.meta.url)), {
-        index: 'index.html',
-        setHeaders: (res) => {
-          res.setHeader('Content-Security-Policy', WEB_UI_CSP);
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Referrer-Policy', 'no-referrer');
-        },
-      }),
-    );
-  }
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/network/params', async (_req, res, next) => {
@@ -130,6 +122,14 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     }),
   );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));
+
+  // Read-only browser UI (TODO-031): static files from <repo>/web, resolved relative to this module
+  // so it works from both src/ (tsx) and dist/ (built). Mounted after the API routers so no file can
+  // ever shadow an API path. It never handles keys; everything it shows is issuer-controlled, hence
+  // the strict CSP above, which only allows this origin's own script and styles.
+  if (overrides.webUiEnabled ?? config.webUiEnabled) {
+    app.use(express.static(fileURLToPath(new URL('../web', import.meta.url))));
+  }
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     console.error(error);

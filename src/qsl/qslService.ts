@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { normalizeAddressHex, publicKeyToAddressHex } from '../symbol/address.js';
 import {
   getCurrencyMosaicId,
   getDeadlineLimits,
@@ -305,7 +306,11 @@ export async function approveQslCard(cosignature: CosignatureJson): Promise<void
   await announceCosignature(cosignature);
 }
 
-/** Looks up a QSL card by its aggregate transaction hash, decoding the card data once confirmed. */
+/**
+ * Looks up a QSL card by its aggregate transaction hash, decoding the card data once confirmed. A
+ * confirmed aggregate is reported as `approved` only if it has exactly the shape a symqsl card has
+ * (see {@link extractConfirmedQslCard}); anything else throws {@link NotAQslCardError} (HTTP 409).
+ */
 export async function getQslCard(aggregateTransactionHash: string): Promise<QslCardView> {
   const status = await getTransactionStatus(aggregateTransactionHash);
 
@@ -315,7 +320,7 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
       aggregateTransactionHash,
       state: 'approved',
       confirmedAtHeight: status.height,
-      data: extractQslData(confirmed),
+      ...extractConfirmedQslCard(confirmed, aggregateTransactionHash),
     };
   }
 
@@ -358,7 +363,7 @@ export async function getPendingQslCard(aggregateTransactionHash: string): Promi
   const embedded = Array.isArray(transaction?.transactions) ? transaction.transactions : [];
   const messages = embedded
     .map((entry) => entry.transaction?.message)
-    .filter((message) => message !== undefined && message !== ''); // like extractQslData: the acknowledgement has none
+    .filter((message) => message !== undefined && message !== ''); // like extractConfirmedQslCard: the acknowledgement has none
   if (embedded.length !== 2 || messages.length !== 1) {
     throw new NotAQslCardError(
       `Pending transaction ${aggregateTransactionHash} is not a symqsl QSL card (${embedded.length} embedded transactions, ${messages.length} with a message)`,
@@ -451,21 +456,93 @@ function isExpectedPendingSkip(error: unknown): boolean {
   return error instanceof NotAQslCardError || (error instanceof SymbolRestError && error.status === 404);
 }
 
+const PUBLIC_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
+
+interface ConfirmedEmbeddedTransfer {
+  type?: unknown;
+  signerPublicKey?: unknown;
+  recipientAddress?: unknown;
+  message?: unknown;
+  mosaics?: unknown;
+}
+
 /**
- * The confirmed aggregate carries two embedded transfers (see `client/transactionBuilder.ts`'s
- * `buildQslAggregateBonded` doc comment for why): the QSL data transfer, which has a message, and
- * the recipient's zero-value acknowledgement transfer, which doesn't. Find the one with a message
- * rather than assuming a fixed position, so this doesn't silently break if that order ever changes.
+ * Checks that a confirmed transaction (the REST gateway's `/transactions/confirmed/:hash` JSON) has
+ * exactly the shape `client/transactionBuilder.ts`'s `createQslAggregate` builds, and returns the
+ * card data with the two accounts involved. Without this, any single account could confirm an
+ * aggregate (bonded or complete) carrying one QSL-shaped transfer and have it reported as
+ * `approved` (security-critic finding, TODO-031). Required:
+ *
+ * - an aggregate *bonded* transaction with exactly two embedded transfers and no mosaics;
+ * - the QSL data transfer (the one with a message) signed by the aggregate's signer S and sent to
+ *   the address of the other transfer's signer R;
+ * - the acknowledgement transfer (no message) signed by R, R != S, and sent to S's address.
+ *
+ * R being an embedded signer of a *confirmed* aggregate already proves R cosigned it (consensus
+ * rejects an aggregate missing a required cosignature), so the cosignature list isn't re-checked.
+ * The two transfers are told apart by role, not position. The card data itself is decoded leniently
+ * ({@link decodeQslMessage}): this read path reports whatever the two accounts agreed to.
  */
-export function extractQslData(confirmedTransactionJson: Record<string, unknown>): QslCardData {
-  const transaction = confirmedTransactionJson.transaction as { transactions: { transaction: { message?: string } }[] };
-  const withMessage = transaction.transactions.filter((embedded) => embedded.transaction.message);
-  if (withMessage.length !== 1) {
-    throw new Error(
-      `QSL aggregate transaction has ${withMessage.length} embedded transfers with a message (expected exactly 1)`,
-    );
+export function extractConfirmedQslCard(
+  confirmedTransactionJson: Record<string, unknown>,
+  aggregateTransactionHash = 'the transaction',
+): { data: QslCardData; issuerPublicKey: string; approverPublicKey: string } {
+  const notAQslCard = (reason: string) =>
+    new NotAQslCardError(`Confirmed transaction ${aggregateTransactionHash} is not a symqsl QSL card (${reason})`);
+  const transaction = confirmedTransactionJson.transaction as
+    | { type?: unknown; signerPublicKey?: unknown; transactions?: { transaction?: ConfirmedEmbeddedTransfer }[] }
+    | undefined;
+  if (transaction?.type !== TRANSACTION_TYPE.aggregateBonded) throw notAQslCard('not an aggregate bonded transaction');
+  const issuer = transaction.signerPublicKey;
+  if (typeof issuer !== 'string' || !PUBLIC_KEY_PATTERN.test(issuer)) throw notAQslCard('malformed signer');
+  const embedded = (Array.isArray(transaction.transactions) ? transaction.transactions : []).map(
+    (entry) => entry.transaction ?? {},
+  );
+  if (embedded.length !== 2) throw notAQslCard(`${embedded.length} embedded transactions`);
+  const withMessage = embedded.filter((entry) => typeof entry.message === 'string' && entry.message !== '');
+  if (withMessage.length !== 1) throw notAQslCard(`${withMessage.length} embedded transfers with a message`);
+  const dataTransfer = withMessage[0];
+  const acknowledgement = embedded.find((entry) => entry !== dataTransfer)!;
+  for (const entry of embedded) {
+    if (entry.type !== TRANSACTION_TYPE.transfer) throw notAQslCard('an embedded transaction is not a transfer');
+    if (entry.mosaics !== undefined && !(Array.isArray(entry.mosaics) && entry.mosaics.length === 0)) {
+      throw notAQslCard('an embedded transfer moves mosaics');
+    }
   }
-  return decodeQslMessage(withMessage[0].transaction.message!);
+  if (acknowledgement.message !== undefined && acknowledgement.message !== '') {
+    throw notAQslCard('the acknowledgement transfer has a message');
+  }
+  const approver = acknowledgement.signerPublicKey;
+  if (
+    typeof dataTransfer.signerPublicKey !== 'string' ||
+    dataTransfer.signerPublicKey.toUpperCase() !== issuer.toUpperCase()
+  ) {
+    throw notAQslCard('the QSL data transfer is not signed by the issuer');
+  }
+  if (
+    typeof approver !== 'string' ||
+    !PUBLIC_KEY_PATTERN.test(approver) ||
+    approver.toUpperCase() === issuer.toUpperCase()
+  ) {
+    throw notAQslCard('the acknowledgement transfer is not signed by a second account');
+  }
+  const dataRecipient = normalizeAddressHex(dataTransfer.recipientAddress);
+  const acknowledgementRecipient = normalizeAddressHex(acknowledgement.recipientAddress);
+  if (dataRecipient === undefined || acknowledgementRecipient === undefined)
+    throw notAQslCard('malformed recipient address');
+  // The network byte comes from the data itself; the chain only confirms addresses of its own network.
+  const networkByte = Number.parseInt(dataRecipient.slice(0, 2), 16);
+  if (dataRecipient !== publicKeyToAddressHex(approver, networkByte)) {
+    throw notAQslCard('the QSL data transfer is not addressed to the approving account');
+  }
+  if (acknowledgementRecipient !== publicKeyToAddressHex(issuer, networkByte)) {
+    throw notAQslCard('the acknowledgement transfer is not addressed to the issuer');
+  }
+  return {
+    data: decodeQslMessage(dataTransfer.message as string),
+    issuerPublicKey: issuer.toUpperCase(),
+    approverPublicKey: approver.toUpperCase(),
+  };
 }
 
 export async function waitForConfirmation(

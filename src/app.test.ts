@@ -437,4 +437,13 @@ describe('createApp read-only web UI (TODO-031)', () => {
     expect((await fetch(`${started.baseUrl}/`)).status).toBe(404);
     expect((await fetch(`${started.baseUrl}/health`)).status).toBe(200);
   });
+
+  it('sends the same security headers on API responses', async () => {
+    const started = await startServer();
+    server = started.server;
+    const health = await fetch(`${started.baseUrl}/health`);
+    expect(health.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(health.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(health.headers.get('referrer-policy')).toBe('no-referrer');
+  });
 });

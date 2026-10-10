@@ -2,19 +2,9 @@
 // Everything shown here comes from the symqsl API and, ultimately, from whoever issued a card, so
 // it is only ever inserted with textContent (never innerHTML) and passed through displaySafe().
 
-const HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
+import { decodeMessage, displaySafe } from './display.js';
 
-/**
- * Escapes Unicode control, format and line/paragraph-separator characters (categories Cc, Cf, Zl,
- * Zp) so issuer-written text can't use bidi overrides or invisible characters to read differently
- * from its bytes — the same rule as the CLI's client/displaySafe.ts, keeping layout newlines.
- */
-function displaySafe(text) {
-  return text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
-    const codePoint = char.codePointAt(0) ?? 0;
-    return codePoint > 0xffff ? `\\u{${codePoint.toString(16)}}` : `\\u${codePoint.toString(16).padStart(4, '0')}`;
-  });
-}
+const HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -27,8 +17,10 @@ function table(rows) {
   const tableNode = document.createElement('table');
   for (const [label, value] of rows) {
     if (value === undefined || value === null || value === '') continue;
+    const header = element('th', label);
+    header.scope = 'row';
     const row = document.createElement('tr');
-    row.append(element('th', label), element('td', value));
+    row.append(header, element('td', value));
     tableNode.append(row);
   }
   return tableNode;
@@ -49,6 +41,25 @@ async function getJson(path) {
   return body;
 }
 
+/**
+ * Runs `load` for a form submission, ignoring its result if the same form was submitted again
+ * before it finished — so a slow earlier answer can never replace a newer one (qa-critic finding).
+ * The button is disabled meanwhile.
+ */
+function latestOnly(formId, load) {
+  let latest = 0;
+  const form = document.getElementById(formId);
+  const button = form.querySelector('button');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const request = ++latest;
+    button.disabled = true;
+    void load(() => request === latest).finally(() => {
+      if (request === latest) button.disabled = false;
+    });
+  });
+}
+
 const STATE_LABELS = {
   awaiting_approval: '承認待ち / Awaiting approval',
   approved: '承認済み（確定） / Approved (confirmed)',
@@ -56,8 +67,8 @@ const STATE_LABELS = {
 };
 
 const FIELD_LABELS = [
-  ['fromCallsign', '発行局 / From (issuer’s own claim, unverified)'],
-  ['toCallsign', '交信相手局 / To'],
+  ['fromCallsign', '発行局（発行局の自己申告・未検証） / From (issuer’s own claim, unverified)'],
+  ['toCallsign', '交信相手局（発行局の自己申告・未検証） / To (issuer’s own claim, unverified)'],
   ['qsoDateTimeUtc', '交信日時（UTC） / QSO time (UTC)'],
   ['band', 'バンド / Band'],
   ['frequencyMhz', '周波数（MHz） / Frequency (MHz)'],
@@ -76,99 +87,114 @@ function cardDataRows(data) {
   return FIELD_LABELS.map(([key, label]) => [label, typeof data[key] === 'string' ? data[key] : undefined]);
 }
 
-async function onLookup(event) {
-  event.preventDefault();
+async function lookUp(isLatest) {
   const output = document.getElementById('lookup-result');
-  output.replaceChildren();
   const hash = document.getElementById('lookup-hash').value.trim();
   if (!HASH_PATTERN.test(hash)) {
-    output.append(element('p', 'IDは64桁の16進数です。 / The ID must be 64 hex digits.', 'error'));
+    output.replaceChildren(element('p', 'IDは64桁の16進数です。 / The ID must be 64 hex digits.', 'error'));
     return;
   }
-  output.append(element('p', '問い合わせ中… / Loading…', 'note'));
+  output.replaceChildren(element('p', '問い合わせ中… / Loading…', 'note'));
+  let card;
   try {
-    const card = await getJson(`/qsl/${hash}`);
-    output.replaceChildren(
-      table([
-        ['ID', card.aggregateTransactionHash],
-        ['状態 / State', STATE_LABELS[card.state] ?? card.state],
-        ['確定ブロック高 / Confirmed at height', card.confirmedAtHeight],
-        ...cardDataRows(card.data),
-      ]),
-    );
-    if (card.state === 'awaiting_approval') {
-      output.append(
-        element(
-          'p',
-          '承認はCLIで行ってください / Approve with the CLI: npm run client -- approve ' +
-            card.aggregateTransactionHash,
-          'note',
-        ),
-      );
-    }
+    card = await getJson(`/qsl/${hash}`);
   } catch (error) {
-    output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    if (isLatest()) {
+      output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    }
+    return;
+  }
+  if (!isLatest()) return;
+  output.replaceChildren(
+    table([
+      ['ID', card.aggregateTransactionHash],
+      ['状態 / State', STATE_LABELS[card.state] ?? card.state],
+      ['確定ブロック高 / Confirmed at height', card.confirmedAtHeight],
+      ['発行アカウント（公開鍵） / Issuing account (public key)', card.issuerPublicKey],
+      ['承認アカウント（公開鍵） / Approving account (public key)', card.approverPublicKey],
+      ...cardDataRows(card.data),
+    ]),
+  );
+  if (card.state === 'approved') {
+    output.append(
+      element(
+        'p',
+        'ブロックチェーンが保証するのは、上の2つのアカウントがこの内容に署名したことです。コールサインは発行局の自己申告で、symqslは検証していません。 / The blockchain attests that the two accounts above signed this content. The callsigns are the issuer’s own claim; symqsl does not verify them.',
+        'note',
+      ),
+    );
+  } else if (card.state === 'awaiting_approval') {
+    output.append(
+      element(
+        'p',
+        '承認はCLIで行ってください / Approve with the CLI: npm run client -- approve ' + card.aggregateTransactionHash,
+        'note',
+      ),
+    );
   }
 }
 
-/** Decodes a QSL transfer message (hex, leading 0x00 = plain UTF-8 JSON) for display only. */
-function decodeMessage(hex) {
-  if (typeof hex !== 'string' || !/^(?:[0-9a-fA-F]{2})+$/.test(hex)) return undefined;
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  if (bytes[0] !== 0) return undefined;
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(1)));
-  } catch {
-    return undefined;
-  }
-}
-
-async function onPending(event) {
-  event.preventDefault();
+async function listPending(isLatest) {
   const output = document.getElementById('pending-result');
   output.replaceChildren(element('p', '問い合わせ中… / Loading…', 'note'));
   const address = document.getElementById('pending-address').value.trim();
+  let list;
   try {
-    const { cards, truncated } = await getJson(`/qsl/pending?${new URLSearchParams({ address })}`);
-    output.replaceChildren();
-    if (truncated) {
-      output.append(
+    list = await getJson(`/qsl/pending?${new URLSearchParams({ address })}`);
+  } catch (error) {
+    if (isLatest()) {
+      output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    }
+    return;
+  }
+  if (!isLatest()) return;
+  const { cards, truncated } = list;
+  output.replaceChildren();
+  if (truncated) {
+    output.append(
+      element(
+        'p',
+        '一覧が不完全な可能性があります。発行局からIDを受け取り、CLIの approve <ID> で承認してください。 / This list may be incomplete; ask the issuer for the ID and run approve <ID> with the CLI.',
+        'warning',
+      ),
+    );
+  }
+  if (!Array.isArray(cards) || cards.length === 0) {
+    output.append(element('p', '承認待ちのQSLカードは見つかりませんでした。 / No pending QSL cards found.'));
+    return;
+  }
+  for (const card of cards) {
+    const box = element('div', undefined, 'card');
+    box.append(element('p', '未検証 / UNVERIFIED', 'warning'));
+    const data = decodeMessage(card.message);
+    box.append(
+      table([
+        ['ID', card.aggregateTransactionHash],
+        ['発行アカウント（公開鍵） / Issuing account (public key)', card.signerPublicKey],
+        ...cardDataRows(data),
+      ]),
+    );
+    if (data === undefined) {
+      box.append(
         element(
           'p',
-          '一覧が不完全な可能性があります。発行局からIDを受け取り、CLIの approve <ID> で承認してください。 / This list may be incomplete; ask the issuer for the ID and run approve <ID> with the CLI.',
-          'warning',
+          '内容を読み取れません。QSLカードとして承認できない可能性が高い記録です。 / The content could not be decoded; this is most likely not an approvable QSL card.',
+          'error',
         ),
       );
-    }
-    if (!Array.isArray(cards) || cards.length === 0) {
-      output.append(element('p', '承認待ちのQSLカードは見つかりませんでした。 / No pending QSL cards found.'));
-      return;
-    }
-    for (const card of cards) {
-      const box = element('div', undefined, 'card');
-      box.append(element('p', '未検証 / UNVERIFIED', 'warning'));
-      box.append(
-        table([
-          ['ID', card.aggregateTransactionHash],
-          ['発行局の公開鍵 / Issuer public key', card.signerPublicKey],
-          ...cardDataRows(decodeMessage(card.message)),
-        ]),
-      );
+    } else {
       box.append(
         element(
           'p',
-          'CLIで確認・承認 / Verify and approve with the CLI: npm run client -- approve ' +
+          '自局が発行したカードなら、相手局の承認待ちです（自局での操作は不要です）。自局宛てなら、CLIで確認・承認してください / If you issued this card, it is waiting for the other station (nothing for you to do). If it is addressed to you, verify and approve with the CLI: npm run client -- approve ' +
             card.aggregateTransactionHash,
           'note',
         ),
       );
-      output.append(box);
     }
-  } catch (error) {
-    output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    output.append(box);
   }
 }
 
-document.getElementById('lookup-form').addEventListener('submit', (event) => void onLookup(event));
-document.getElementById('pending-form').addEventListener('submit', (event) => void onPending(event));
+latestOnly('lookup-form', lookUp);
+latestOnly('pending-form', listPending);

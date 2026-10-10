@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.9.3 (2026-10-10) |
+| Translated from | [`external-design.md`](external-design.md) version 0.10.0 (2026-10-10) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -14,6 +14,7 @@
 - Requests and responses are `application/json`.
 - Authentication: self-signed requests based on a limited subset of RFC 9421 (see the [project charter decision log](../project-management/project-charter.md#5-意思決定ログ)). See §1.1.
 - Date/time format: ISO 8601 (UTC, e.g. `2026-09-12T10:00:00Z`).
+- Every response (both the API and the read-only browser page) carries a `Content-Security-Policy` header (a strict policy based on `default-src 'none'`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 - **Division of signing responsibility**: this API server never receives private keys. Building and signing the SYMBOL transactions (hash lock, aggregate bonded, cosignature) is done by the bundled CLI client (`client/`) in the user's local environment. The API server only relays and orchestrates: it provides network parameters (fees, mosaic id, etc.), announces already-signed transactions to the SYMBOL REST Gateway, waits for the hash lock to confirm, and controls the order in which transactions are sent.
 
 ### 1.1 Authentication
@@ -88,8 +89,8 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 | GET | `/qsl/:hash/pending` | Fetch what is needed to check a pending QSL card before approving it (§3.8) |
 | GET | `/qsl/pending` | List pending QSL cards addressed to you (§3.9) |
 | POST | `/accounts` | Issue an account-registration challenge |
-| GET | `/` (and `/app.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
 | POST | `/accounts/:challengeId/confirm` | Activate an account by signing the challenge |
+| GET | `/` (and `/app.js`, `/display.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
 
 ### 3.1 GET /health
 
@@ -267,6 +268,12 @@ The authentication headers of §1.1 are mandatory in the `AUTH_MODE=required` ph
 | `state` | `"awaiting_approval"` \| `"approved"` \| `"rejected_or_expired"` | The card's state |
 | `confirmedAtHeight` | string | Block height at confirmation (only when `state` is `approved`) |
 | `data` | [QslCardData](#2-data-definition-qslcarddata) | The card's contents (only when `state` is `approved`) |
+| `issuerPublicKey` | string | Public key of the account that signed (issued) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
+| `approverPublicKey` | string | Public key of the account that cosigned (approved) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
+
+**When `approved` is returned**: the transaction must be confirmed, and the confirmed transaction must have the same structure as the QSL card a conforming client rebuilds in §3.4. That is: (1) it is an aggregate bonded transaction; (2) it has exactly two embedded transactions, both transfer transactions that send no mosaics; (3) the one with a message (the QSL data) is signed by the aggregate's signer (the issuing account) and addressed to the address of the other one's signer (the approving account); and (4) the one without a message (the acknowledgement) is signed by an approving account different from the issuing account and addressed to the issuing account's address. The two are told apart by role, not position. Because the approving account is a signer of an embedded transaction in a confirmed aggregate, SYMBOL consensus guarantees that it cosigned. A confirmed transaction that does not meet these conditions gets `409`, so that a transaction confirmed by a single account is never reported as "approved" (security-review finding on TODO-031). `data` is decoded leniently: content that does not meet the constraints of §2 is still returned as it is on-chain.
+
+`data.fromCallsign` and `data.toCallsign` are the issuer's own claim; this API does not verify them. What the chain attests is that the two accounts `issuerPublicKey` and `approverPublicKey` signed `data`.
 
 **Response example (awaiting approval)**
 
@@ -281,6 +288,8 @@ The authentication headers of §1.1 are mandatory in the `AUTH_MODE=required` ph
   "aggregateTransactionHash": "8F3A...E1",
   "state": "approved",
   "confirmedAtHeight": "1234567",
+  "issuerPublicKey": "3B6A...DA29",
+  "approverPublicKey": "9A49...6B24",
   "data": {
     "fromCallsign": "JA1ZZZ",
     "toCallsign": "JA2YYY",
@@ -440,7 +449,7 @@ On error, every endpoint returns JSON in the following form.
 | 4xx (from `SYMBOL REST`) | After passing symqsl's validation, the Symbol REST Gateway judged the signature or contents invalid (e.g. the signature does not match the data, the fee is insufficient) |
 | 404 | The given transaction hash does not exist (for `GET /qsl/:hash/pending`: it does not exist as a pending transaction, including when already approved or expired). Or, in `POST /accounts/:challengeId/confirm`, the challenge does not exist or has already been used (§3.7) |
 | 401 | In the `AUTH_MODE=required` phase, the §1.1 authentication headers are missing or invalid, or the request was judged a replay (expired or duplicate nonce). Does not occur in the default `observation` phase |
-| 409 | In `POST /accounts`, the public key is already registered as an active account (§3.6). Or, in `POST /qsl`, a request with the same `hashLockTransactionHash` is being processed (§3.3). Or, in `GET /qsl/:hash/pending`, the pending transaction is not shaped like a QSL card (two embedded transactions, exactly one with a message) (§3.8) |
+| 409 | In `POST /accounts`, the public key is already registered as an active account (§3.6). Or, in `POST /qsl`, a request with the same `hashLockTransactionHash` is being processed (§3.3). Or, in `GET /qsl/:hash/pending`, the pending transaction is not shaped like a QSL card (two embedded transactions, exactly one with a message) (§3.8). Or, in `GET /qsl/:hash`, the confirmed transaction is not shaped like a QSL card (§3.5) |
 | 410 | In `POST /accounts/:challengeId/confirm`, the challenge has expired (§3.7) |
 | 429 | A rate limit was exceeded (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 requests per 60 seconds; `GET /qsl/pending` has its own per-client-IP budget plus the server-wide `PENDING_LIST_PER_MINUTE`) |
 | 502 | Failure to connect to the Symbol REST Gateway, a timeout, or another unexpected error |
@@ -492,3 +501,4 @@ sequenceDiagram
 | 2026-10-09 | `external-design.md` 0.9.1 | First English translation (TODO-042). The Japanese change history (§6 of the original) is not translated |
 | 2026-10-10 | `external-design.md` 0.9.2 | Followed 0.9.2 (sequence diagram `...`); preamble wording on what is reproduced verbatim corrected |
 | 2026-10-10 | `external-design.md` 0.9.3 | Followed 0.9.3 (read-only browser page in the endpoint list) |
+| 2026-10-10 | `external-design.md` 0.10.0 | Followed 0.10.0 (§3.5 shape check, `409` and the two public-key fields; §4 409; security headers in §1; `/` row moved to the end of the endpoint list) |

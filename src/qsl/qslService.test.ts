@@ -1,4 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import type { AddressInfo } from 'node:net';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../symbol/restClient.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../symbol/restClient.js')>()),
+  getTransactionStatus: vi.fn(),
+  getConfirmedTransaction: vi.fn(),
+}));
+
+const { getTransactionStatus, getConfirmedTransaction } = await import('../symbol/restClient.js');
+const { createApp } = await import('../app.js');
+import type { Address } from 'symbol-sdk/symbol';
 import { getFacade } from '../../client/facade.js';
 import {
   accountFromPrivateKey,
@@ -10,7 +21,8 @@ import { encodeQslMessage } from './message.js';
 import {
   InvalidQslSubmissionError,
   assertConsistentQslSubmission,
-  extractQslData,
+  NotAQslCardError,
+  extractConfirmedQslCard,
   type CreateQslCardInput,
   type SubmissionContext,
 } from './qslService.js';
@@ -26,60 +38,168 @@ const SAMPLE_QSL_DATA: QslCardData = {
   rstReceived: '599',
 };
 
-/**
- * Builds a fixture matching the real Symbol REST Gateway's confirmed-transaction JSON shape for an
- * aggregate with two embedded transfers: a message-bearing one (the QSL data, from the sender) and
- * a message-less one (the recipient's zero-value acknowledgement) — see
- * `client/transactionBuilder.ts`'s `buildQslAggregateBonded` for why there are two.
- */
-function confirmedAggregateFixture(qslData: QslCardData): Record<string, unknown> {
-  const messageHex = Buffer.from(encodeQslMessage(qslData)).toString('hex');
-  return {
-    transaction: {
-      transactions: [
-        { transaction: { message: messageHex } },
-        { transaction: {} }, // the acknowledgement transfer: no `message` field at all, like the real REST gateway
-      ],
-    },
-  };
+const ISSUER = accountFromPrivateKey(getFacade(), '1'.repeat(64));
+const APPROVER = accountFromPrivateKey(getFacade(), '2'.repeat(64));
+const OTHER = accountFromPrivateKey(getFacade(), '3'.repeat(64));
+
+function addressHexOf(account: ReturnType<typeof accountFromPrivateKey>): string {
+  const address = getFacade().network.publicKeyToAddress(account.publicKey) as { bytes: Uint8Array };
+  return Buffer.from(address.bytes).toString('hex').toUpperCase();
 }
 
-describe('extractQslData', () => {
-  it('finds the message-bearing embedded transfer among the two and decodes it', () => {
-    const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA);
-    expect(extractQslData(fixture)).toEqual(SAMPLE_QSL_DATA);
+type EmbeddedFixture = Record<string, unknown>;
+
+/**
+ * Builds a fixture matching the Symbol REST Gateway's confirmed-transaction JSON for an aggregate
+ * shaped like `client/transactionBuilder.ts`'s `createQslAggregate`: the QSL data transfer
+ * (issuer -> approver, with the message) and the approver's zero-value acknowledgement (approver ->
+ * issuer, no `message` field at all, like the real gateway). `edit` lets a test forge variations.
+ */
+function confirmedAggregateFixture(
+  qslData: QslCardData,
+  edit: (parts: { aggregate: Record<string, unknown>; data: EmbeddedFixture; ack: EmbeddedFixture }) => void = () =>
+    undefined,
+): Record<string, unknown> {
+  const data: EmbeddedFixture = {
+    type: 16724,
+    signerPublicKey: ISSUER.publicKey.toString(),
+    recipientAddress: addressHexOf(APPROVER),
+    message: Buffer.from(encodeQslMessage(qslData)).toString('hex').toUpperCase(),
+    mosaics: [],
+  };
+  const ack: EmbeddedFixture = {
+    type: 16724,
+    signerPublicKey: APPROVER.publicKey.toString(),
+    recipientAddress: addressHexOf(ISSUER),
+    mosaics: [],
+  };
+  const aggregate: Record<string, unknown> = { type: 16961, signerPublicKey: ISSUER.publicKey.toString() };
+  edit({ aggregate, data, ack });
+  aggregate.transactions ??= [{ transaction: data }, { transaction: ack }];
+  return { transaction: aggregate };
+}
+
+describe('extractConfirmedQslCard', () => {
+  it('decodes a genuine card and reports both accounts', () => {
+    expect(extractConfirmedQslCard(confirmedAggregateFixture(SAMPLE_QSL_DATA))).toEqual({
+      data: SAMPLE_QSL_DATA,
+      issuerPublicKey: ISSUER.publicKey.toString(),
+      approverPublicKey: APPROVER.publicKey.toString(),
+    });
   });
 
   it('works regardless of which position the message-bearing transfer is in', () => {
-    const messageHex = Buffer.from(encodeQslMessage(SAMPLE_QSL_DATA)).toString('hex');
-    const fixture = {
-      transaction: {
-        transactions: [{ transaction: {} }, { transaction: { message: messageHex } }],
+    const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ aggregate, data, ack }) => {
+      aggregate.transactions = [{ transaction: ack }, { transaction: data }];
+    });
+    expect(extractConfirmedQslCard(fixture).data).toEqual(SAMPLE_QSL_DATA);
+  });
+
+  it('accepts base32 recipient addresses as well as raw hex', () => {
+    const facade = getFacade();
+    const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ data, ack }) => {
+      data.recipientAddress = (facade.network.publicKeyToAddress(APPROVER.publicKey) as Address).toString();
+      ack.recipientAddress = (facade.network.publicKeyToAddress(ISSUER.publicKey) as Address).toString();
+    });
+    expect(extractConfirmedQslCard(fixture).data).toEqual(SAMPLE_QSL_DATA);
+  });
+
+  const forgeries: [string, Parameters<typeof confirmedAggregateFixture>[1], string][] = [
+    [
+      'a single account confirming an aggregate complete',
+      ({ aggregate }) => (aggregate.type = 16705),
+      'not an aggregate bonded transaction',
+    ],
+    [
+      'only the message-bearing transfer',
+      ({ aggregate, data }) => (aggregate.transactions = [{ transaction: data }]),
+      '1 embedded transactions',
+    ],
+    [
+      'a third embedded transaction',
+      ({ aggregate, data, ack }) =>
+        (aggregate.transactions = [{ transaction: data }, { transaction: ack }, { transaction: ack }]),
+      '3 embedded transactions',
+    ],
+    ['no message anywhere', ({ data }) => delete data.message, '0 embedded transfers with a message'],
+    [
+      'a message on both transfers',
+      ({ data, ack }) => (ack.message = data.message),
+      '2 embedded transfers with a message',
+    ],
+    [
+      'the issuer signing the acknowledgement too',
+      ({ ack }) => {
+        ack.signerPublicKey = ISSUER.publicKey.toString();
+        ack.recipientAddress = addressHexOf(ISSUER);
       },
-    };
-    expect(extractQslData(fixture)).toEqual(SAMPLE_QSL_DATA);
+      'not signed by a second account',
+    ],
+    [
+      'the QSL data transfer signed by someone other than the aggregate signer',
+      ({ data }) => (data.signerPublicKey = OTHER.publicKey.toString()),
+      'not signed by the issuer',
+    ],
+    [
+      'the QSL data sent to a third account',
+      ({ data }) => (data.recipientAddress = addressHexOf(OTHER)),
+      'not addressed to the approving account',
+    ],
+    [
+      'the acknowledgement sent to a third account',
+      ({ ack }) => (ack.recipientAddress = addressHexOf(OTHER)),
+      'not addressed to the issuer',
+    ],
+    ['an embedded transaction that is not a transfer', ({ ack }) => (ack.type = 16712), 'not a transfer'],
+    [
+      'a transfer that moves mosaics',
+      ({ ack }) => (ack.mosaics = [{ id: '72C0212E67A08BCE', amount: '1000000' }]),
+      'moves mosaics',
+    ],
+    [
+      'a malformed recipient address',
+      ({ data }) => (data.recipientAddress = 'not-an-address'),
+      'malformed recipient address',
+    ],
+  ];
+  it.each(forgeries)('rejects %s with NotAQslCardError (409)', (_name, edit, reason) => {
+    const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, edit);
+    expect(() => extractConfirmedQslCard(fixture)).toThrow(NotAQslCardError);
+    expect(() => extractConfirmedQslCard(fixture)).toThrow(reason);
+  });
+});
+
+describe('GET /qsl/:hash (confirmed)', () => {
+  async function lookUp(confirmed: Record<string, unknown>) {
+    vi.mocked(getTransactionStatus).mockResolvedValue({ group: 'confirmed', height: '42' } as never);
+    vi.mocked(getConfirmedTransaction).mockResolvedValue(confirmed);
+    const server = createApp({ accountRegistryDbPath: ':memory:' }).listen(0);
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/qsl/${'a'.repeat(64)}`);
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    } finally {
+      server.close();
+    }
+  }
+
+  it('reports a genuine card as approved, with both accounts', async () => {
+    const { status, body } = await lookUp(confirmedAggregateFixture(SAMPLE_QSL_DATA));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      state: 'approved',
+      confirmedAtHeight: '42',
+      data: SAMPLE_QSL_DATA,
+      issuerPublicKey: ISSUER.publicKey.toString(),
+      approverPublicKey: APPROVER.publicKey.toString(),
+    });
   });
 
-  it('throws a clear error when no embedded transaction has a message', () => {
-    const fixture = {
-      transaction: { transactions: [{ transaction: {} }, { transaction: {} }] },
-    };
-    expect(() => extractQslData(fixture)).toThrow('0 embedded transfers with a message');
-  });
-
-  it('throws a clear error when more than one embedded transaction has a message', () => {
-    const messageHex = Buffer.from(encodeQslMessage(SAMPLE_QSL_DATA)).toString('hex');
-    const fixture = {
-      transaction: {
-        transactions: [{ transaction: { message: messageHex } }, { transaction: { message: messageHex } }],
-      },
-    };
-    expect(() => extractQslData(fixture)).toThrow('2 embedded transfers with a message');
-  });
-
-  it('throws when there are no embedded transactions at all', () => {
-    const fixture = { transaction: { transactions: [] } };
-    expect(() => extractQslData(fixture)).toThrow('0 embedded transfers with a message');
+  it('answers 409 rather than "approved" for a single-signer forgery', async () => {
+    const forged = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ aggregate }) => (aggregate.type = 16705));
+    const { status, body } = await lookUp(forged);
+    expect(status).toBe(409);
+    expect(body.state).toBeUndefined();
   });
 });
 

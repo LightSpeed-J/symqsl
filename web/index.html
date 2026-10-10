@@ -23,7 +23,7 @@
         <h2 id="lookup-heading">QSLカードの参照 / Look up a QSL card</h2>
         <form id="lookup-form">
           <label for="lookup-hash"
-            >QSLカードのID（トランザクションハッシュ、64桁の16進数） / Card ID (64 hex digits)</label
+            >QSLカードのID（トランザクションハッシュ、64桁の16進数） / Card ID (transaction hash, 64 hex digits)</label
           >
           <input
             id="lookup-hash"
@@ -39,9 +39,11 @@
       </section>
 
       <section aria-labelledby="pending-heading">
-        <h2 id="pending-heading">自分宛ての承認待ち / Cards awaiting your approval</h2>
+        <h2 id="pending-heading">このアドレスが関わる承認待ち / Pending cards involving this address</h2>
         <form id="pending-form">
-          <label for="pending-address">自局のSYMBOLアドレス（39文字） / Your SYMBOL address (39 characters)</label>
+          <label for="pending-address"
+            >SYMBOLアドレス（39文字、ハイフン区切りも可） / SYMBOL address (39 characters, hyphens allowed)</label
+          >
           <input
             id="pending-address"
             name="address"
@@ -53,9 +55,11 @@
           <button type="submit">一覧 / List</button>
         </form>
         <p class="note">
-          ここに表示される内容は検証されていません。承認する前に、必ずCLIの<code>approve</code>で確認してください（CLIは、承認対象がQSLカード以外を含まないことを検証します）。一覧は取りこぼしがありうるベストエフォートです。
-          / Entries shown here are NOT verified. Always approve with the CLI's <code>approve</code>, which checks that
-          the card contains nothing but a QSL card. The list is best-effort and may be incomplete.
+          このアドレス宛てのカードだけでなく、このアドレスが発行したカードや、第三者が作ったQSLカード風の記録も表示されます。ここに表示される内容は検証されていません。承認する前に、必ずCLIの<code>approve</code>で確認してください（CLIは、承認対象が自局宛てのQSLカードだけを含むことを検証します）。一覧は取りこぼしがありうるベストエフォートです。
+          / This lists not only cards addressed to this address but also cards it issued and QSL-like entries made by
+          third parties. Entries shown here are NOT verified. Always approve with the CLI's <code>approve</code>, which
+          checks that the card is nothing but a QSL card addressed to you. The list is best-effort and may be
+          incomplete.
         </p>
         <div id="pending-result" aria-live="polite"></div>
       </section>

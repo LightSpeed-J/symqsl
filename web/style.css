@@ -7,6 +7,7 @@
   --accent: #0b57d0;
   --warn-bg: #fff4e5;
   --warn-fg: #6b3e00;
+  --error: #c5221f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -17,6 +18,7 @@
     --accent: #8ab4f8;
     --warn-bg: #3a2a12;
     --warn-fg: #f6d19b;
+    --error: #f28b82;
   }
 }
 * {
@@ -61,6 +63,10 @@ button {
   color: var(--bg);
   cursor: pointer;
 }
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
 .note {
   color: var(--muted);
   font-size: 0.9rem;
@@ -72,7 +78,7 @@ button {
   color: var(--warn-fg);
 }
 .error {
-  color: #d93025;
+  color: var(--error);
 }
 table {
   border-collapse: collapse;

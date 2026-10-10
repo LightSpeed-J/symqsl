@@ -42,6 +42,12 @@ export interface QslCardView {
   /** Block height at which the card was confirmed on-chain, present only once approved. */
   confirmedAtHeight?: string;
   data?: QslCardData;
+  /** Public key (uppercase hex) of the account that signed the card, present only once approved.
+   * This — not `data.fromCallsign`, which is self-declared — is what the chain attests. */
+  issuerPublicKey?: string;
+  /** Public key (uppercase hex) of the account that cosigned (approved) the card, present only once
+   * approved. `data.toCallsign` is likewise self-declared by the issuer. */
+  approverPublicKey?: string;
 }
 
 /**

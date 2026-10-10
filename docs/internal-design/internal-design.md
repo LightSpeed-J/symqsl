@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.10.0 |
-| 最終更新日 | 2026-10-09 |
+| バージョン | 0.11.0 |
+| 最終更新日 | 2026-10-10 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -16,7 +16,7 @@
 ```
 src/
   config.ts            環境変数の読み込み
-  app.ts               Expressアプリの組み立て、エラーハンドラ、認証・レート制限の配線
+  app.ts               Expressアプリの組み立て、エラーハンドラ、認証・レート制限の配線、全レスポンスのセキュリティヘッダー、閲覧用Webページの静的配信（APIルーティングの後）
   index.ts             サーバー起動エントリポイント
   http/
     signatureBase.ts     RFC 9421署名対象文字列の構築（client/も利用、純粋関数）
@@ -35,6 +35,7 @@ src/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクションの取得を含む）
     networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
     transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証（symbol-sdk非依存、§6.2参照）
+    address.ts               公開鍵からのアドレス算出（SHA3-256＋RIPEMD-160、node:crypto）と、16進・base32表記のアドレスの正規化（symbol-sdk非依存、§6.4参照）
   auth/
     ed25519.ts              node:cryptoによるEd25519署名検証（§7参照）
     headerParser.ts          固定サブセットのSignature-Input/Signature/Content-Digestパーサー
@@ -55,8 +56,15 @@ client/
   keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック（§6.5参照）
-  cli.ts                  エントリポイント（create/approve/get/registerサブコマンド）
+  cli.ts                  エントリポイント（create/approve/pending/get/registerサブコマンド）
   tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`を含めてrootDirを repo root にする）
+  webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
+
+web/                    閲覧専用のWebページ（TODO-031）。ビルド不要・依存パッケージ無しの素のES Module。サーバーが`/`で配信する（`WEB_UI_ENABLED`）
+  index.html              ページ本体（インラインスクリプト無し。CSPで`script-src 'self'`に限定）
+  app.js                  `GET /qsl/:hash`・`GET /qsl/pending`の呼び出しと表示（表示はtextContentのみ。古い応答による上書きを防ぐ）
+  display.js              表示用の純粋関数（`displaySafe`: client/displaySafe.tsと同じ規則に加えて改行もエスケープ、`decodeMessage`: 表示専用の寛容な復号）
+  style.css               スタイル（ライト・ダーク両対応）
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -74,7 +82,7 @@ client/
 | state | 意味 | 判定条件（`qslService.getQslCard`） |
 |---|---|---|
 | `awaiting_approval` | 承認待ち | `transactionStatus.group` が `unconfirmed` または `partial` |
-| `approved` | 承認済み・確定 | `transactionStatus.group` が `confirmed` |
+| `approved` | 承認済み・確定 | `transactionStatus.group` が `confirmed`、かつ確定済みトランザクションがQSLカードの形（§6.4）。形が違えば状態を返さず409 |
 | `rejected_or_expired` | 却下または期限切れ | `transactionStatus.group` が `failed` |
 
 ## 3. メッセージ変換規約（`qsl/message.ts`）
@@ -157,7 +165,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 ### 6.4 `getQslCard(aggregateTransactionHash)`
 
-`getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractQslData`でデコードする。`extractQslData`は確定済みアグリゲートトランザクションのJSON構造（`transaction.transactions[*].transaction.message`）に依存する。アグリゲートは2本の埋め込み転送を持つ（§4参照: QSLデータ用とメッセージ無しの確認応答用）ため、`extractQslData`は**メッセージを持つ埋め込みトランザクションを検索**して使う（固定位置`[0]`を仮定しない）。メッセージ付きの埋め込みがちょうど1本でない場合は例外を送出する。
+`getTransactionStatus`の結果で分岐し、`confirmed`の場合のみ`getConfirmedTransaction`で本体を取得して`extractConfirmedQslCard`で検証・デコードする。`extractConfirmedQslCard`は、確定済みトランザクションが§4の`createQslAggregate`と同じ構造であることを確かめる（外部設計書3.5節の条件(1)〜(4)）。アグリゲートボンデッドであること、埋め込みがちょうど2本の転送でモザイクを送らないこと、メッセージ付きの1本（QSLデータ）の署名者がアグリゲートの署名者S（発行アカウント）で宛先がもう1本の署名者R（承認アカウント）のアドレスであること、メッセージ無しの1本（確認応答）の署名者RがSと異なり宛先がSのアドレスであること。2本は**役割で区別**する（固定位置を仮定しない）。アドレスは`symbol/address.ts`で公開鍵から算出し（ネットワークバイトはQSLデータの宛先アドレスの先頭バイトを使う。チェーンは自ネットワークのアドレスしか確定させない）、REST Gatewayが返す表記が16進（48桁）・base32（39文字）のどちらでも比較できるよう正規化する。満たさない場合は`NotAQslCardError`（409）を送出する。この検証が無いと、1つのアカウントだけで、QSLカード風の転送を1本含むアグリゲート（コンプリートを含む）を確定させ、「承認済み」と表示させることができた（TODO-031のセキュリティレビュー指摘、High）。Rが確定済みアグリゲートの埋め込みの署名者であることからRのコサインはコンセンサスが保証するため、コサイン一覧は確かめない。結果の`QslCardView`には`issuerPublicKey`（S）・`approverPublicKey`（R）を含める。メッセージの復号は寛容な`decodeQslMessage`を使う（読み取り経路はチェーン上の内容をそのまま返す）。
 
 ### 6.5 CLIの支出上限チェック（`client/spendingLimits.ts`）
 
@@ -237,7 +245,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 ## 9. テスト方針
 
-- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`auth/`配下の各モジュールの純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換・署名検証ロジック）をvitestで単体テストしている。`qslService.ts`の`extractQslData`も、実際のSymbol REST Gatewayのconfirmed transaction JSON形状を模したfixtureを使い、ネットワーク非依存で単体テストしている（`qslService.test.ts`）。テスト容易性のため`extractQslData`はexportしている。
+- 現状は`qsl/message.ts`・`routes/validation.ts`・`client/adif.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`auth/`配下の各モジュールの純粋関数（ネットワークI/Oを伴わないエンコード/デコード・入力検証・ADIF変換・署名検証ロジック）をvitestで単体テストしている。`qslService.ts`の`extractConfirmedQslCard`も、実際のSymbol REST Gatewayのconfirmed transaction JSON形状を模したfixture（アドレスは`symbol-sdk`で算出）を使い、ネットワーク非依存で単体テストしている（`qslService.test.ts`）。正規のカード（2本の順序の入れ替え、base32表記のアドレスを含む）を受け入れ、12種類の偽造（アグリゲートコンプリート、埋め込みの本数違い、メッセージの本数違い、発行アカウントによる確認応答の署名、宛先違い、転送以外、モザイクの送付、不正なアドレス）を409で拒否することと、`GET /qsl/:hash`のルート経由の200・409を確かめる。テスト容易性のため`extractConfirmedQslCard`はexportしている。`src/symbol/address.test.ts`は、公開鍵からのアドレス算出が`symbol-sdk`と一致することを確かめる。`client/webDisplay.test.ts`は、`web/display.js`の`displaySafe`がCLIの`displaySafe`と同じテストベクトルで同じ結果を返すこと（改行のエスケープだけが異なること）と、`decodeMessage`が復号できない入力で`undefined`を返すことを確かめる。Webページの画面操作（フォーム送信・表示）は自動テストの対象外である（`src/app.test.ts`は配信とヘッダーだけを確かめる）。
 - 例外として、`client/transactionBuilder.ts`の`buildQslAggregateBonded`が生成するトランザクションの**構造**（署名者の組み合わせ）はネットワーク非依存でオフライン検証可能かつ、セキュリティ上の重大な前提（相手局が必須コサイン者であること）を将来にわたって保証する価値が高いため、`client/transactionBuilder.test.ts`として単体テスト対象にしている。実際の署名・アナウンス自体（ネットワーク通信を伴う部分）はテスト対象外のまま。
 - `symbol/`層・`qslService.ts`・`client/`配下のトランザクション構築・署名・fetch呼び出しはSYMBOLテストネットへの実通信を伴う（または伴うコードと密結合している）ため、自動テストの対象外としており、動作確認は実際のテストネットノードに対して手動で行う（[技術者向けの文書](../technical-guide/technical-guide.md)参照）。将来的にRESTクライアントをモック化した統合テストの追加を検討する。
 - `src/auth/**`のテストは`node:crypto`が生成するEd25519キーペアのみを使い、`symbol-sdk`を一切importしない（§1・§7.3で述べた「サーバーは`symbol-sdk`に依存しない」という不変条件を、テストコードでも崩さないため）。`client/httpSignature.test.ts`は逆に`symbol-sdk`（`accountFromPrivateKey`）で署名を作り、`src/auth/requestVerifier.ts`の実際の検証関数に通すことで、クライアント・サーバー間の相互運用性（署名フォーマットの一致）を検証している。`src/app.test.ts`には、`req.path`ではなく`req.originalUrl`から`@path`を組み立てていることを保証する統合テスト（実際にマウントされたルートへ、本物の署名付きリクエストを送る）がある（§7.1参照）。
@@ -267,6 +275,7 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 
 - **ESLint**（`eslint.config.js`）: [`typescript-eslint`](https://typescript-eslint.io/)の`recommendedTypeChecked`＋`stylisticTypeChecked`（型情報を使った規則セット）を採用。`any`の暗黙的な混入、Promiseの誤用、非nullish合体演算子の未使用等、LLMレビューだけでは見落としやすい機械的にチェック可能な項目をここで担保する。lintのみに使う`tsconfig.eslint.json`（`noEmit`、`src/`・`client/`両方とテストファイルを含む）を使用し、ビルド用の`tsconfig.json`・`client/tsconfig.json`には影響しない。
 - **Prettier**（`.prettierrc.json`）: フォーマット（改行・引用符・末尾カンマ等）の一貫性を機械的に強制する。対象はソースコード（TypeScript）のみで、プロジェクト文書（Markdown）は対象外（`.prettierignore`で`*.md`を除外。文書は表組みの整形等、人手による意図的な体裁を優先する）。
+- 閲覧用のWebページ（`web/**/*.js`）は素のJavaScriptで、型検査の対象外である。ESLintはコア規則（`js.configs.recommended`）とブラウザのグローバル変数の定義だけを適用し、`typescript-eslint`の型情報を使った規則（Promiseの誤用等）は適用されない。Prettierの対象には含まれる。重複する表示ロジックは`client/webDisplay.test.ts`で補う。
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
 
 ### 11.2 `typescript-eslint`とTypeScript 7系の非互換について
@@ -291,3 +300,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.8.0 | 2026-10-08 | リソース枯渇対策（R7・TODO-015）と支出上限チェック（R8・TODO-016）を反映。§1のモジュール構成図に`symbol/transactionPayload.ts`・`routes/concurrencyLimiter.ts`・`client/spendingLimits.ts`を追加。§6.2を検証・中継の2関数構成に改め、事前検証（手順0）、処理中の重複リクエストの拒否、同時実行数の上限（全体・署名者ごと）を追記。新規§6.5を追加。§8・§9に新しいエラークラスとテストを追記 |
 | 0.9.0 | 2026-10-09 | 承認前の内容確認（リスクR9・TODO-032）を反映。§4に`verifyPendingQslCard`、組み立て直してハッシュを照合する方式の理由、メッセージの厳密な復号（作成側の同じ検証を含む）を追記。§6.2に、REST呼び出しのタイムアウトと、確定待ちで404・タイムアウトを許容する処理（TODO-034）を追記。§6.3を更新し、新規§6.6`getPendingQslCard`を追加。§1・§9を更新 |
 | 0.10.0 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）を反映。§4のデッドラインの説明を更新し、§6.2の事前検証を12項目に、新規§6.7`listPendingQslCards`を追加。§9にテストを追記 |
+| 0.11.0 | 2026-10-10 | 閲覧用のWebページ（TODO-031）とそのレビュー指摘を反映。§1に`web/`・`symbol/address.ts`・`client/webDisplay.test.ts`を追加し、`app.ts`の責務（全レスポンスのセキュリティヘッダー、静的配信の位置）を追記。§6.4を、確定済みトランザクションの形状検証（`extractConfirmedQslCard`）と2つの公開鍵の返却に改訂。§9にテストを、§11.1に`web/`のlintの範囲を追記 |

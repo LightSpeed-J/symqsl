@@ -29,6 +29,7 @@ export const TRANSACTION_TYPE = {
   aggregateComplete: 0x4141,
   aggregateBonded: 0x4241,
   hashLock: 0x4148,
+  transfer: 0x4154,
 } as const;
 
 // Hash lock body: mosaic id (8), amount (8), duration (8), then the locked hash.

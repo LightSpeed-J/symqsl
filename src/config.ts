@@ -21,6 +21,16 @@ function trustProxyEnv(): string | number | undefined {
   return /^\d+$/.test(raw) ? Number(raw) : raw;
 }
 
+/** Exactly "true" or "false" (any case): a typo such as "0" or "no" must not silently leave a feature on. */
+function booleanEnv(name: string, fallback: boolean): boolean {
+  const raw = envOr(name, String(fallback));
+  const normalized = raw.toLowerCase();
+  if (normalized !== 'true' && normalized !== 'false') {
+    throw new Error(`${name} must be "true" or "false" (got "${raw}")`);
+  }
+  return normalized === 'true';
+}
+
 function assertAuthMode(value: string): 'observation' | 'required' {
   if (value !== 'observation' && value !== 'required') {
     throw new Error(`AUTH_MODE must be "observation" or "required" (got "${value}")`);
@@ -63,7 +73,7 @@ export const config = {
   // ~63 Symbol node requests), so the node load stays bounded regardless of how many IPs call it.
   pendingListPerMinute: positiveIntegerEnv('PENDING_LIST_PER_MINUTE', 20),
   // Serves the read-only browser UI in web/ at "/" (TODO-031). "false" turns it off (API only).
-  webUiEnabled: envOr('WEB_UI_ENABLED', 'true') !== 'false',
+  webUiEnabled: booleanEnv('WEB_UI_ENABLED', true),
 };
 
 // The CLI client refuses hash lock durations outside 1440-5760 blocks by default (risk R8 /
