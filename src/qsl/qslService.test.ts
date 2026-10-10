@@ -53,7 +53,8 @@ type EmbeddedFixture = Record<string, unknown>;
  * Builds a fixture matching the Symbol REST Gateway's confirmed-transaction JSON for an aggregate
  * shaped like `client/transactionBuilder.ts`'s `createQslAggregate`: the QSL data transfer
  * (issuer -> approver, with the message) and the approver's zero-value acknowledgement (approver ->
- * issuer, no `message` field at all, like the real gateway). `edit` lets a test forge variations.
+ * issuer, no `message` field at all — assumed to match the real gateway, pending live check (11) in
+ * TODO-002). `edit` lets a test forge variations.
  */
 function confirmedAggregateFixture(
   qslData: QslCardData,
@@ -155,6 +156,21 @@ describe('extractConfirmedQslCard', () => {
       'a transfer that moves mosaics',
       ({ ack }) => (ack.mosaics = [{ id: '72C0212E67A08BCE', amount: '1000000' }]),
       'moves mosaics',
+    ],
+    [
+      'a message that is not JSON',
+      ({ data }) => (data.message = '00' + Buffer.from('{').toString('hex')),
+      'not QSL card data',
+    ],
+    [
+      'a JSON message that is not an object',
+      ({ data }) => (data.message = '00' + Buffer.from('42').toString('hex')),
+      'not QSL card data',
+    ],
+    [
+      'a JSON object missing required fields',
+      ({ data }) => (data.message = '00' + Buffer.from('{"fromCallsign":"JA1ZZZ"}').toString('hex')),
+      'not QSL card data',
     ],
     [
       'a malformed recipient address',

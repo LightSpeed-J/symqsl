@@ -30,7 +30,7 @@ import {
   verifyTransactionSignature,
   type ParsedTransactionPayload,
 } from '../symbol/transactionPayload.js';
-import { decodeQslMessage } from './message.js';
+import { decodeQslMessage, isQslCardData } from './message.js';
 import type { PendingQslCardView, QslCardData, QslCardView } from './types.js';
 
 export interface CreateQslCardInput {
@@ -480,8 +480,9 @@ interface ConfirmedEmbeddedTransfer {
  *
  * R being an embedded signer of a *confirmed* aggregate already proves R cosigned it (consensus
  * rejects an aggregate missing a required cosignature), so the cosignature list isn't re-checked.
- * The two transfers are told apart by role, not position. The card data itself is decoded leniently
- * ({@link decodeQslMessage}): this read path reports whatever the two accounts agreed to.
+ * The two transfers are told apart by role, not position. The card data is decoded leniently
+ * ({@link decodeQslMessage}, so not held to the approval-time rules) but must still have the
+ * {@link isQslCardData} shape.
  */
 export function extractConfirmedQslCard(
   confirmedTransactionJson: Record<string, unknown>,
@@ -538,8 +539,17 @@ export function extractConfirmedQslCard(
   if (acknowledgementRecipient !== publicKeyToAddressHex(issuer, networkByte)) {
     throw notAQslCard('the acknowledgement transfer is not addressed to the issuer');
   }
+  let data: unknown;
+  try {
+    data = decodeQslMessage(dataTransfer.message as string);
+  } catch {
+    data = undefined;
+  }
+  // Two-party but not QSL data at all (bad JSON, not an object, non-string fields): still not a
+  // symqsl card, so 409 rather than a 502 or an "approved" card whose `data` breaks its type.
+  if (!isQslCardData(data)) throw notAQslCard('the message is not QSL card data');
   return {
-    data: decodeQslMessage(dataTransfer.message as string),
+    data,
     issuerPublicKey: issuer.toUpperCase(),
     approverPublicKey: approver.toUpperCase(),
   };
