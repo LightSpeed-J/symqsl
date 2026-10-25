@@ -205,6 +205,7 @@ const LOCK_EXPIRY_MARGIN_MS = 600_000n;
 function assertDeadlinesWorkable(
   hashLock: ParsedTransactionPayload,
   aggregate: ParsedTransactionPayload,
+  lockDurationBlocks: bigint,
   context: SubmissionContext,
 ): void {
   const now = context.networkTimeMs;
@@ -222,7 +223,7 @@ function assertDeadlinesWorkable(
   }
   // For a resubmission this bound only loosens as time passes; the aggregate was checked against the
   // lock's lifetime when it was first submitted.
-  if (aggregate.deadline > now + context.hashLockDurationBlocks * blockGenerationTargetMs - LOCK_EXPIRY_MARGIN_MS) {
+  if (aggregate.deadline > now + lockDurationBlocks * blockGenerationTargetMs - LOCK_EXPIRY_MARGIN_MS) {
     throw new InvalidQslSubmissionError(
       'signedAggregatePayload deadline is not at least 10 minutes before the hash lock nominally expires',
     );
@@ -348,12 +349,18 @@ export function assertConsistentQslSubmission(
   if (lock.mosaicId !== context.currencyMosaicId) {
     throw new InvalidQslSubmissionError('signedHashLockPayload does not lock the network currency mosaic');
   }
-  if (lock.amount !== context.hashLockAmountMicroXym || lock.durationBlocks !== context.hashLockDurationBlocks) {
+  // A lock already on-chain (a resubmission, possibly via another server) can no longer change, and
+  // its fee no longer matters: refusing it over this server's config or today's minimum fee would
+  // only block recovery of the bond (security-critic finding, round 3).
+  if (
+    !context.hashLockConfirmed &&
+    (lock.amount !== context.hashLockAmountMicroXym || lock.durationBlocks !== context.hashLockDurationBlocks)
+  ) {
     throw new InvalidQslSubmissionError(
       'signedHashLockPayload amount/duration do not match the hash lock parameters from GET /network/params',
     );
   }
-  if (hashLock.fee < BigInt(hashLock.bytes.length) * context.minFeeMultiplier) {
+  if (!context.hashLockConfirmed && hashLock.fee < BigInt(hashLock.bytes.length) * context.minFeeMultiplier) {
     throw new InvalidQslSubmissionError('signedHashLockPayload fee is below the network minimum for its size');
   }
   // Everything the node would only judge after the lock confirmed — and so forfeit the bond over —
@@ -367,7 +374,7 @@ export function assertConsistentQslSubmission(
     );
   }
   assertQslAggregateShape(aggregate, context.maxMessageSize, context.network);
-  assertDeadlinesWorkable(hashLock, aggregate, context);
+  assertDeadlinesWorkable(hashLock, aggregate, lock.durationBlocks, context);
   if (hashLock.signerPublicKey !== aggregate.signerPublicKey) {
     throw new InvalidQslSubmissionError('signedHashLockPayload and signedAggregatePayload have different signers');
   }
@@ -442,6 +449,9 @@ async function announceAndConfirmHashLock(input: CreateQslCardInput): Promise<vo
   try {
     await waitForConfirmation(input.hashLockTransactionHash);
   } catch (error) {
+    // A `failed` status can also be recorded for a lock that confirmed in the meantime, e.g. when
+    // another server re-announced it just as it confirmed; the confirmed record decides (security-critic, round 3).
+    if (error instanceof TransactionFailedError && (await isConfirmed(input.hashLockTransactionHash))) return;
     if (error instanceof TransactionFailedError) {
       // On a first submission a failed lock never locked anything; the caller still keeps its file,
       // since only the chain can say for certain.
@@ -487,6 +497,14 @@ async function announceAggregate(input: CreateQslCardInput, retryDelayMs: number
 
 const AGGREGATE_ANNOUNCE_ATTEMPTS = 3;
 const AGGREGATE_ANNOUNCE_RETRY_MS = 2_000;
+
+async function isConfirmed(hash: string): Promise<boolean> {
+  try {
+    return (await getTransactionStatus(hash)).group === 'confirmed';
+  } catch {
+    return false;
+  }
+}
 
 const RESUBMIT_ADVICE =
   'resubmit the same signed payloads (CLI: resubmit) to complete the card without a new bond, until 1h before the approval deadline';

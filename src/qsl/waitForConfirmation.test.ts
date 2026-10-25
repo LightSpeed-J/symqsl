@@ -154,6 +154,16 @@ describe('relayQslCard after the hash lock confirmed (TODO-036, TODO-038)', () =
     expect(announcePartialTransaction).not.toHaveBeenCalled();
   });
 
+  it('lets a confirmed record win over a failed status recorded meanwhile (e.g. a re-announce by another server)', async () => {
+    vi.mocked(getTransactionStatus)
+      .mockReset()
+      .mockResolvedValueOnce({ group: 'failed', code: 'Failure_Core_Past_Deadline', hash: HASH })
+      .mockResolvedValueOnce({ group: 'confirmed', hash: HASH });
+    vi.mocked(announcePartialTransaction).mockResolvedValue(undefined);
+    await expect(relayQslCard(input, { retryDelayMs: 1 })).resolves.toBeDefined();
+    expect(announcePartialTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a failed hash lock as nothing locked', async () => {
     vi.mocked(getTransactionStatus)
       .mockReset()

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.8.0 |
+| バージョン | 0.9.0 |
 | 最終更新日 | 2026-10-25 |
 | 対象システム | symqsl |
 
@@ -74,6 +74,7 @@
 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）。対象: `client/transactionBuilder.ts`（`approvalWindowHours`）・`client/cli.ts`（`pending`）・`client/spendingLimits.ts`・`src/symbol/networkInfo.ts`（`getDeadlineLimits`・`getNetworkTimeMs`）・`src/symbol/restClient.ts`・`src/symbol/transactionPayload.ts`・`src/qsl/qslService.ts`（期限の事前検証、`listPendingQslCards`）・`src/routes/qsl.ts`・`src/routes/validation.ts`・`src/app.ts`・`src/config.ts`と各テスト、関連文書。コミット4accd40→3164b2a→f286eb6 | 3 | ラウンド1: Medium 4件・Low 3件。ラウンド2: Medium 1件・Low 5件。ラウンド3: Medium 1件・Low 1件。全ラウンドでCritical/High 0件、T1合格 | 0件 | ラウンド1・2のMedium（期限の上限のハードコード、一覧APIによるノードへの負荷の増幅、20件の打ち切りの無通知、`pending`の出力の未エスケープ、全体の呼び出し回数の上限の欠如）は修正済み。ラウンド3のMedium（1つの接続元で一覧APIのサーバー全体の枠を使い切れる。ラウンド2の修正で生じた）→[TODO-043](../../todo/TODO.md)、期限の余裕の比例化（Low）→TODO-035 (9) |
 | 2026-10-10 | 閲覧用のWebページ（TODO-031）。対象: 新規`web/`（`app.js`・`display.js`・`index.html`）・`src/app.ts`（CSP等のヘッダー、静的配信）・`src/config.ts`（`WEB_UI_ENABLED`）・`src/qsl/qslService.ts`（`getQslCard`の読み取り経路）。コミット692a5ff→e9ea491→c3c4ff1 | 2 | ラウンド1: **High 1件**（`GET /qsl/:hash`が確定済みトランザクションの形も承認者も確かめずに「承認済み」と答えており、1つのアカウントだけで、QSLカード風の転送を1本含むアグリゲート〔コンプリートを含む〕を確定させれば「承認済み」と表示させられた）。`extractConfirmedQslCard`で`createQslAggregate`と同じ形〔アグリゲートボンデッド、モザイクを送らない2本の転送、発行局→承認局のアドレスへのQSLデータ、承認局→発行局のアドレスへの受領確認、承認局≠発行局〕を確かめ、違えば409とし、2つのアカウントの公開鍵を返すよう修正（アドレスは`node:crypto`で算出し、`symbol-sdk`と照合するテストを追加）。Medium 1件（アカウントの識別情報を表示していない）、Low 5件（一覧の見出し、`WEB_UI_ENABLED`の解釈、ヘッダーが静的ファイルだけ、改行のエスケープ、TLS・フィッシングの注意）も全て修正。ラウンド2: Critical/High 0件でT1合格。Low 2件（復号できない・型の違うメッセージが502または型違いの`data`になる、テストのコメントが未確認の前提を事実として書いていた）を修正 | 1件→1件 | なし。正規のカードが409にならないことの前提（ノードの応答のJSON形式）は[TODO-002](../../todo/TODO.md)の(11)で実地確認する |
 | 2026-10-25 | 依存パッケージの脆弱性対応（`npm audit fix`、`package-lock.json`のみ）。本番の依存: `proxy-addr` 2.0.7→2.0.8（Critical、GHSA-jqcg-44mw-7w3h）、`body-parser` 2.3.0→2.4.0（High、GHSA-27r3-jxmh-p828）、`qs` 6.16.0→6.16.1。開発用の依存: `vitest` 5.0.5、`vite` 8.3.5ほか。コミットca8b89b→37938a6 | 1 | Critical/High 0件でT1合格。更新の妥当性（取得元がすべて`registry.npmjs.org`、ハッシュがsha512、新規パッケージ無し、ライセンスは許容的なまま）を確認。2件の本番の脆弱性の関連性: `proxy-addr`は`TRUST_PROXY`にサブネットを設定した場合だけ影響（既定の未設定と段数指定は対象外）、`body-parser`は`express.json`が圧縮された本文を展開する既定の設定のため到達可能だった。どちらも更新で解消。Low 4件: (1) 異なるnpmで作り直したため`package-lock.json`から`libc`の情報が消えた→npm 11で復元。(2) `bitcore-lib`系が将来使われるのを防ぐ仕組みが無い→`Bip32`のインポートをESLintで禁止。(3) 正規のクライアントが送らない圧縮された本文を受け付けていた→`inflate: false`で`415`とし、外部設計書（日英）に記載、テストを追加。(4) CLIの利用者の端末に開発用ツール一式が入る→`npm ci --ignore-scripts`を文書化し、[TODO-047](../../todo/TODO.md)で追跡 | 0件 | 残る`symbol-sdk`経由の`bn.js`・`elliptic`（低1・中4、到達経路無し、サーバーには含まれない）はリスクを受け入れ、[TODO-046](../../todo/TODO.md)で追跡 |
+| 2026-10-25 | 目的適合性の課題（A1・A4〜A7）への対応。対象: `src/qsl/qslService.ts`（事前検証の15項目、`assertQslAggregateShape`、再送の判定、中継）・`src/symbol/transactionPayload.ts`（`embeddedTransactions`）・`src/symbol/networkInfo.ts`・`src/routes/qsl.ts`・`client/cli.ts`（`--network`・保存・`resubmit`）・`client/transactionBuilder.ts`・`client/spendingLimits.ts`・`client/submissionFile.ts`。コミットb359400→e1cf4d0→8950c95→2e0792d→80ce7bc→（本記録のコミット） | 3 | ラウンド1: **High 2件**（(1) 新設したアグリゲートの手数料の確認もクライアントの手数料も、後から付く承認者のコサインを含めておらず、承認されても確定せずにハッシュロック量を失いうる→クライアントはコサイン1件分を含めて計算し、サーバーも同じ基準で判定。TODO-033を完了。(2) ハッシュロックのアナウンス後にサーバーが`4xx`を返す経路があり、CLIが再送用のファイルを削除していた→アナウンス後の失敗はすべて`502`とし、CLIは失敗時に必ずファイルを残す）、Medium 1件（埋め込みトランザクションが署名の対象の`transactionsHash`と照合されておらず、署名後に差し替えられた→マークルルートを照合）、Low 4件（バージョン・ネットワークの未照合、局所的な検証の前のノードへの問い合わせ〔TODO-035に追記〕、ファイルの上書き〔`wx`〕、文書）。ラウンド2: Critical/High 0件。Medium 1件（再送で確定済みのハッシュロックを再アナウンスし、失敗と誤報告しうる→再送では再アナウンスも確定待ちもしない）、Low 1件を修正。ラウンド3: Critical/High/Medium 0件でT1合格。Low 2件（別のサーバーからの再アナウンスと確定が重なる場合の誤報告→失敗の報告後に状態を確かめ直す。再送時にこのサーバーの設定や現在の最低手数料でハッシュロックを拒否しうる→確定済みなら確かめない）を修正 | 2件→2件 | なし。局所的な検証の前のノードへの問い合わせは[TODO-035](../../todo/TODO.md)で追跡。ノードの実際の挙動に関する前提は[TODO-002](../../todo/TODO.md)の(12)〜(14)で実地確認する |
 
 ## 9. 変更履歴
 
@@ -87,3 +88,4 @@
 | 0.6.0 | 2026-10-09 | TODO-040の`security-critic`レビュー（3ラウンド、T1合格）の結果を§8に記録 |
 | 0.7.0 | 2026-10-10 | TODO-031（閲覧用のWebページ）の`security-critic`レビュー（2ラウンド、High 1件発見・解消、T1合格）の結果を§8に記録 |
 | 0.8.0 | 2026-10-25 | 依存パッケージの脆弱性対応の`security-critic`レビュー（1ラウンド、T1合格）の結果を§8に記録 |
+| 0.9.0 | 2026-10-25 | 目的適合性の課題への対応の`security-critic`レビュー（3ラウンド、High 2件発見・解消、T1合格）の結果を§8に記録 |

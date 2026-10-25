@@ -648,6 +648,13 @@ describe('assertConsistentQslSubmission', () => {
       expect(() => assertConsistentQslSubmission(input, { ...later, hashLockConfirmed: true })).not.toThrow();
     });
 
+    it("accepts a confirmed lock even if this server's lock parameters or today's minimum fee differ (recovery via another server)", () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const otherServer = { ...context, hashLockAmountMicroXym: 20_000_000n, minFeeMultiplier: 100n };
+      expect(() => assertConsistentQslSubmission(input, otherServer)).toThrow('amount/duration');
+      expect(() => assertConsistentQslSubmission(input, { ...otherServer, hashLockConfirmed: true })).not.toThrow();
+    });
+
     it('still refuses a resubmission less than 1h before the approval deadline', () => {
       const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
       const late = {

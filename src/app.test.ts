@@ -361,6 +361,34 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
     expect(((await res.json()) as { error: string }).error).toContain('authenticated request signer');
   });
 
+  it('tells the relay whether the hash lock is already confirmed, so a resubmission skips re-announcing it', async () => {
+    const seen: (boolean | undefined)[] = [];
+    const { body, submissionContextProvider } = buildQslSubmission();
+    const relay: CreateAppOverrides['relayQslCard'] = (input, options) => {
+      seen.push(options?.hashLockConfirmed);
+      return Promise.resolve({
+        aggregateTransactionHash: input.aggregateTransactionHash,
+        hashLockTransactionHash: input.hashLockTransactionHash,
+      });
+    };
+    for (const hashLockConfirmed of [false, true]) {
+      const res = await postQsl(
+        {
+          relayQslCard: relay,
+          submissionContextProvider: async (input) => ({
+            ...(await submissionContextProvider(input)),
+            hashLockConfirmed,
+          }),
+        },
+        body,
+      );
+      expect(res.status).toBe(202);
+      await stopServer(server!);
+      server = undefined;
+    }
+    expect(seen).toEqual([false, true]);
+  });
+
   it('answers 409 to a replay of an in-flight submission, and frees the hash lock once the first settles', async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
