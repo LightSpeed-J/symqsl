@@ -20,6 +20,12 @@ import {
   submitQslCard,
 } from './apiClient.js';
 import { getFacade, type SymbolNetwork } from './facade.js';
+import {
+  defaultSubmissionFileName,
+  parseSavedSubmission,
+  serializeSavedSubmission,
+  type SavedSubmission,
+} from './submissionFile.js';
 import { readPrivateKey } from './keyInput.js';
 import {
   assertServerNetwork,
@@ -50,19 +56,6 @@ function selectNetwork(flags: Record<string, string>): SymbolNetwork {
     throw new Error(`--network must be "testnet" or "mainnet" (got "${value}")`);
   }
   return value;
-}
-
-/** What `create` saves before submitting, so a failed relay can be retried with `resubmit` (TODO-036). */
-interface SavedSubmission {
-  format: 'symqsl-submission-v1';
-  network: SymbolNetwork;
-  approvalDeadlineUtc: string;
-  submission: {
-    signedHashLockPayload: string;
-    signedAggregatePayload: string;
-    aggregateTransactionHash: string;
-    hashLockTransactionHash: string;
-  };
 }
 
 function parseArgs(args: string[]): { flags: Record<string, string>; positional: string[] } {
@@ -188,8 +181,19 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   // Saved before anything is sent: once the hash lock is announced the bond is committed, and if
   // the aggregate's relay then fails, only these exact signed payloads can complete the card without
   // a new bond (TODO-036). They hold signatures, not keys. Removed again once the relay succeeds.
-  const submissionFile = flags['submission-file'] ?? `symqsl-submission-${aggregate.hash.slice(0, 16)}.json`;
-  writeFileSync(submissionFile, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
+  const submissionFile = flags['submission-file'] ?? defaultSubmissionFileName(aggregate.hash);
+  try {
+    // 'wx': never overwrite (or follow a symlink to) an existing file, which may be another card's
+    // still-needed submission.
+    writeFileSync(submissionFile, serializeSavedSubmission(saved), { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    throw new Error(
+      `Could not save the signed submission to ${submissionFile} (it must not already exist); nothing was sent`,
+      {
+        cause: error,
+      },
+    );
+  }
 
   let result;
   try {
@@ -203,12 +207,8 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
         { cause: error },
       );
     }
-    // Any other 4xx was refused before anything was announced (the server validates first), so no
-    // bond is at stake and there is nothing to keep.
-    if (error instanceof SymqslApiError && error.status >= 400 && error.status < 500) {
-      rmSync(submissionFile, { force: true });
-      throw error;
-    }
+    // Kept on every failure: a status code from the server (or anything between) cannot prove that
+    // no hash lock was announced, and the file is the only way to finish the card without a new bond.
     throw resubmitHint(error, submissionFile);
   }
   rmSync(submissionFile, { force: true });
@@ -227,8 +227,10 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
 function resubmitHint(error: unknown, submissionFile: string): Error {
   const reason = error instanceof Error ? error.message : String(error);
   return new Error(
-    `${reason}\nThe signed submission is saved in ${submissionFile}. If the hash lock was already locked, retry ` +
-      `without a new bond (before the approval deadline, at least 1h ahead): npm run client -- resubmit ${submissionFile}`,
+    `${reason}\nThe signed submission is saved in ${submissionFile} (signatures only, no keys). If the hash lock was ` +
+      `locked, finish the card without a new bond until 1h before the approval deadline — also via another server ` +
+      `with --server: npm run client -- resubmit ${submissionFile}\nIf the error says the submission was invalid, ` +
+      'nothing was locked and the file can be deleted.',
     { cause: error },
   );
 }
@@ -240,21 +242,8 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
   if (!submissionFile || positional.length !== 1) {
     throw new Error('resubmit requires exactly one <submission file> (as saved by create)');
   }
-  const saved = JSON.parse(readFileSync(submissionFile, 'utf8')) as Partial<SavedSubmission>;
-  const submission = saved.submission;
-  if (
-    saved.format !== 'symqsl-submission-v1' ||
-    (saved.network !== 'testnet' && saved.network !== 'mainnet') ||
-    typeof submission !== 'object' ||
-    [
-      submission.signedHashLockPayload,
-      submission.signedAggregatePayload,
-      submission.aggregateTransactionHash,
-      submission.hashLockTransactionHash,
-    ].some((value) => typeof value !== 'string')
-  ) {
-    throw new Error(`${submissionFile} is not a submission file saved by create`);
-  }
+  const saved = parseSavedSubmission(readFileSync(submissionFile, 'utf8'), submissionFile);
+  const { submission } = saved;
   if (flags.network !== undefined && selectNetwork(flags) !== saved.network) {
     throw new Error(`${submissionFile} was signed for ${saved.network}, not ${flags.network}`);
   }

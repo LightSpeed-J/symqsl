@@ -45,10 +45,18 @@ export interface CosignatureJson {
   parentHash: string;
 }
 
-/** Sets `transaction.fee` from its serialized size and the network's recommended fee multiplier. */
-function applyFee(transaction: sc.Transaction, feeMultiplier: bigint): void {
-  transaction.fee = new sc.Amount(calculateTransactionFee(transaction, Number(feeMultiplier)));
+/**
+ * Sets `transaction.fee` from its serialized size and the network's recommended fee multiplier,
+ * reserving room for `cosignatureCount` cosignatures that will be attached later: the node judges an
+ * aggregate's fee against its size *with* cosignatures, so leaving them out could make a fully
+ * approved card unconfirmable and forfeit its bond (TODO-033, security-critic finding).
+ */
+function applyFee(transaction: sc.Transaction, feeMultiplier: bigint, cosignatureCount = 0): void {
+  transaction.fee = new sc.Amount(calculateTransactionFee(transaction, Number(feeMultiplier), cosignatureCount));
 }
+
+/** A QSL aggregate always needs exactly one cosignature: the contacted station's approval. */
+export const QSL_REQUIRED_COSIGNATURES = 1;
 
 /**
  * Wraps `PrivateKey` construction so a malformed hex string never reaches the caller as-is:
@@ -117,7 +125,7 @@ export function buildQslAggregateBonded(params: {
     deadline: facade.now().addHours(approvalHours).timestamp,
   });
 
-  applyFee(aggregate, feeMultiplier);
+  applyFee(aggregate, feeMultiplier, QSL_REQUIRED_COSIGNATURES);
   const signature = facade.signTransaction(senderKeyPair, aggregate);
   const payloadJson = facade.transactionFactory.static.attachSignature(aggregate, signature);
 

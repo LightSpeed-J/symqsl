@@ -152,38 +152,94 @@ export function hashLockDetails(parsed: ParsedTransactionPayload): HashLockDetai
 }
 
 // Aggregate v3 body after the common fields: transactions hash (32), payload size (4), reserved (4),
-// then the embedded transactions, each padded to an 8-byte boundary.
-const AGGREGATE_PAYLOAD_SIZE_OFFSET = HEADER_SIZE + COMMON_BODY_SIZE + HASH_SIZE;
-const AGGREGATE_EMBEDDED_OFFSET = AGGREGATE_PAYLOAD_SIZE_OFFSET + 4 + 4;
-// Embedded transaction header: size (4), reserved (4), signer (32), reserved (4), version/network (2), type (2).
+// then the embedded transactions, each padded to an 8-byte boundary, then any cosignatures.
+const AGGREGATE_TRANSACTIONS_HASH_OFFSET = HEADER_SIZE + COMMON_BODY_SIZE;
+const AGGREGATE_PAYLOAD_SIZE_OFFSET = AGGREGATE_TRANSACTIONS_HASH_OFFSET + HASH_SIZE;
+const AGGREGATE_RESERVED_OFFSET = AGGREGATE_PAYLOAD_SIZE_OFFSET + 4;
+const AGGREGATE_EMBEDDED_OFFSET = AGGREGATE_RESERVED_OFFSET + 4;
+// Embedded transaction header: size (4), reserved (4), signer (32), reserved (4), version (1),
+// network (1), type (2).
 const EMBEDDED_SIGNER_OFFSET = 8;
-const EMBEDDED_TYPE_OFFSET = EMBEDDED_SIGNER_OFFSET + PUBLIC_KEY_SIZE + 4 + 2;
+const EMBEDDED_RESERVED_2_OFFSET = EMBEDDED_SIGNER_OFFSET + PUBLIC_KEY_SIZE;
+const EMBEDDED_VERSION_OFFSET = EMBEDDED_RESERVED_2_OFFSET + 4;
+const EMBEDDED_NETWORK_OFFSET = EMBEDDED_VERSION_OFFSET + 1;
+const EMBEDDED_TYPE_OFFSET = EMBEDDED_NETWORK_OFFSET + 1;
 const EMBEDDED_HEADER_SIZE = EMBEDDED_TYPE_OFFSET + 2;
 // Transfer body: recipient address (24), message size (2), mosaic count (1), reserved (1 + 4),
 // mosaics (16 each), message.
 const ADDRESS_SIZE = 24;
 const TRANSFER_MESSAGE_SIZE_OFFSET = EMBEDDED_HEADER_SIZE + ADDRESS_SIZE;
 const TRANSFER_MOSAIC_COUNT_OFFSET = TRANSFER_MESSAGE_SIZE_OFFSET + 2;
-const TRANSFER_MOSAICS_OFFSET = TRANSFER_MOSAIC_COUNT_OFFSET + 1 + 1 + 4;
+const TRANSFER_RESERVED_OFFSET = TRANSFER_MOSAIC_COUNT_OFFSET + 1;
+const TRANSFER_MOSAICS_OFFSET = TRANSFER_RESERVED_OFFSET + 1 + 4;
 const MOSAIC_SIZE = 16;
+/** Serialized size of one cosignature (version 8, signer 32, signature 64), as symbol-sdk's `Cosignature`. */
+export const COSIGNATURE_SIZE = 104;
 
-export interface EmbeddedTransactionSummary {
-  type: number;
+interface EmbeddedHeader {
+  version: number;
+  /** The network byte in the embedded header. */
+  network: number;
   /** Uppercase hex. */
   signerPublicKey: string;
-  /** Transfers only: the raw 24-byte recipient address (uppercase hex). */
-  recipientAddress?: string;
-  /** Transfers only. */
-  mosaicCount?: number;
-  /** Transfers only: the message bytes. */
-  message?: Buffer;
+}
+
+export interface EmbeddedTransfer extends EmbeddedHeader {
+  type: typeof TRANSACTION_TYPE.transfer;
+  /** The raw 24-byte recipient address (uppercase hex). */
+  recipientAddress: string;
+  mosaicCount: number;
+  message: Buffer;
+}
+
+export interface EmbeddedOther extends EmbeddedHeader {
+  type: number;
+  kind: 'other';
+}
+
+export type EmbeddedTransactionSummary = EmbeddedTransfer | EmbeddedOther;
+
+/** Narrows a summary to a transfer. */
+export function isEmbeddedTransfer(summary: EmbeddedTransactionSummary): summary is EmbeddedTransfer {
+  return !('kind' in summary);
+}
+
+/** The network byte in a transaction's (or aggregate's) own header. */
+export function transactionNetwork(parsed: ParsedTransactionPayload): number {
+  return parsed.bytes[VERSION_OFFSET + 1];
+}
+
+/** symbol-sdk's `MerkleHashBuilder`: pairwise SHA3-256, duplicating the last hash of an odd level. */
+function merkleRoot(hashes: Buffer[]): Buffer {
+  if (hashes.length === 0) return Buffer.alloc(HASH_SIZE);
+  let level = hashes;
+  while (level.length > 1) {
+    const next: Buffer[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      next.push(
+        createHash('sha3-256')
+          .update(level[i])
+          .update(level[i + 1] ?? level[i])
+          .digest(),
+      );
+    }
+    level = next;
+  }
+  return level[0];
+}
+
+function isAllZero(bytes: Buffer): boolean {
+  return bytes.every((byte) => byte === 0);
 }
 
 /**
  * Lists the embedded transactions of a v3 aggregate payload (the layout symbol-sdk's
  * `AggregateBondedTransactionV3` serializes), reading transfer bodies far enough to check a QSL
- * submission before anything is announced. Throws {@link MalformedPayloadError} on any layout
- * inconsistency, so a payload the node would parse differently can't slip through.
+ * submission before anything is announced. The embedded bytes are not covered by the aggregate's
+ * hash or signature, only through its `transactionsHash`, so that Merkle root is recomputed and must
+ * match — otherwise anyone could swap in bytes that pass these checks while the node sees others.
+ * Reserved fields and padding must be zero, and (for a fresh submission) no cosignatures may follow.
+ * Throws {@link MalformedPayloadError} on any inconsistency.
  */
 export function embeddedTransactions(parsed: ParsedTransactionPayload): EmbeddedTransactionSummary[] {
   if (!isAggregate(parsed.type) || parsed.version !== 3) {
@@ -193,46 +249,74 @@ export function embeddedTransactions(parsed: ParsedTransactionPayload): Embedded
   if (bytes.length < AGGREGATE_EMBEDDED_OFFSET) {
     throw new MalformedPayloadError('aggregate payload is too short for its header');
   }
+  if (bytes.readUInt32LE(AGGREGATE_RESERVED_OFFSET) !== 0) {
+    throw new MalformedPayloadError('aggregate reserved field is not zero');
+  }
   const end = AGGREGATE_EMBEDDED_OFFSET + bytes.readUInt32LE(AGGREGATE_PAYLOAD_SIZE_OFFSET);
-  if (end > bytes.length) {
-    throw new MalformedPayloadError('aggregate payload size exceeds the payload');
+  if (end !== bytes.length) {
+    throw new MalformedPayloadError('aggregate payload size does not match the payload (no cosignatures expected yet)');
   }
   const result: EmbeddedTransactionSummary[] = [];
+  const hashes: Buffer[] = [];
   let offset = AGGREGATE_EMBEDDED_OFFSET;
   while (offset < end) {
     if (offset + EMBEDDED_HEADER_SIZE > end) {
       throw new MalformedPayloadError('embedded transaction header runs past the aggregate payload');
     }
     const size = bytes.readUInt32LE(offset);
-    if (size < EMBEDDED_HEADER_SIZE || offset + size > end) {
+    const padding = (8 - (size % 8)) % 8;
+    if (size < EMBEDDED_HEADER_SIZE || offset + size + padding > end) {
       throw new MalformedPayloadError('embedded transaction size is out of range');
     }
     const embedded = bytes.subarray(offset, offset + size);
-    const summary: EmbeddedTransactionSummary = {
-      type: embedded.readUInt16LE(EMBEDDED_TYPE_OFFSET),
+    if (
+      embedded.readUInt32LE(4) !== 0 ||
+      embedded.readUInt32LE(EMBEDDED_RESERVED_2_OFFSET) !== 0 ||
+      !isAllZero(bytes.subarray(offset + size, offset + size + padding))
+    ) {
+      throw new MalformedPayloadError('embedded transaction reserved fields or padding are not zero');
+    }
+    hashes.push(createHash('sha3-256').update(embedded).digest());
+    const header: EmbeddedHeader = {
+      version: embedded[EMBEDDED_VERSION_OFFSET],
+      network: embedded[EMBEDDED_NETWORK_OFFSET],
       signerPublicKey: embedded
         .subarray(EMBEDDED_SIGNER_OFFSET, EMBEDDED_SIGNER_OFFSET + PUBLIC_KEY_SIZE)
         .toString('hex')
         .toUpperCase(),
     };
-    if (summary.type === TRANSACTION_TYPE.transfer) {
+    const type = embedded.readUInt16LE(EMBEDDED_TYPE_OFFSET);
+    let summary: EmbeddedTransactionSummary;
+    if (type === TRANSACTION_TYPE.transfer) {
       if (size < TRANSFER_MOSAICS_OFFSET) throw new MalformedPayloadError('embedded transfer is too short');
+      if (!isAllZero(embedded.subarray(TRANSFER_RESERVED_OFFSET, TRANSFER_MOSAICS_OFFSET))) {
+        throw new MalformedPayloadError('embedded transfer reserved fields are not zero');
+      }
       const messageSize = embedded.readUInt16LE(TRANSFER_MESSAGE_SIZE_OFFSET);
       const mosaicCount = embedded[TRANSFER_MOSAIC_COUNT_OFFSET];
       const messageOffset = TRANSFER_MOSAICS_OFFSET + mosaicCount * MOSAIC_SIZE;
       if (messageOffset + messageSize !== size) {
         throw new MalformedPayloadError('embedded transfer size does not match its mosaics and message');
       }
-      summary.recipientAddress = embedded
-        .subarray(EMBEDDED_HEADER_SIZE, EMBEDDED_HEADER_SIZE + ADDRESS_SIZE)
-        .toString('hex')
-        .toUpperCase();
-      summary.mosaicCount = mosaicCount;
-      summary.message = embedded.subarray(messageOffset, messageOffset + messageSize);
+      summary = {
+        ...header,
+        type: TRANSACTION_TYPE.transfer,
+        recipientAddress: embedded
+          .subarray(EMBEDDED_HEADER_SIZE, EMBEDDED_HEADER_SIZE + ADDRESS_SIZE)
+          .toString('hex')
+          .toUpperCase(),
+        mosaicCount,
+        message: embedded.subarray(messageOffset, messageOffset + messageSize),
+      };
+    } else {
+      summary = { ...header, type, kind: 'other' };
     }
     result.push(summary);
-    offset += size + ((8 - (size % 8)) % 8);
+    offset += size + padding;
   }
-  if (offset !== end) throw new MalformedPayloadError('embedded transactions do not fill the aggregate payload');
+  const transactionsHash = bytes.subarray(AGGREGATE_TRANSACTIONS_HASH_OFFSET, AGGREGATE_PAYLOAD_SIZE_OFFSET);
+  if (!merkleRoot(hashes).equals(transactionsHash)) {
+    throw new MalformedPayloadError('embedded transactions do not match the signed transactions hash');
+  }
   return result;
 }

@@ -271,6 +271,7 @@ function buildSubmission(
         blockGenerationTargetMs: 30_000n,
       },
       maxMessageSize: 1024,
+      network: 'testnet',
       hashLockConfirmed: false,
     } satisfies SubmissionContext,
     senderPublicKey: sender.keyPair.publicKey.toString(),
@@ -463,6 +464,7 @@ describe('assertConsistentQslSubmission', () => {
     /** Re-signs a submission whose aggregate carries the given embedded transfers instead of a QSL card's. */
     function submissionWithEmbedded(
       describeEmbedded: (parties: { sender: PublicKey; recipient: PublicKey }) => Record<string, unknown>[],
+      { fee = 1_000_000n }: { fee?: bigint } = {},
     ) {
       const facade = getFacade();
       const sender = accountFromPrivateKey(facade, '1'.repeat(64));
@@ -474,7 +476,7 @@ describe('assertConsistentQslSubmission', () => {
       const aggregate = facade.transactionFactory.create({
         type: 'aggregate_bonded_transaction_v3',
         signerPublicKey: sender.keyPair.publicKey,
-        fee: 1_000_000n,
+        fee,
         deadline: facade.now().addHours(47).timestamp,
         transactionsHash: SymbolFacade.hashEmbeddedTransactions(embedded),
         transactions: embedded,
@@ -537,6 +539,54 @@ describe('assertConsistentQslSubmission', () => {
         { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: addressOf(sender) },
       ]);
       expect(() => assertConsistentQslSubmission(input, context)).toThrow('expected two mosaic-free transfers');
+    });
+
+    it("rejects an aggregate fee that covers its size but not the approver's cosignature (TODO-033)", () => {
+      const describe = ({ sender, recipient }: { sender: PublicKey; recipient: PublicKey }) => [
+        { type: 'transfer_transaction_v1', signerPublicKey: sender, recipientAddress: addressOf(recipient), message },
+        { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: addressOf(sender) },
+      ];
+      const probe = submissionWithEmbedded(describe);
+      const size = BigInt(
+        Buffer.from((JSON.parse(probe.input.signedAggregatePayload) as { payload: string }).payload, 'hex').length,
+      );
+      const withoutCosignature = submissionWithEmbedded(describe, { fee: size * 100n });
+      expect(() => assertConsistentQslSubmission(withoutCosignature.input, withoutCosignature.context)).toThrow(
+        "including the approver's cosignature",
+      );
+      const withCosignature = submissionWithEmbedded(describe, { fee: (size + 104n) * 100n });
+      expect(() => assertConsistentQslSubmission(withCosignature.input, withCosignature.context)).not.toThrow();
+    });
+
+    it('rejects embedded bytes swapped in after signing (they no longer match the signed transactions hash)', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const payload = JSON.parse(input.signedAggregatePayload) as { payload: string };
+      const bytes = Buffer.from(payload.payload, 'hex');
+      // Flip one byte of the QSL message (the hash and signature cover only the aggregate header).
+      bytes[bytes.length - 20] ^= 0x01;
+      const tampered = { ...input, signedAggregatePayload: JSON.stringify({ payload: bytes.toString('hex') }) };
+      expect(() => assertConsistentQslSubmission(tampered, context)).toThrow(
+        'do not match the signed transactions hash',
+      );
+    });
+
+    it('rejects cosignature bytes appended to a fresh submission', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const payload = JSON.parse(input.signedAggregatePayload) as { payload: string };
+      const bytes = Buffer.concat([Buffer.from(payload.payload, 'hex'), Buffer.alloc(104)]);
+      bytes.writeUInt32LE(bytes.length, 0);
+      const padded = { ...input, signedAggregatePayload: JSON.stringify({ payload: bytes.toString('hex') }) };
+      // A low minimum fee so the larger size does not trip the fee check first.
+      expect(() => assertConsistentQslSubmission(padded, { ...context, minFeeMultiplier: 1n })).toThrow(
+        'no cosignatures expected yet',
+      );
+    });
+
+    it("rejects a submission for another network than the server's node", () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      expect(() => assertConsistentQslSubmission(input, { ...context, network: 'mainnet' })).toThrow(
+        "not for this server's network (mainnet)",
+      );
     });
 
     it('rejects QSL data sent to someone other than the acknowledging station', () => {

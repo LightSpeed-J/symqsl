@@ -299,6 +299,7 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = 
           blockGenerationTargetMs: 30_000n,
         },
         maxMessageSize: 1024,
+        network: 'testnet',
         hashLockConfirmed: false,
       }),
   };

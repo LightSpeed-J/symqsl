@@ -3,13 +3,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../symbol/restClient.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../symbol/restClient.js')>()),
   getTransactionStatus: vi.fn(),
+  getNetworkProperties: vi.fn(),
+  getNodeTime: vi.fn(),
+  getTransactionFees: vi.fn(),
   announceTransaction: vi.fn(),
   announcePartialTransaction: vi.fn(),
 }));
 
-const { SymbolRestError, announcePartialTransaction, announceTransaction, getTransactionStatus } =
-  await import('../symbol/restClient.js');
-const { AggregateRelayError, relayQslCard, waitForConfirmation } = await import('./qslService.js');
+const {
+  SymbolRestError,
+  announcePartialTransaction,
+  announceTransaction,
+  getNetworkProperties,
+  getNodeTime,
+  getTransactionFees,
+  getTransactionStatus,
+} = await import('../symbol/restClient.js');
+const { AggregateRelayError, currentSubmissionContext, relayQslCard, waitForConfirmation } =
+  await import('./qslService.js');
 
 const HASH = 'A'.repeat(64);
 const timeoutError = () =>
@@ -115,12 +126,95 @@ describe('relayQslCard after the hash lock confirmed (TODO-036, TODO-038)', () =
     expect(announcePartialTransaction).toHaveBeenCalledTimes(6);
   });
 
+  it('turns a non-transient 4xx while polling the lock into a 502 that still points at resubmitting', async () => {
+    vi.mocked(getTransactionStatus)
+      .mockReset()
+      .mockImplementation(async () => {
+        await Promise.resolve();
+        throw new SymbolRestError(403, 'forbidden');
+      });
+    const result = relayQslCard(input, { retryDelayMs: 1 });
+    await expect(result).rejects.toBeInstanceOf(AggregateRelayError);
+    await expect(relayQslCard(input, { retryDelayMs: 1 })).rejects.toThrow('once it confirms, resubmit');
+    expect(announcePartialTransaction).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed hash lock as nothing locked', async () => {
+    vi.mocked(getTransactionStatus)
+      .mockReset()
+      .mockResolvedValue({ group: 'failed', code: 'Failure_Core_Insufficient_Balance', hash: HASH });
+    await expect(relayQslCard(input, { retryDelayMs: 1 })).rejects.toThrow('nothing was locked');
+  });
+
+  it('treats a 429 from throttling as transient', async () => {
+    vi.mocked(getTransactionStatus)
+      .mockReset()
+      .mockImplementationOnce(async () => {
+        await Promise.resolve();
+        throw new SymbolRestError(429, 'too many requests');
+      })
+      .mockResolvedValue({ group: 'confirmed', hash: HASH });
+    vi.mocked(announcePartialTransaction).mockResolvedValue(undefined);
+    await expect(waitForConfirmation(HASH, { intervalMs: 1 })).resolves.toBeUndefined();
+  });
+
   it('does not retry an aggregate the node rejects outright', async () => {
     vi.mocked(announcePartialTransaction).mockImplementation(async () => {
       await Promise.resolve();
       throw new SymbolRestError(409, 'conflict');
     });
-    await expect(relayQslCard(input, { retryDelayMs: 1 })).rejects.toBeInstanceOf(AggregateRelayError);
+    await expect(relayQslCard(input, { retryDelayMs: 1 })).rejects.toThrow('will not help');
     expect(announcePartialTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('currentSubmissionContext: telling a resubmission from a first submission (TODO-036)', () => {
+  const input = {
+    signedHashLockPayload: '{"payload":"AA"}',
+    signedAggregatePayload: '{"payload":"BB"}',
+    aggregateTransactionHash: 'B'.repeat(64),
+    hashLockTransactionHash: HASH,
+  };
+
+  beforeEach(() => {
+    vi.mocked(getNetworkProperties).mockResolvedValue({
+      network: { identifier: 'testnet', generationHashSeed: 'C'.repeat(64) },
+      chain: {
+        currencyMosaicId: "0x72C0'212E'67A0'8BCE",
+        maxTransactionLifetime: '24h',
+        blockGenerationTargetTime: '30s',
+      },
+      plugins: { aggregate: { maxBondedTransactionLifetime: '48h' } },
+    });
+    vi.mocked(getNodeTime).mockResolvedValue({ communicationTimestamps: { sendTimestamp: '1000' } });
+    vi.mocked(getTransactionFees).mockResolvedValue({ averageFeeMultiplier: 100, minFeeMultiplier: 100 } as never);
+    vi.mocked(getTransactionStatus).mockReset();
+  });
+
+  it('marks a lock the node reports confirmed', async () => {
+    vi.mocked(getTransactionStatus).mockResolvedValue({ group: 'confirmed', hash: HASH });
+    await expect(currentSubmissionContext(input)).resolves.toMatchObject({
+      hashLockConfirmed: true,
+      network: 'testnet',
+      maxMessageSize: 1024,
+    });
+  });
+
+  it('treats an unknown lock (404) or an unconfirmed one as a first submission', async () => {
+    vi.mocked(getTransactionStatus).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      throw new SymbolRestError(404, 'not found');
+    });
+    await expect(currentSubmissionContext(input)).resolves.toMatchObject({ hashLockConfirmed: false });
+    vi.mocked(getTransactionStatus).mockResolvedValueOnce({ group: 'unconfirmed', hash: HASH });
+    await expect(currentSubmissionContext(input)).resolves.toMatchObject({ hashLockConfirmed: false });
+  });
+
+  it('fails on any other error rather than guessing', async () => {
+    vi.mocked(getTransactionStatus).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      throw new SymbolRestError(500, 'boom');
+    });
+    await expect(currentSubmissionContext(input)).rejects.toThrow('boom');
   });
 });
