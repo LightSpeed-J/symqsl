@@ -477,7 +477,7 @@ describe('assertConsistentQslSubmission', () => {
         recipient: recipient.keyPair.publicKey,
       }).map((descriptor) => facade.transactionFactory.createEmbedded(descriptor));
       // Lets a test alter header fields before the transactions hash is computed and signed.
-      tweak(embedded as unknown as { version: number; network: unknown }[]);
+      tweak(embedded);
       const aggregate = facade.transactionFactory.create({
         type: 'aggregate_bonded_transaction_v3',
         signerPublicKey: sender.keyPair.publicKey,
