@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.12.0 |
+| バージョン | 0.13.0 |
 | 最終更新日 | 2026-10-25 |
 | 対象システム | symqsl |
 
@@ -54,7 +54,7 @@ docker run --rm -p 3000:3000 \
 
 | 環境変数 | 説明 | 既定値 |
 |---|---|---|
-| `SYMBOL_NODE_URL` | 接続先のSymbol REST Gatewayノード | `https://sym-test-01.opening-line.jp:3001` |
+| `SYMBOL_NODE_URL` | 接続先のSymbol REST Gatewayノード。メインネットで運用する場合は、メインネットのノードを指定する（ネットワークはノードの`/network/properties`の`network.identifier`から判別し、`GET /network/params`の`network`で利用者のCLIに伝える。CLIは利用者が`--network`で選んだネットワークと一致しなければ何も署名しない）。メインネットは実際の価値を持つXYMを使い、TODO-002の実証の前は試験的な扱いである | `https://sym-test-01.opening-line.jp:3001`（テストネット） |
 | `PORT` | APIサーバーの待受ポート | `3000` |
 | `HASH_LOCK_AMOUNT_XYM` | ハッシュロックでロックするXYM量 | `10` |
 | `HASH_LOCK_DURATION_BLOCKS` | ハッシュロックの有効期間（ブロック数）。CLIクライアントは既定で1440〜5760ブロックの範囲外を拒否するため、範囲外の値を設定すると起動時に警告が出る | `5760` |
@@ -101,6 +101,9 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 |---|---|---|
 | `POST /qsl`が60秒程度でタイムアウトエラーになる | ハッシュロックトランザクションがブロックに取り込まれない（残高不足、手数料不足、ノード遅延等） | 送信元アカウントの残高を確認する。`SYMBOL_NODE_URL`のノードの同期状況を確認する |
 | `POST /qsl`が`400`を返す（`"... does not match ..."`、`"... invalid signature for this network"`等） | 署名済みペイロードが、サーバー側の事前検証（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の12項目）を満たさない。CLIクライアントとサーバーが別のネットワーク（ジェネレーションハッシュシード）を前提にしている場合にも起こる | CLIクライアントとサーバーのバージョン、およびサーバーの`SYMBOL_NODE_URL`がテストネットのノードを指しているかを確認する |
+| `POST /qsl`が`400`を返す（`"... addressed to its own issuer ..."`、`"... QSL message is N bytes ..."`、`"... signedAggregatePayload fee is below ..."`） | 自局宛てのカード、ネットワークの上限を超えるメッセージ、最低手数料に満たないアグリゲートを、ハッシュロックを預ける前に拒否した（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の13〜15項目目） | 相手局の公開鍵、`comment`等の長さを見直して作成し直す。同梱のCLIは、通常はこれらを送信前に拒否する |
+| `POST /qsl`が`502`を返す（`"The hash lock confirmed, but announcing aggregate ... failed; resubmit ..."`） | ハッシュロックの確定後、アグリゲートのアナウンスが3回とも失敗した（ノードやプロキシの障害等） | 原因を取り除いてから、CLIの`resubmit <保存されたファイル>`で同じ内容を再送する。新たなハッシュロックは不要。承認期限の1時間前まで再送できる（TODO-036） |
+| CLIが`"The server's Symbol node is on ..., but this command is for ..."`で終了する | サーバーの接続先ノードのネットワークと、利用者が選んだネットワーク（`--network`、既定はテストネット）が違う | 接続先のサーバーが正しいかを確認する。メインネットを使うつもりなら`--network mainnet`を付ける |
 | `POST /qsl`が`400`を返す（`"... deadline ... ahead of network time (check the client clock)"`） | CLIクライアントを実行した端末の時計が、ノードのネットワーク時刻と大きくずれている | 端末の時計をNTP等で合わせてから、`create`をやり直す（何もアナウンスされていないため、費用はかからない） |
 | `GET /qsl/pending`が`503`を返す | 一覧の処理が同時に4件（同じ接続元からは1件）を超えた | `Retry-After`の秒数（10秒）だけ待って再試行する |
 | `POST /qsl`が`503`を返す | ハッシュロックの確定待ちをしているリクエストの数が、`MAX_CONCURRENT_QSL_CREATIONS`（全体）または`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`（署名者ごと）に達している | `Retry-After`ヘッダーの秒数（30秒）だけ待って再試行する。正常な利用で頻発する場合は上限を引き上げる |
@@ -140,3 +143,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.10.0 | 2026-10-10 | §2.3に`WEB_UI_ENABLED`を、§3に閲覧用のWebページの確認方法を追加（TODO-031） |
 | 0.11.0 | 2026-10-10 | TODO-031のレビュー指摘を反映。§2.3の設定項目の並びを整理し、`WEB_UI_ENABLED`が`true`・`false`以外でエラーになることを追記。§4.3に`GET /qsl/:hash`の`409`を追加。§5に、localhost以外へ公開する場合のTLS・HSTSの必須化を追記 |
 | 0.12.0 | 2026-10-25 | §1.2に、CLIクライアントだけを使う端末での`npm ci --ignore-scripts`を追記（依存パッケージの脆弱性対応のセキュリティレビューの指摘） |
+| 0.13.0 | 2026-10-25 | §2.3の`SYMBOL_NODE_URL`にメインネットでの運用を追記。§4.3に、`POST /qsl`の新しい`400`（自局宛て・メッセージの長さ・アグリゲートの手数料）と`502`（再送の案内）、CLIのネットワークの不一致を追加 |

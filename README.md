@@ -18,7 +18,7 @@ npm run dev
 
 Once it is running, open http://localhost:3000/ in a browser for the read-only web page (look up QSL cards and list pending cards involving an address; it cannot create or approve). Disable it with `WEB_UI_ENABLED=false`.
 
-The default configuration connects to the SYMBOL **testnet**. Test XYM can be obtained from the [testnet faucet](https://testnet.symbol.tools).
+The default configuration connects to the SYMBOL **testnet**. Test XYM can be obtained from the [testnet faucet](https://testnet.symbol.tools). Mainnet is available only when chosen explicitly (point `SYMBOL_NODE_URL` at a mainnet node on the server, and pass `--network mainnet` to every CLI command); it spends real XYM and is experimental until the testnet end-to-end check ([TODO-002](todo/TODO.md)) is done. The CLI refuses to sign anything if the server's node is on a different network than the one you chose.
 
 ## Commands
 
@@ -48,6 +48,10 @@ SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- create \
 # (one record only)
 SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <contacted station's public key>
+
+# Issuing station: if create failed after the hash lock was locked, resend the saved submission
+# (no new bond; the file name is shown in the error)
+SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- resubmit symqsl-submission-<id>.json
 
 # Contacted station: list QSL cards waiting for your approval (needs only your public key, no
 # private key)
@@ -79,6 +83,8 @@ A card can be approved until the `approvalDeadlineUtc` shown in `create`'s outpu
 
 Before signing anything, `approve` fetches the card being approved and recomputes its hash locally to confirm that it is exactly a QSL card addressed to your account, with no other transaction embedded (such as one moving your funds). Only then does it show the issuing account and the QSO and ask for confirmation (`--yes` skips the question but never the verification; `--yes` is accepted by `approve` only). The `fromCallsign` shown is the issuer's own claim; symqsl does not verify it.
 
+`create` refuses a card addressed to your own key and a card whose encoded data exceeds the network's message limit (1024 bytes; roughly 300 Japanese characters of `comment`), since the node would reject either only after the bond is locked. Before sending, it saves the signed submission (signatures only, no keys) to `symqsl-submission-<id>.json` (change with `--submission-file`) and deletes it on success. If sending fails after the hash lock may have been locked, run `npm run client -- resubmit <file>`: it completes the card without a new bond, until 1 hour before the approval deadline.
+
 `create` does not blindly use the fee multiplier, hash lock amount, or hash lock duration it receives from the server. If they exceed the upper limits (defaults: 1 XYM total fees, 10 XYM hash lock, 5760-block duration) or the duration is below the lower limit (default 1440 blocks, about 12 hours), it exits with an error without sending anything. Only for a server you trust, you can change these with `--max-fee-xym`, `--max-hash-lock-xym`, `--max-hash-lock-duration-blocks` and `--min-hash-lock-duration-blocks`.
 
 ## Documentation
@@ -101,7 +107,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and [SECURITY.md](S
 
 ## Security notice (MVP scaffold under development)
 
-Private keys are never sent to or held by the API server (client-side signing, see above). However, this is currently an MVP for development and verification: always keep it connected to the testnet. Before switching to production use (mainnet, real XYM), further work is required, such as end-to-end verification ([TODO-002](todo/TODO.md)) and adding authentication/authorization.
+Private keys are never sent to or held by the API server (client-side signing, see above). However, this is currently an MVP for development and verification, and the testnet is the default. Mainnet can be chosen explicitly but is experimental: do not rely on it for real XYM before the end-to-end verification ([TODO-002](todo/TODO.md)) is done, and set `AUTH_MODE=required` and TLS before exposing a server beyond localhost (see the technical guide).
 
 ## License
 

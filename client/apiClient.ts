@@ -37,6 +37,10 @@ export interface NetworkParams {
   hashLockDurationBlocks: string;
   maxApprovalWindowHours: number;
   blockGenerationTargetSeconds: number;
+  /** Absent from servers older than TODO-037; the client then assumes Symbol's default (1024). */
+  maxMessageSize?: number;
+  /** Absent from servers older than mainnet support, which were testnet-only. */
+  network?: string;
 }
 
 /** Fetches the network/config parameters needed to build a hash lock + QSL aggregate transaction. */

@@ -10,6 +10,19 @@ export function encodeQslMessage(data: QslCardData): Uint8Array {
   return new Uint8Array([PLAIN_MESSAGE_MARKER, ...new TextEncoder().encode(json)]);
 }
 
+/**
+ * Throws if `data`'s encoded message would exceed `maxBytes` (the network's transfer message limit).
+ * The node rejects such a card only after its hash lock confirmed, forfeiting the bond (TODO-037).
+ */
+export function assertQslMessageFits(data: QslCardData, maxBytes: number): void {
+  const size = encodeQslMessage(data).length;
+  if (size > maxBytes) {
+    throw new Error(
+      `the encoded QSL card is ${size} bytes, over the network limit of ${maxBytes} (shorten comment or other fields)`,
+    );
+  }
+}
+
 export function decodeQslMessage(messageHex: string): QslCardData {
   const bytes = Uint8Array.from(Buffer.from(messageHex, 'hex'));
   if (bytes.length === 0) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertApprovableQslCardData,
+  assertQslMessageFits,
   decodeQslMessage,
   decodeQslMessageStrict,
   encodeQslMessage,
@@ -154,5 +155,26 @@ describe('assertApprovableQslCardData (issuer-side counterpart of the strict dec
     expect(() => assertApprovableQslCardData({ ...valid, name: '木下' })).toThrow('unknown field');
     expect(() => assertApprovableQslCardData({ ...valid, frequencyMhz: 14.195 })).toThrow('non-string');
     expect(() => assertApprovableQslCardData({ ...valid, mode: 'ＣＷ' })).toThrow('printable ASCII');
+  });
+});
+
+describe('assertQslMessageFits (TODO-037)', () => {
+  const data = {
+    fromCallsign: 'JA1ZZZ',
+    toCallsign: 'JA2YYY',
+    qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+    band: '7MHz',
+    mode: 'CW',
+    rstSent: '599',
+    rstReceived: '599',
+  };
+
+  it('accepts a message within the limit and refuses one over it, counting bytes not characters', () => {
+    expect(() => assertQslMessageFits(data, 1024)).not.toThrow();
+    // ~300 Japanese characters are ~900 UTF-8 bytes, which with the other fields exceeds 1024.
+    expect(() => assertQslMessageFits({ ...data, comment: 'あ'.repeat(320) }, 1024)).toThrow(
+      /bytes, over the network limit of 1024/,
+    );
+    expect(() => assertQslMessageFits({ ...data, comment: 'a'.repeat(320) }, 1024)).not.toThrow();
   });
 });

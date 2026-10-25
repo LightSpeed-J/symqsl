@@ -5,6 +5,8 @@ import { getNetworkProperties, getNodeTime, getTransactionFees } from './restCli
 let currencyMosaicIdCache: bigint | undefined;
 let generationHashSeedCache: Buffer | undefined;
 let deadlineLimitsCache: { value: DeadlineLimits; fetchedAtMs: number } | undefined;
+let maxMessageSizeCache: number | undefined;
+let networkIdentifierCache: SymbolNetwork | undefined;
 // Unlike the seed or mosaic id, a stale deadline limit would fail into lost bonds rather than
 // failed signatures, so it is re-read hourly instead of cached for the process lifetime.
 const DEADLINE_LIMITS_TTL_MS = 3_600_000;
@@ -103,4 +105,57 @@ export async function getDeadlineLimits(): Promise<DeadlineLimits> {
     deadlineLimitsCache = { value, fetchedAtMs: Date.now() };
   }
   return deadlineLimitsCache.value;
+}
+
+// Symbol's default `plugins.transfer.maxMessageSize`, used only when the node does not report one.
+export const DEFAULT_MAX_MESSAGE_SIZE = 1024;
+
+/**
+ * The largest transfer message (bytes) the network accepts. A QSL card whose message is larger is
+ * rejected by the node only after its hash lock confirmed, forfeiting the bond (TODO-037), so
+ * `POST /qsl` checks it up front and `GET /network/params` hands it to the CLI. Falls back to
+ * Symbol's default when the node omits it; fails closed when it is present but malformed.
+ */
+export async function getMaxMessageSize(): Promise<number> {
+  if (maxMessageSizeCache === undefined) {
+    const properties = await getNetworkProperties();
+    const raw = properties.plugins?.transfer?.maxMessageSize;
+    if (raw === undefined) {
+      maxMessageSizeCache = DEFAULT_MAX_MESSAGE_SIZE;
+    } else {
+      const value = raw.replaceAll("'", '');
+      if (!DECIMAL_PATTERN.test(value)) {
+        throw new Error(`Symbol node returned a malformed plugins.transfer.maxMessageSize: "${raw}"`);
+      }
+      maxMessageSizeCache = Number(value);
+    }
+  }
+  return maxMessageSizeCache;
+}
+
+export type SymbolNetwork = 'mainnet' | 'testnet';
+
+// catapult names the networks "mainnet"/"testnet"; older configurations used "public"/"public-test".
+const NETWORK_IDENTIFIERS: Record<string, SymbolNetwork> = {
+  mainnet: 'mainnet',
+  public: 'mainnet',
+  testnet: 'testnet',
+  'public-test': 'testnet',
+};
+
+/**
+ * Which Symbol network the configured node belongs to (`network.identifier`). The CLI refuses to
+ * build transactions unless this matches the network its user explicitly chose (TODO-002 (12)).
+ */
+export async function getNetworkIdentifier(): Promise<SymbolNetwork> {
+  if (networkIdentifierCache === undefined) {
+    const properties = await getNetworkProperties();
+    const raw = properties.network?.identifier ?? '';
+    const network = NETWORK_IDENTIFIERS[raw];
+    if (network === undefined) {
+      throw new Error(`Symbol node returned a missing or unknown network.identifier: "${raw}"`);
+    }
+    networkIdentifierCache = network;
+  }
+  return networkIdentifierCache;
 }

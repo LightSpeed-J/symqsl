@@ -5,11 +5,13 @@ import {
   buildHashLockTransaction,
   buildQslAggregateBonded,
 } from '../../client/transactionBuilder.js';
+import { encodeQslMessage } from '../qsl/message.js';
 import type { QslCardData } from '../qsl/types.js';
 import {
   MalformedPayloadError,
   TRANSACTION_TYPE,
   computeTransactionHash,
+  embeddedTransactions,
   hashLockDetails,
   parseTransactionPayload,
   verifyTransactionSignature,
@@ -124,5 +126,45 @@ describe('transactionPayload', () => {
     expect(() => parseTransactionPayload(truncated.toString('hex'))).toThrow(
       'too short to contain its transactions hash',
     );
+  });
+
+  it('lists the embedded transfers of a client-built QSL aggregate exactly as symbol-sdk built them', () => {
+    const facade = getFacade();
+    const sender = accountFromPrivateKey(facade, '1'.repeat(64));
+    const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
+    const { aggregate } = buildSample();
+    const embedded = embeddedTransactions(parseTransactionPayload(aggregate.payloadHex));
+    const addressHex = (publicKey: typeof sender.keyPair.publicKey) =>
+      Buffer.from((facade.network.publicKeyToAddress(publicKey) as { bytes: Uint8Array }).bytes)
+        .toString('hex')
+        .toUpperCase();
+    expect(embedded).toHaveLength(2);
+    expect(embedded[0]).toMatchObject({
+      type: TRANSACTION_TYPE.transfer,
+      signerPublicKey: sender.keyPair.publicKey.toString(),
+      recipientAddress: addressHex(recipient.keyPair.publicKey),
+      mosaicCount: 0,
+    });
+    expect(embedded[0].message).toEqual(Buffer.from(encodeQslMessage(SAMPLE_QSL_DATA)));
+    expect(embedded[1]).toMatchObject({
+      type: TRANSACTION_TYPE.transfer,
+      signerPublicKey: recipient.keyPair.publicKey.toString(),
+      recipientAddress: addressHex(sender.keyPair.publicKey),
+      mosaicCount: 0,
+    });
+    expect(embedded[1].message).toHaveLength(0);
+  });
+
+  it('rejects an aggregate whose embedded sizes are inconsistent', () => {
+    const { aggregate } = buildSample();
+    const bytes = Buffer.from(aggregate.payloadHex, 'hex');
+    const firstEmbedded = 108 + 20 + 32 + 8; // header, common body, transactions hash, payload size + reserved
+    bytes.writeUInt32LE(bytes.readUInt32LE(firstEmbedded) + 8, firstEmbedded);
+    expect(() => embeddedTransactions(parseTransactionPayload(bytes.toString('hex')))).toThrow(MalformedPayloadError);
+  });
+
+  it('refuses non-aggregate payloads', () => {
+    const { hashLock } = buildSample();
+    expect(() => embeddedTransactions(parseTransactionPayload(hashLock.payloadHex))).toThrow(MalformedPayloadError);
   });
 });

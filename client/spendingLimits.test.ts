@@ -78,7 +78,30 @@ describe('checkNetworkParams', () => {
       hashLockDurationBlocks: 5760n,
       maxApprovalWindowHours: 47,
       blockGenerationTargetSeconds: 30,
+      maxMessageSize: 1024,
     });
+  });
+
+  it("uses the server's message limit only to lower Symbol's default 1024", () => {
+    const check = (maxMessageSize: number) =>
+      checkNetworkParams({ ...TYPICAL_PARAMS, maxMessageSize }, DEFAULT_SPENDING_LIMITS).maxMessageSize;
+    expect(check(512)).toBe(512);
+    expect(check(4096)).toBe(1024);
+    expect(() => check(0)).toThrow('maxMessageSize');
+  });
+
+  it('refuses a server whose node is on a different network than the user chose', () => {
+    expect(() => checkNetworkParams({ ...TYPICAL_PARAMS, network: 'mainnet' }, DEFAULT_SPENDING_LIMITS)).toThrow(
+      'on mainnet, but this command is for testnet',
+    );
+    expect(() =>
+      checkNetworkParams({ ...TYPICAL_PARAMS, network: 'testnet' }, DEFAULT_SPENDING_LIMITS, 'mainnet'),
+    ).toThrow('on testnet, but this command is for mainnet');
+    // A server predating the field was testnet-only: fine for testnet, never taken as mainnet.
+    expect(() => checkNetworkParams(TYPICAL_PARAMS, DEFAULT_SPENDING_LIMITS, 'mainnet')).toThrow('on testnet');
+    expect(
+      checkNetworkParams({ ...TYPICAL_PARAMS, network: 'mainnet' }, DEFAULT_SPENDING_LIMITS, 'mainnet').feeMultiplier,
+    ).toBe(100n);
   });
 
   it('refuses a hash lock amount above the limit', () => {

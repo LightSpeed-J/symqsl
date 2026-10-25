@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
 import { NetworkTimestamp } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
-import { assertApprovableQslCardData, decodeQslMessageStrict } from '../src/qsl/message.js';
+import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { displaySafe } from './displaySafe.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
@@ -19,9 +19,14 @@ import {
   submitApproval,
   submitQslCard,
 } from './apiClient.js';
-import { getFacade } from './facade.js';
+import { getFacade, type SymbolNetwork } from './facade.js';
 import { readPrivateKey } from './keyInput.js';
-import { assertTotalFeeWithinLimit, checkNetworkParams, spendingLimitsFromFlags } from './spendingLimits.js';
+import {
+  assertServerNetwork,
+  assertTotalFeeWithinLimit,
+  checkNetworkParams,
+  spendingLimitsFromFlags,
+} from './spendingLimits.js';
 import {
   accountFromPrivateKey,
   buildHashLockTransaction,
@@ -33,6 +38,32 @@ import {
 
 /** Flags that take no value. */
 const BOOLEAN_FLAGS = new Set(['yes']);
+
+/**
+ * The Symbol network to sign for: `--network`, else `SYMQSL_NETWORK`, else testnet. Mainnet spends
+ * real XYM, so it is only ever chosen explicitly here — never taken from the server (which is
+ * merely checked against this choice).
+ */
+function selectNetwork(flags: Record<string, string>): SymbolNetwork {
+  const value = flags.network ?? process.env.SYMQSL_NETWORK ?? 'testnet';
+  if (value !== 'testnet' && value !== 'mainnet') {
+    throw new Error(`--network must be "testnet" or "mainnet" (got "${value}")`);
+  }
+  return value;
+}
+
+/** What `create` saves before submitting, so a failed relay can be retried with `resubmit` (TODO-036). */
+interface SavedSubmission {
+  format: 'symqsl-submission-v1';
+  network: SymbolNetwork;
+  approvalDeadlineUtc: string;
+  submission: {
+    signedHashLockPayload: string;
+    signedAggregatePayload: string;
+    aggregateTransactionHash: string;
+    hashLockTransactionHash: string;
+  };
+}
 
 function parseArgs(args: string[]): { flags: Record<string, string>; positional: string[] } {
   const flags: Record<string, string> = {};
@@ -96,6 +127,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   if (!recipientPublicKey) {
     throw new Error('create requires --recipient-public-key <hex>');
   }
+  const network = selectNetwork(flags);
   const qslData = loadQslData(flags);
   const limits = spendingLimitsFromFlags(flags);
   const senderPrivateKey = await readPrivateKey(
@@ -103,8 +135,15 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     "Issuing station's private key",
   );
 
-  const params = checkNetworkParams(await getNetworkParams(serverUrl), limits);
-  const facade = getFacade();
+  const params = checkNetworkParams(await getNetworkParams(serverUrl), limits, network);
+  try {
+    assertQslMessageFits(qslData, params.maxMessageSize);
+  } catch (error) {
+    throw new Error(`QSL card data is too large: ${error instanceof Error ? error.message : 'invalid'}`, {
+      cause: error,
+    });
+  }
+  const facade = getFacade(network);
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
 
   // The contacted station can approve only until the aggregate's deadline (TODO-040).
@@ -134,18 +173,27 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   });
   assertTotalFeeWithinLimit(aggregate.fee + hashLock.fee, limits);
 
+  const approvalDeadlineUtc = networkTimestampToIso(facade, aggregate.deadline);
+  const saved: SavedSubmission = {
+    format: 'symqsl-submission-v1',
+    network,
+    approvalDeadlineUtc,
+    submission: {
+      signedHashLockPayload: hashLock.payloadJson,
+      signedAggregatePayload: aggregate.payloadJson,
+      aggregateTransactionHash: aggregate.hash,
+      hashLockTransactionHash: hashLock.hash,
+    },
+  };
+  // Saved before anything is sent: once the hash lock is announced the bond is committed, and if
+  // the aggregate's relay then fails, only these exact signed payloads can complete the card without
+  // a new bond (TODO-036). They hold signatures, not keys. Removed again once the relay succeeds.
+  const submissionFile = flags['submission-file'] ?? `symqsl-submission-${aggregate.hash.slice(0, 16)}.json`;
+  writeFileSync(submissionFile, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 });
+
   let result;
   try {
-    result = await submitQslCard(
-      serverUrl,
-      {
-        signedHashLockPayload: hashLock.payloadJson,
-        signedAggregatePayload: aggregate.payloadJson,
-        aggregateTransactionHash: aggregate.hash,
-        hashLockTransactionHash: hashLock.hash,
-      },
-      sender.keyPair,
-    );
+    result = await submitQslCard(serverUrl, saved.submission, sender.keyPair);
   } catch (error) {
     // 409: the server is already relaying this exact submission (e.g. a retried request). Not a
     // failure of the card itself — point the user at its status instead.
@@ -155,14 +203,82 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
         { cause: error },
       );
     }
-    throw error;
+    // Any other 4xx was refused before anything was announced (the server validates first), so no
+    // bond is at stake and there is nothing to keep.
+    if (error instanceof SymqslApiError && error.status >= 400 && error.status < 500) {
+      rmSync(submissionFile, { force: true });
+      throw error;
+    }
+    throw resubmitHint(error, submissionFile);
   }
-  const approvalDeadlineUtc = networkTimestampToIso(facade, aggregate.deadline);
+  rmSync(submissionFile, { force: true });
   console.log(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2));
   console.error(
     `Ask the contacted station to approve before ${approvalDeadlineUtc} (about ${approvalHours}h); after that the card ` +
       'expires and the hash lock bond is forfeited. They can find it with: npm run client -- pending --public-key <theirs>',
   );
+}
+
+/**
+ * After a failed `POST /qsl`, the hash lock may or may not have been announced (a dropped connection
+ * says nothing either way). Point at the saved submission: resubmitting it is safe — the same lock
+ * can't be spent twice — and completes the card without a new bond if the lock did confirm.
+ */
+function resubmitHint(error: unknown, submissionFile: string): Error {
+  const reason = error instanceof Error ? error.message : String(error);
+  return new Error(
+    `${reason}\nThe signed submission is saved in ${submissionFile}. If the hash lock was already locked, retry ` +
+      `without a new bond (before the approval deadline, at least 1h ahead): npm run client -- resubmit ${submissionFile}`,
+    { cause: error },
+  );
+}
+
+/** Re-sends a submission `create` saved, after a failed relay (TODO-036). Builds and signs nothing new. */
+async function runResubmit(positional: string[], flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const submissionFile = positional[0];
+  if (!submissionFile || positional.length !== 1) {
+    throw new Error('resubmit requires exactly one <submission file> (as saved by create)');
+  }
+  const saved = JSON.parse(readFileSync(submissionFile, 'utf8')) as Partial<SavedSubmission>;
+  const submission = saved.submission;
+  if (
+    saved.format !== 'symqsl-submission-v1' ||
+    (saved.network !== 'testnet' && saved.network !== 'mainnet') ||
+    typeof submission !== 'object' ||
+    [
+      submission.signedHashLockPayload,
+      submission.signedAggregatePayload,
+      submission.aggregateTransactionHash,
+      submission.hashLockTransactionHash,
+    ].some((value) => typeof value !== 'string')
+  ) {
+    throw new Error(`${submissionFile} is not a submission file saved by create`);
+  }
+  if (flags.network !== undefined && selectNetwork(flags) !== saved.network) {
+    throw new Error(`${submissionFile} was signed for ${saved.network}, not ${flags.network}`);
+  }
+  assertServerNetwork(await getNetworkParams(serverUrl), saved.network);
+  // Only for the HTTP request signature (AUTH_MODE=required); the transactions are already signed.
+  const senderPrivateKey = await readPrivateKey(
+    flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
+    "Issuing station's private key (signs the request only)",
+  );
+  const sender = accountFromPrivateKey(getFacade(saved.network), senderPrivateKey);
+  let result;
+  try {
+    result = await submitQslCard(serverUrl, submission, sender.keyPair);
+  } catch (error) {
+    if (error instanceof SymqslApiError && error.status === 409) {
+      throw new Error(
+        `This QSL card is already being submitted; check its status with: npm run client -- get ${submission.aggregateTransactionHash}`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  rmSync(submissionFile, { force: true });
+  console.log(JSON.stringify({ ...result, approvalDeadlineUtc: saved.approvalDeadlineUtc }, null, 2));
 }
 
 async function runApprove(positional: string[], flags: Record<string, string>): Promise<void> {
@@ -180,7 +296,9 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
     "Contacted station's private key",
   );
 
-  const facade = getFacade();
+  const network = selectNetwork(flags);
+  assertServerNetwork(await getNetworkParams(serverUrl), network);
+  const facade = getFacade(network);
   const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
 
   // Never cosign blind: cosigning approves everything embedded in the aggregate (risk R9 / TODO-032).
@@ -247,7 +365,9 @@ async function runPending(flags: Record<string, string>): Promise<void> {
       'pending requires --public-key <64-character hex>: your account PUBLIC key (never your private key)',
     );
   }
-  const facade = getFacade();
+  const network = selectNetwork(flags);
+  assertServerNetwork(await getNetworkParams(serverUrl), network);
+  const facade = getFacade(network);
   const publicKey = new PublicKey(publicKeyHex);
   const address = (facade.network.publicKeyToAddress(publicKey) as Address).toString();
 
@@ -304,7 +424,7 @@ async function runRegister(flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
   const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', 'Account private key');
 
-  const facade = getFacade();
+  const facade = getFacade(selectNetwork(flags));
   const account = accountFromPrivateKey(facade, privateKey);
   const publicKeyHex = account.keyPair.publicKey.toString();
 
@@ -353,6 +473,8 @@ async function main(): Promise<void> {
   switch (command) {
     case 'create':
       return runCreate(flags);
+    case 'resubmit':
+      return runResubmit(positional, flags);
     case 'approve':
       return runApprove(positional, flags);
     case 'get':
@@ -368,10 +490,17 @@ async function main(): Promise<void> {
           '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
           '                            [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
           '                            [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
+          '                            [--submission-file <path>]\n' +
+          '  npm run client -- resubmit <submission file> [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n' +
           '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
           '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
           '  npm run client -- pending --public-key <your PUBLIC key hex> [--server <url>]\n' +
+          '\nEvery command signs for testnet unless --network mainnet (or SYMQSL_NETWORK=mainnet) is given;\n' +
+          "mainnet spends real XYM. The server's node must be on the same network, or the command stops.\n" +
+          '\n`create` saves the signed submission (signatures only, no keys) before sending it and deletes it\n' +
+          'on success. If the relay fails after the hash lock was locked, `resubmit <file>` completes the card\n' +
+          'without a new bond (until 1h before the approval deadline).\n' +
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +

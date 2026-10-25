@@ -1,4 +1,5 @@
 import type { NetworkParams } from './apiClient.js';
+import type { SymbolNetwork } from './facade.js';
 
 const MICRO_XYM_PER_XYM = 1_000_000n;
 
@@ -107,6 +108,28 @@ export interface CheckedNetworkParams {
   hashLockDurationBlocks: bigint;
   maxApprovalWindowHours: number;
   blockGenerationTargetSeconds: number;
+  /** Largest QSL message (bytes) to build: the server's figure, but never above Symbol's default 1024. */
+  maxMessageSize: number;
+}
+
+// Symbol's default `plugins.transfer.maxMessageSize`. A server can only lower it (untrusted, R8):
+// a raised figure could only lead to a card the node rejects after the bond is locked.
+export const MAX_QSL_MESSAGE_BYTES = 1024;
+
+/**
+ * Checks the server's node is on the network the user chose (`--network`, default testnet). Every
+ * transaction is signed for one network, and mainnet spends real XYM, so this is never inferred
+ * from the server: a server claiming mainnet to a testnet user, or the reverse, is refused. A
+ * server that predates the field was testnet-only.
+ */
+export function assertServerNetwork(params: Pick<NetworkParams, 'network'>, expected: SymbolNetwork): void {
+  const actual = params.network ?? 'testnet';
+  if (actual !== expected) {
+    throw new Error(
+      `The server's Symbol node is on ${String(actual)}, but this command is for ${expected} ` +
+        `(choose the network with --network ${expected === 'testnet' ? 'mainnet' : 'testnet'} only if you meant it)`,
+    );
+  }
 }
 
 /**
@@ -114,7 +137,12 @@ export interface CheckedNetworkParams {
  * against `limits`. Throws before anything is built or signed. The resulting fee is checked
  * separately by {@link assertTotalFeeWithinLimit}, since it depends on the built transactions' size.
  */
-export function checkNetworkParams(params: NetworkParams, limits: SpendingLimits): CheckedNetworkParams {
+export function checkNetworkParams(
+  params: NetworkParams,
+  limits: SpendingLimits,
+  network: SymbolNetwork = 'testnet',
+): CheckedNetworkParams {
+  assertServerNetwork(params, network);
   if (typeof params.hashLockAmountXym !== 'number' || !Number.isFinite(params.hashLockAmountXym)) {
     throw new Error('Server returned an invalid hashLockAmountXym');
   }
@@ -133,6 +161,10 @@ export function checkNetworkParams(params: NetworkParams, limits: SpendingLimits
       params.blockGenerationTargetSeconds,
       'blockGenerationTargetSeconds',
     ),
+    maxMessageSize:
+      params.maxMessageSize === undefined
+        ? MAX_QSL_MESSAGE_BYTES
+        : Math.min(positiveIntegerFromServer(params.maxMessageSize, 'maxMessageSize'), MAX_QSL_MESSAGE_BYTES),
   };
 
   if (checked.hashLockMicroXym > limits.maxHashLockMicroXym) {

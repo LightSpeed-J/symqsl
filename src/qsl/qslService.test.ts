@@ -9,7 +9,8 @@ vi.mock('../symbol/restClient.js', async (importOriginal) => ({
 
 const { getTransactionStatus, getConfirmedTransaction } = await import('../symbol/restClient.js');
 const { createApp } = await import('../app.js');
-import type { Address } from 'symbol-sdk/symbol';
+import type { PublicKey } from 'symbol-sdk';
+import { SymbolFacade, type Address } from 'symbol-sdk/symbol';
 import { getFacade } from '../../client/facade.js';
 import {
   accountFromPrivateKey,
@@ -223,7 +224,11 @@ describe('GET /qsl/:hash (confirmed)', () => {
 function buildSubmission(
   qslData: QslCardData,
   senderPrivateKey = '1'.repeat(64),
-  { approvalHours = 47, durationBlocks = 5760n }: { approvalHours?: number; durationBlocks?: bigint } = {},
+  {
+    approvalHours = 47,
+    durationBlocks = 5760n,
+    aggregateFeeMultiplier = 100n,
+  }: { approvalHours?: number; durationBlocks?: bigint; aggregateFeeMultiplier?: bigint } = {},
 ) {
   const facade = getFacade();
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
@@ -233,7 +238,7 @@ function buildSubmission(
     senderKeyPair: sender.keyPair,
     recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
     qslData,
-    feeMultiplier: 100n,
+    feeMultiplier: aggregateFeeMultiplier,
     approvalHours,
   });
   const hashLock = buildHashLockTransaction({
@@ -265,6 +270,8 @@ function buildSubmission(
         maxBondedTransactionLifetimeMs: 172_800_000n,
         blockGenerationTargetMs: 30_000n,
       },
+      maxMessageSize: 1024,
+      hashLockConfirmed: false,
     } satisfies SubmissionContext,
     senderPublicKey: sender.keyPair.publicKey.toString(),
   };
@@ -449,6 +456,114 @@ describe('assertConsistentQslSubmission', () => {
       expect(() => assertConsistentQslSubmission(input, context)).toThrow(
         'at least 10 minutes before the hash lock nominally expires',
       );
+    });
+  });
+
+  describe('aggregate shape, message size and fee, which the node would only judge after the lock confirmed (TODO-037)', () => {
+    /** Re-signs a submission whose aggregate carries the given embedded transfers instead of a QSL card's. */
+    function submissionWithEmbedded(
+      describeEmbedded: (parties: { sender: PublicKey; recipient: PublicKey }) => Record<string, unknown>[],
+    ) {
+      const facade = getFacade();
+      const sender = accountFromPrivateKey(facade, '1'.repeat(64));
+      const recipient = accountFromPrivateKey(facade, '2'.repeat(64));
+      const embedded = describeEmbedded({
+        sender: sender.keyPair.publicKey,
+        recipient: recipient.keyPair.publicKey,
+      }).map((descriptor) => facade.transactionFactory.createEmbedded(descriptor));
+      const aggregate = facade.transactionFactory.create({
+        type: 'aggregate_bonded_transaction_v3',
+        signerPublicKey: sender.keyPair.publicKey,
+        fee: 1_000_000n,
+        deadline: facade.now().addHours(47).timestamp,
+        transactionsHash: SymbolFacade.hashEmbeddedTransactions(embedded),
+        transactions: embedded,
+      });
+      const signedAggregatePayload = facade.transactionFactory.static.attachSignature(
+        aggregate,
+        facade.signTransaction(sender.keyPair, aggregate),
+      );
+      const aggregateHash = facade.hashTransaction(aggregate).toString();
+      const hashLock = buildHashLockTransaction({
+        facade,
+        senderKeyPair: sender.keyPair,
+        aggregateTransactionHash: aggregateHash,
+        currencyMosaicId: 0x72c0212e67a08bcen,
+        lockedAmountMicroXym: 10_000_000n,
+        durationBlocks: 5760n,
+        feeMultiplier: 100n,
+      });
+      const { context } = buildSubmission(SAMPLE_QSL_DATA);
+      return {
+        context,
+        input: {
+          signedHashLockPayload: hashLock.payloadJson,
+          signedAggregatePayload,
+          aggregateTransactionHash: aggregateHash,
+          hashLockTransactionHash: hashLock.hash,
+        } satisfies CreateQslCardInput,
+      };
+    }
+    const addressOf = (publicKey: PublicKey) => getFacade().network.publicKeyToAddress(publicKey) as Address;
+    const message = encodeQslMessage(SAMPLE_QSL_DATA);
+
+    it('rejects a QSL message over the network maximum', () => {
+      const { input, context } = buildSubmission({ ...SAMPLE_QSL_DATA, comment: 'x'.repeat(200) });
+      expect(() => assertConsistentQslSubmission(input, { ...context, maxMessageSize: 100 })).toThrow(
+        /QSL message is \d+ bytes; the network accepts 1 to 100/,
+      );
+      expect(() => assertConsistentQslSubmission(input, context)).not.toThrow();
+    });
+
+    it('rejects an aggregate whose fee is below the network minimum for its size', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA, undefined, { aggregateFeeMultiplier: 50n });
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow(
+        'signedAggregatePayload fee is below the network minimum',
+      );
+    });
+
+    it('rejects a card addressed to its own issuer (A7)', () => {
+      const { input, context } = submissionWithEmbedded(({ sender }) => [
+        { type: 'transfer_transaction_v1', signerPublicKey: sender, recipientAddress: addressOf(sender), message },
+        { type: 'transfer_transaction_v1', signerPublicKey: sender, recipientAddress: addressOf(sender), mosaics: [] },
+      ]);
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow('addressed to its own issuer');
+    });
+
+    it('rejects an aggregate with a third embedded transfer', () => {
+      const { input, context } = submissionWithEmbedded(({ sender, recipient }) => [
+        { type: 'transfer_transaction_v1', signerPublicKey: sender, recipientAddress: addressOf(recipient), message },
+        { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: addressOf(sender) },
+        { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: addressOf(sender) },
+      ]);
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow('expected two mosaic-free transfers');
+    });
+
+    it('rejects QSL data sent to someone other than the acknowledging station', () => {
+      const { input, context } = submissionWithEmbedded(({ sender, recipient }) => [
+        { type: 'transfer_transaction_v1', signerPublicKey: sender, recipientAddress: addressOf(sender), message },
+        { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: addressOf(sender) },
+      ]);
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow('transfer recipients do not match');
+    });
+  });
+
+  describe('resubmission after a failed aggregate relay (TODO-036)', () => {
+    it('accepts a resubmission whose hash lock is confirmed even though its 2h deadline has passed', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const later = { ...context, networkTimeMs: context.networkTimeMs + 3n * 3_600_000n };
+      expect(() => assertConsistentQslSubmission(input, later)).toThrow('signedHashLockPayload deadline');
+      expect(() => assertConsistentQslSubmission(input, { ...later, hashLockConfirmed: true })).not.toThrow();
+    });
+
+    it('still refuses a resubmission less than 1h before the approval deadline', () => {
+      const { input, context } = buildSubmission(SAMPLE_QSL_DATA);
+      const late = {
+        ...context,
+        networkTimeMs: context.networkTimeMs + 46n * 3_600_000n + 1_800_000n,
+        hashLockConfirmed: true,
+      };
+      expect(() => assertConsistentQslSubmission(input, late)).toThrow('between 1h and the network maximum');
     });
   });
 

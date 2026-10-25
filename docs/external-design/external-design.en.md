@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.10.2 (2026-10-25) |
+| Translated from | [`external-design.md`](external-design.md) version 0.11.0 (2026-10-25) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -114,6 +114,8 @@ Called by the CLI client before it builds and signs the hash lock and aggregate 
 | `hashLockDurationBlocks` | string (decimal) | Hash lock duration (blocks) this server expects. The `HASH_LOCK_DURATION_BLOCKS` setting |
 | `maxApprovalWindowHours` | number | The longest approval window that may be set (hours): the node's `/network/properties` `plugins.aggregate.maxBondedTransactionLifetime` minus 1 hour |
 | `blockGenerationTargetSeconds` | number | The network's target block time (seconds): the node's `/network/properties` `chain.blockGenerationTargetTime` |
+| `maxMessageSize` | number | The maximum transfer message length (bytes): the node's `/network/properties` `plugins.transfer.maxMessageSize` (Symbol's default 1024 if absent) |
+| `network` | `"testnet"` \| `"mainnet"` | The network the node belongs to: the node's `/network/properties` `network.identifier` (`public` is treated as `mainnet`, `public-test` as `testnet`) |
 
 ```json
 {
@@ -122,7 +124,9 @@ Called by the CLI client before it builds and signs the hash lock and aggregate 
   "hashLockAmountXym": 10,
   "hashLockDurationBlocks": "5760",
   "maxApprovalWindowHours": 47,
-  "blockGenerationTargetSeconds": 30
+  "blockGenerationTargetSeconds": 30,
+  "maxMessageSize": 1024,
+  "network": "testnet"
 }
 ```
 
@@ -132,6 +136,8 @@ The CLI client does not trust this response unconditionally (to guard against a 
 - `hashLockAmountXym` exceeds the upper limit (default 10 XYM, changeable with `--max-hash-lock-xym`).
 - `hashLockDurationBlocks` exceeds the upper limit (default 5760 blocks, changeable with `--max-hash-lock-duration-blocks`), or is below the lower limit (default 1440 blocks ≈ 12 hours, changeable with `--min-hash-lock-duration-blocks`). The lower limit exists because a hash lock that is too short expires before the contacted station can approve, and the whole locked XYM is forfeited.
 - The fee computed from `feeMultiplier` (hash lock plus aggregate) exceeds the upper limit (default 1 XYM, changeable with `--max-fee-xym`).
+- `network` does not match the network the user chose (`--network` or the `SYMQSL_NETWORK` environment variable; default `testnet`). A server without `network` is older and is treated as `testnet`. Because mainnet uses XYM with real value, the network is never inferred from the server's response; only the user's explicit choice decides it. `approve`, `pending` and `resubmit` check this too.
+- The encoded message of the QSL card data exceeds the smaller of `maxMessageSize` and 1024 (`maxMessageSize` is used only to tighten the limit). An over-limit message is rejected by the node after the hash lock confirms, and the locked XYM is forfeited (TODO-037).
 
 These checks only prevent fees, the hash lock amount, or its duration from being set too high or too low. They cannot prevent a malicious server from never announcing the aggregate after the hash lock confirms. In that case the hash lock expires and the locked XYM is forfeited (at most the hash lock amount limit per `create`).
 
@@ -167,7 +173,7 @@ The QSL card's contents ([QslCardData](#2-data-definition-qslcarddata)) are not 
 
 **Server-side pre-validation**
 
-Before announcing the hash lock, the server checks all 12 items below (risk R7, TODO-015). If any fails, it returns `400` without announcing any transaction. The minimum fee multiplier used by item 9 is fetched from the Symbol REST Gateway's `/network/fees/transaction` on every request, and the network time used by items 10–12 is fetched from `/node/time` on every request. So even a request rejected with `400` causes two read queries (about the same load as `GET /network/params`).
+Before announcing the hash lock, the server checks all 15 items below (risk R7, TODO-015, TODO-037). If any fails, it returns `400` without announcing any transaction. The minimum fee multiplier used by items 9 and 13 is fetched from the Symbol REST Gateway's `/network/fees/transaction` on every request, and the network time used by items 10–12 is fetched from `/node/time` on every request. The hash lock's status is also checked with `/transactionStatus` on every request, to tell whether this is a resubmission (see below). So even a request rejected with `400` causes three read queries (about the same load as `GET /network/params`).
 
 1. Each `payload` is structurally a valid hex-encoded Symbol transaction (the leading `size` field matches the actual length, etc.).
 2. `signedHashLockPayload` is a hash lock transaction and `signedAggregatePayload` is an aggregate bonded transaction.
@@ -178,9 +184,14 @@ Before announcing the hash lock, the server checks all 12 items below (risk R7, 
 7. Only when the §1.1 request signature has been verified: the payloads' signer equals the request signature's `keyid`.
 8. The hash lock locks the network currency mosaic, with the amount and duration given by `hashLockAmountXym` and `hashLockDurationBlocks` from §3.2.
 9. The hash lock's fee is at least its size times the network's current minimum fee multiplier (`minFeeMultiplier` from the Symbol REST Gateway's `/network/fees/transaction`). This keeps out under-fee hash locks that would hold a confirmation-wait slot without ever confirming.
-10. The hash lock's deadline is after the node's current network time (`GET /node/time`) and within the network's maximum lifetime for ordinary transactions (`chain.maxTransactionLifetime`).
+10. The hash lock's deadline is after the node's current network time (`GET /node/time`) and within the network's maximum lifetime for ordinary transactions (`chain.maxTransactionLifetime`). This item is not checked when the hash lock has already confirmed (a resubmission; see below).
 11. The aggregate's deadline is at least 1 hour after the node's current network time and within the network's maximum lifetime for aggregate bonded transactions (`plugins.aggregate.maxBondedTransactionLifetime`).
 12. The aggregate's deadline is at least 10 minutes before the hash lock's duration (blocks × target block time `chain.blockGenerationTargetTime`) runs out. The server's margin is deliberately smaller than the client's (1 hour, §3.2): if they were equal, a client clock running even slightly fast would always be rejected. Block-time variance is absorbed by the client's 1-hour margin.
+13. The aggregate's fee is at least its size multiplied by the network's current minimum fee multiplier.
+14. The aggregate has the shape of a QSL card (the shape a conforming client rebuilds in §3.4): exactly two embedded transactions, both transfers that send no mosaics; the first (the QSL data) is signed by the aggregate's signer (the issuing station) and addressed to the address of the second one's signer (the contacted station); the second (the acknowledgement) carries no message, is signed by a contacted station different from the issuing station, and is addressed to the issuing station's address. A card addressed to the issuing station itself would confirm on the issuer's signature alone and never be a two-party QSL card (it gets `409` from the lookup in §3.5), so it is rejected.
+15. The QSL data's message is at least 1 byte and at most the network limit (the node's `/network/properties` `plugins.transfer.maxMessageSize`; 1024 if absent).
+
+Items 13–15 exist to prevent, before anything is announced, the case where the node rejects the aggregate after the hash lock has confirmed and the locked XYM is forfeited (TODO-037).
 
 The network settings used by items 10–12 are fetched from the node's `/network/properties` and cached for 1 hour. If they cannot be fetched, `POST /qsl` fails rather than guessing them. Items 11 and 12 exist to prevent, before anything is announced, the case where the node rejects the aggregate after the hash lock has confirmed and the locked XYM is forfeited. Item 10 avoids wasting a slot and time waiting for a hash lock that will never confirm. A user whose device clock is far off also gets `400` from these checks.
 
@@ -190,6 +201,10 @@ After pre-validation passes, the server limits the number of `POST /qsl` request
 - Per-signer limit (the payloads' signer; `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2). This prevents a single account from occupying every slot and locking other users out.
 
 In addition, if a request with the same `hashLockTransactionHash` is re-sent while one is still being processed, the server returns `409` instead of waiting for confirmation twice.
+
+**Relaying, and protecting the locked XYM**: if the response to the hash lock announce is a timeout, a `5xx` or a dropped connection, the server assumes the hash lock may have reached the node and keeps waiting for it to confirm. While waiting, a `404`, timeout, `5xx` or dropped connection from the status query is also treated as "not confirmed yet" until the wait's deadline (60 seconds). Any other `4xx`, or a hash lock that fails (`failed`), stops at once (TODO-034, TODO-038). After the hash lock confirms, a transient failure of the aggregate announce (timeout, `5xx` or dropped connection) is retried, up to 3 attempts in all. If the aggregate still cannot be announced, the server returns `502` with a message asking for the same signed payloads to be resubmitted.
+
+**Resubmission (TODO-036)**: if the aggregate could not be relayed after the hash lock confirmed, the client can send the same signed payloads to this endpoint again. The server checks with `/transactionStatus` that the hash lock has already confirmed, and if so accepts the request regardless of the hash lock's deadline (default 2 hours; item 10). The hash lock is announced to the node again, but because it has already confirmed it is not locked twice; the wait ends at once and the server goes on to announce the aggregate. Item 11 is still checked on resubmission, so a resubmission is possible only until 1 hour before the approval deadline. The CLI client saves the signed payloads to a file before sending them, and can resend them with its `resubmit` command.
 
 **Residual risk**: an attacker with five accounts with distinct signers can occupy all server-wide slots (at default settings) with two per account. Each account needs enough balance for the node to accept its hash lock (the hash lock amount plus fees). If the hash lock confirms, the fee is paid and the hash lock amount stays locked until the aggregate confirms. On the other hand, a hash lock that satisfies item 9 but does not confirm within 60 seconds (for example under network congestion) can hold a slot for up to 60 seconds without paying any fee. How often this can happen has not been measured on testnet.
 
@@ -454,7 +469,7 @@ On error, every endpoint returns JSON in the following form.
 | 413 | The request body exceeds the limit (20 KB) |
 | 415 | The JSON request body is compressed (it carries a `Content-Encoding` other than `identity`; see §1), or its charset is not UTF-8 |
 | 429 | A rate limit was exceeded (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 requests per 60 seconds; `GET /qsl/pending` has its own per-client-IP budget plus the server-wide `PENDING_LIST_PER_MINUTE`) |
-| 502 | Failure to connect to the Symbol REST Gateway, a timeout, or another unexpected error |
+| 502 | Failure to connect to the Symbol REST Gateway, a timeout, or another unexpected error. In `POST /qsl`, also returned when the aggregate could not be announced after the hash lock confirmed; the message asks for the same signed payloads to be resubmitted (§3.3) |
 | 503 | In `GET /qsl/pending`, the concurrent-call limit (4 server-wide, 1 per client IP) is reached (`Retry-After: 10`, §3.9). Or, in `POST /qsl`, the number of requests waiting for their hash lock to confirm has reached the server-wide limit (`MAX_CONCURRENT_QSL_CREATIONS`, default 10) or the per-signer limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2); a `Retry-After: 30` header is included (§3.3) |
 
 ## 5. Processing sequence
@@ -506,3 +521,4 @@ sequenceDiagram
 | 2026-10-10 | `external-design.md` 0.10.0 | Followed 0.10.0 (§3.5 shape check, `409` and the two public-key fields; §4 409; security headers in §1; `/` row moved to the end of the endpoint list) |
 | 2026-10-10 | `external-design.md` 0.10.1 | Followed 0.10.1 (§3.5: `409` when the message is not readable QslCardData; endpoint-list summary of `GET /qsl/pending`) |
 | 2026-10-25 | `external-design.md` 0.10.2 | Followed 0.10.2 (no compressed request bodies, `415`, including the non-UTF-8 charset case and the `identity` exception; 20 KB body limit, `413`) |
+| 2026-10-25 | `external-design.md` 0.11.0 | Followed 0.11.0 (`maxMessageSize`/`network` in §3.2 with the client's network and message-length checks; pre-validation extended to 15 items; relay retries, `502` and resubmission; transient-error handling; §4 `502`) |

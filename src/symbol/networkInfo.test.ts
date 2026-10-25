@@ -7,7 +7,8 @@ vi.mock('./restClient.js', async (importOriginal) => ({
 }));
 
 const { getNetworkProperties, getNodeTime } = await import('./restClient.js');
-const { getDeadlineLimits, getNetworkTimeMs, parseConfigDuration } = await import('./networkInfo.js');
+const { getDeadlineLimits, getMaxMessageSize, getNetworkTimeMs, parseConfigDuration } =
+  await import('./networkInfo.js');
 
 describe('parseConfigDuration', () => {
   it('parses catapult config durations', () => {
@@ -52,5 +53,49 @@ describe('getDeadlineLimits', () => {
       maxBondedTransactionLifetimeMs: 172_800_000n,
       blockGenerationTargetMs: 30_000n,
     });
+  });
+});
+
+describe('getMaxMessageSize (TODO-037)', () => {
+  it('fails closed on a malformed value, then reads plugins.transfer.maxMessageSize', async () => {
+    const base = { chain: { currencyMosaicId: '0x1' } };
+    vi.mocked(getNetworkProperties).mockResolvedValue({ ...base, plugins: { transfer: { maxMessageSize: '1 KB' } } });
+    await expect(getMaxMessageSize()).rejects.toThrow('malformed plugins.transfer.maxMessageSize');
+    vi.mocked(getNetworkProperties).mockResolvedValue({ ...base, plugins: { transfer: { maxMessageSize: "1'024" } } });
+    await expect(getMaxMessageSize()).resolves.toBe(1024);
+  });
+
+  it("falls back to Symbol's default when the node omits it", async () => {
+    vi.resetModules();
+    const fresh = await import('./networkInfo.js');
+    vi.mocked(getNetworkProperties).mockResolvedValue({ chain: { currencyMosaicId: '0x1' } });
+    await expect(fresh.getMaxMessageSize()).resolves.toBe(fresh.DEFAULT_MAX_MESSAGE_SIZE);
+  });
+});
+
+describe('getNetworkIdentifier', () => {
+  it('fails closed on an unknown identifier, then maps the catapult names', async () => {
+    vi.resetModules();
+    const fresh = await import('./networkInfo.js');
+    vi.mocked(getNetworkProperties).mockResolvedValue({
+      chain: { currencyMosaicId: '0x1' },
+      network: { identifier: 'privatenet' },
+    });
+    await expect(fresh.getNetworkIdentifier()).rejects.toThrow('unknown network.identifier');
+    vi.mocked(getNetworkProperties).mockResolvedValue({
+      chain: { currencyMosaicId: '0x1' },
+      network: { identifier: 'public' },
+    });
+    await expect(fresh.getNetworkIdentifier()).resolves.toBe('mainnet');
+  });
+
+  it('reads testnet', async () => {
+    vi.resetModules();
+    const fresh = await import('./networkInfo.js');
+    vi.mocked(getNetworkProperties).mockResolvedValue({
+      chain: { currencyMosaicId: '0x1' },
+      network: { identifier: 'testnet' },
+    });
+    await expect(fresh.getNetworkIdentifier()).resolves.toBe('testnet');
   });
 });

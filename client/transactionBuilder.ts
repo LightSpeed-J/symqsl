@@ -104,6 +104,11 @@ export function buildQslAggregateBonded(params: {
   approvalHours: number;
 }): BuiltTransaction {
   const { facade, senderKeyPair, recipientPublicKeyHex, qslData, feeMultiplier, approvalHours } = params;
+  // A card addressed to oneself confirms on the issuer's signature alone: it is never a two-party
+  // card (GET /qsl/:hash answers 409) and the server refuses it, so refuse before anything is signed.
+  if (recipientPublicKeyHex.toUpperCase() === senderKeyPair.publicKey.toString().toUpperCase()) {
+    throw new Error("The recipient public key is the issuer's own; a QSL card needs the contacted station's key");
+  }
   const aggregate = createQslAggregate({
     facade,
     senderPublicKey: senderKeyPair.publicKey,

@@ -1,11 +1,18 @@
 import { SymbolFacade } from 'symbol-sdk/symbol';
 
+export type SymbolNetwork = 'mainnet' | 'testnet';
+
 // A facade only encodes network constants (identifier, generation hash seed, epoch time) and
 // transaction-building rules; it holds no state tied to a particular node, so one shared
-// instance per network ('testnet' here) is all any part of the app needs.
-let facade: SymbolFacade | undefined;
+// instance per network is all any part of the app needs.
+const facades = new Map<SymbolNetwork, SymbolFacade>();
 
-export function getFacade(): SymbolFacade {
-  facade ??= new SymbolFacade('testnet');
+/** The facade for `network` (default testnet, symqsl's default network; mainnet only when chosen explicitly). */
+export function getFacade(network: SymbolNetwork = 'testnet'): SymbolFacade {
+  let facade = facades.get(network);
+  if (facade === undefined) {
+    facade = new SymbolFacade(network);
+    facades.set(network, facade);
+  }
   return facade;
 }

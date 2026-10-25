@@ -298,6 +298,8 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = 
           maxBondedTransactionLifetimeMs: 172_800_000n,
           blockGenerationTargetMs: 30_000n,
         },
+        maxMessageSize: 1024,
+        hashLockConfirmed: false,
       }),
   };
 }

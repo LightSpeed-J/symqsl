@@ -72,6 +72,47 @@ describe('buildQslAggregateBonded', () => {
     expect(acknowledgementTransfer.message).toBe('');
     expect(acknowledgementTransfer.mosaics).toEqual([]);
   });
+
+  it("refuses a card addressed to the issuer's own key (it could never be a two-party card)", () => {
+    const facade = getFacade();
+    const sender = accountFromPrivateKey(facade, SENDER_PRIVATE_KEY);
+    expect(() =>
+      buildQslAggregateBonded({
+        facade,
+        senderKeyPair: sender.keyPair,
+        recipientPublicKeyHex: sender.keyPair.publicKey.toString().toLowerCase(),
+        qslData: SAMPLE_QSL_DATA,
+        feeMultiplier: 100n,
+        approvalHours: 47,
+      }),
+    ).toThrow("the issuer's own");
+  });
+
+  it('builds for mainnet too, with mainnet addresses, when given the mainnet facade', () => {
+    const facade = getFacade('mainnet');
+    const sender = accountFromPrivateKey(facade, SENDER_PRIVATE_KEY);
+    const recipient = accountFromPrivateKey(facade, RECIPIENT_PRIVATE_KEY);
+    const built = buildQslAggregateBonded({
+      facade,
+      senderKeyPair: sender.keyPair,
+      recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
+      qslData: SAMPLE_QSL_DATA,
+      feeMultiplier: 100n,
+      approvalHours: 47,
+    });
+    expect((facade.network.publicKeyToAddress(recipient.keyPair.publicKey) as Address).toString()).toMatch(/^N/);
+    // Signed for mainnet's generation hash seed, so it hashes differently from the testnet build.
+    expect(built.hash).not.toBe(
+      buildQslAggregateBonded({
+        facade: getFacade('testnet'),
+        senderKeyPair: accountFromPrivateKey(getFacade('testnet'), SENDER_PRIVATE_KEY).keyPair,
+        recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
+        qslData: SAMPLE_QSL_DATA,
+        feeMultiplier: 100n,
+        approvalHours: 47,
+      }).hash,
+    );
+  });
 });
 
 describe('accountFromPrivateKey', () => {

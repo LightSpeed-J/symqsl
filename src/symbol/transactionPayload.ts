@@ -150,3 +150,89 @@ export function hashLockDetails(parsed: ParsedTransactionPayload): HashLockDetai
       .toUpperCase(),
   };
 }
+
+// Aggregate v3 body after the common fields: transactions hash (32), payload size (4), reserved (4),
+// then the embedded transactions, each padded to an 8-byte boundary.
+const AGGREGATE_PAYLOAD_SIZE_OFFSET = HEADER_SIZE + COMMON_BODY_SIZE + HASH_SIZE;
+const AGGREGATE_EMBEDDED_OFFSET = AGGREGATE_PAYLOAD_SIZE_OFFSET + 4 + 4;
+// Embedded transaction header: size (4), reserved (4), signer (32), reserved (4), version/network (2), type (2).
+const EMBEDDED_SIGNER_OFFSET = 8;
+const EMBEDDED_TYPE_OFFSET = EMBEDDED_SIGNER_OFFSET + PUBLIC_KEY_SIZE + 4 + 2;
+const EMBEDDED_HEADER_SIZE = EMBEDDED_TYPE_OFFSET + 2;
+// Transfer body: recipient address (24), message size (2), mosaic count (1), reserved (1 + 4),
+// mosaics (16 each), message.
+const ADDRESS_SIZE = 24;
+const TRANSFER_MESSAGE_SIZE_OFFSET = EMBEDDED_HEADER_SIZE + ADDRESS_SIZE;
+const TRANSFER_MOSAIC_COUNT_OFFSET = TRANSFER_MESSAGE_SIZE_OFFSET + 2;
+const TRANSFER_MOSAICS_OFFSET = TRANSFER_MOSAIC_COUNT_OFFSET + 1 + 1 + 4;
+const MOSAIC_SIZE = 16;
+
+export interface EmbeddedTransactionSummary {
+  type: number;
+  /** Uppercase hex. */
+  signerPublicKey: string;
+  /** Transfers only: the raw 24-byte recipient address (uppercase hex). */
+  recipientAddress?: string;
+  /** Transfers only. */
+  mosaicCount?: number;
+  /** Transfers only: the message bytes. */
+  message?: Buffer;
+}
+
+/**
+ * Lists the embedded transactions of a v3 aggregate payload (the layout symbol-sdk's
+ * `AggregateBondedTransactionV3` serializes), reading transfer bodies far enough to check a QSL
+ * submission before anything is announced. Throws {@link MalformedPayloadError} on any layout
+ * inconsistency, so a payload the node would parse differently can't slip through.
+ */
+export function embeddedTransactions(parsed: ParsedTransactionPayload): EmbeddedTransactionSummary[] {
+  if (!isAggregate(parsed.type) || parsed.version !== 3) {
+    throw new MalformedPayloadError('not a version 3 aggregate transaction');
+  }
+  const { bytes } = parsed;
+  if (bytes.length < AGGREGATE_EMBEDDED_OFFSET) {
+    throw new MalformedPayloadError('aggregate payload is too short for its header');
+  }
+  const end = AGGREGATE_EMBEDDED_OFFSET + bytes.readUInt32LE(AGGREGATE_PAYLOAD_SIZE_OFFSET);
+  if (end > bytes.length) {
+    throw new MalformedPayloadError('aggregate payload size exceeds the payload');
+  }
+  const result: EmbeddedTransactionSummary[] = [];
+  let offset = AGGREGATE_EMBEDDED_OFFSET;
+  while (offset < end) {
+    if (offset + EMBEDDED_HEADER_SIZE > end) {
+      throw new MalformedPayloadError('embedded transaction header runs past the aggregate payload');
+    }
+    const size = bytes.readUInt32LE(offset);
+    if (size < EMBEDDED_HEADER_SIZE || offset + size > end) {
+      throw new MalformedPayloadError('embedded transaction size is out of range');
+    }
+    const embedded = bytes.subarray(offset, offset + size);
+    const summary: EmbeddedTransactionSummary = {
+      type: embedded.readUInt16LE(EMBEDDED_TYPE_OFFSET),
+      signerPublicKey: embedded
+        .subarray(EMBEDDED_SIGNER_OFFSET, EMBEDDED_SIGNER_OFFSET + PUBLIC_KEY_SIZE)
+        .toString('hex')
+        .toUpperCase(),
+    };
+    if (summary.type === TRANSACTION_TYPE.transfer) {
+      if (size < TRANSFER_MOSAICS_OFFSET) throw new MalformedPayloadError('embedded transfer is too short');
+      const messageSize = embedded.readUInt16LE(TRANSFER_MESSAGE_SIZE_OFFSET);
+      const mosaicCount = embedded[TRANSFER_MOSAIC_COUNT_OFFSET];
+      const messageOffset = TRANSFER_MOSAICS_OFFSET + mosaicCount * MOSAIC_SIZE;
+      if (messageOffset + messageSize !== size) {
+        throw new MalformedPayloadError('embedded transfer size does not match its mosaics and message');
+      }
+      summary.recipientAddress = embedded
+        .subarray(EMBEDDED_HEADER_SIZE, EMBEDDED_HEADER_SIZE + ADDRESS_SIZE)
+        .toString('hex')
+        .toUpperCase();
+      summary.mosaicCount = mosaicCount;
+      summary.message = embedded.subarray(messageOffset, messageOffset + messageSize);
+    }
+    result.push(summary);
+    offset += size + ((8 - (size % 8)) % 8);
+  }
+  if (offset !== end) throw new MalformedPayloadError('embedded transactions do not fill the aggregate payload');
+  return result;
+}

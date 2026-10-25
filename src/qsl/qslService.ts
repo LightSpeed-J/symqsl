@@ -6,8 +6,11 @@ import {
   getGenerationHashSeed,
   getMinFeeMultiplier,
   getNetworkTimeMs,
+  getMaxMessageSize,
+  getNetworkIdentifier,
   getRecommendedFeeMultiplier,
   type DeadlineLimits,
+  type SymbolNetwork,
 } from '../symbol/networkInfo.js';
 import {
   announceCosignature,
@@ -24,6 +27,7 @@ import {
   MalformedPayloadError,
   TRANSACTION_TYPE,
   computeTransactionHash,
+  embeddedTransactions,
   hashLockDetails,
   type HashLockDetails,
   parseTransactionPayload,
@@ -58,6 +62,10 @@ export interface NetworkParams {
   maxApprovalWindowHours: number;
   /** The network's target block time, in seconds, for converting the hash lock duration to time. */
   blockGenerationTargetSeconds: number;
+  /** Largest transfer message (bytes) the network accepts; a bigger QSL message would forfeit the bond (TODO-037). */
+  maxMessageSize: number;
+  /** Which Symbol network the server's node belongs to; the CLI refuses to build for any other. */
+  network: SymbolNetwork;
 }
 
 /**
@@ -66,10 +74,12 @@ export interface NetworkParams {
  * multiplier, and the hash lock bond amount/duration this server's `POST /qsl` validation (`validateQslSubmission`) expects.
  */
 export async function getNetworkParams(): Promise<NetworkParams> {
-  const [currencyMosaicId, feeMultiplier, limits] = await Promise.all([
+  const [currencyMosaicId, feeMultiplier, limits, maxMessageSize, network] = await Promise.all([
     getCurrencyMosaicId(),
     getRecommendedFeeMultiplier(),
     getDeadlineLimits(),
+    getMaxMessageSize(),
+    getNetworkIdentifier(),
   ]);
   return {
     currencyMosaicId: currencyMosaicId.toString(),
@@ -79,6 +89,8 @@ export async function getNetworkParams(): Promise<NetworkParams> {
     // One hour of clock-skew margin under the network maximum, as the client also assumes.
     maxApprovalWindowHours: Number((limits.maxBondedTransactionLifetimeMs - HOUR_MS) / HOUR_MS),
     blockGenerationTargetSeconds: Number(limits.blockGenerationTargetMs / 1000n),
+    maxMessageSize,
+    network,
   };
 }
 
@@ -118,22 +130,38 @@ export interface SubmissionContext {
   networkTimeMs: bigint;
   /** The network's deadline-related settings, from the node's `/network/properties`. */
   limits: DeadlineLimits;
+  /** Largest transfer message (bytes) the network accepts. */
+  maxMessageSize: number;
+  /**
+   * Whether this submission's hash lock is already confirmed — i.e. this is a resubmission after
+   * the aggregate's relay failed (TODO-036). The lock's own deadline no longer matters then.
+   */
+  hashLockConfirmed: boolean;
 }
 
-async function currentSubmissionContext(): Promise<SubmissionContext> {
-  const [generationHashSeed, minFeeMultiplier, currencyMosaicId, networkTimeMs, limits] = await Promise.all([
-    getGenerationHashSeed(),
-    getMinFeeMultiplier(),
-    getCurrencyMosaicId(),
-    getNetworkTimeMs(),
-    getDeadlineLimits(),
-  ]);
+async function currentSubmissionContext(input: CreateQslCardInput): Promise<SubmissionContext> {
+  const [generationHashSeed, minFeeMultiplier, currencyMosaicId, networkTimeMs, limits, maxMessageSize, lockStatus] =
+    await Promise.all([
+      getGenerationHashSeed(),
+      getMinFeeMultiplier(),
+      getCurrencyMosaicId(),
+      getNetworkTimeMs(),
+      getDeadlineLimits(),
+      getMaxMessageSize(),
+      getTransactionStatus(input.hashLockTransactionHash).catch((error: unknown) => {
+        // Unknown to the node: a first submission, not a resubmission.
+        if (error instanceof SymbolRestError && error.status === 404) return undefined;
+        throw error;
+      }),
+    ]);
   return {
     generationHashSeed,
     minFeeMultiplier,
     currencyMosaicId,
     networkTimeMs,
     limits,
+    maxMessageSize,
+    hashLockConfirmed: lockStatus?.group === 'confirmed',
     hashLockAmountMicroXym: BigInt(Math.round(config.hashLockAmountXym * 1_000_000)),
     hashLockDurationBlocks: config.hashLockDurationBlocks,
   };
@@ -163,7 +191,8 @@ function assertDeadlinesWorkable(
 ): void {
   const now = context.networkTimeMs;
   const { maxTransactionLifetimeMs, maxBondedTransactionLifetimeMs, blockGenerationTargetMs } = context.limits;
-  if (hashLock.deadline <= now || hashLock.deadline > now + maxTransactionLifetimeMs) {
+  // A resubmission's lock is already on-chain, so its (2h) deadline may well have passed (TODO-036).
+  if (!context.hashLockConfirmed && (hashLock.deadline <= now || hashLock.deadline > now + maxTransactionLifetimeMs)) {
     throw new InvalidQslSubmissionError(
       'signedHashLockPayload deadline is in the past or beyond the network maximum ahead of network time (check the client clock)',
     );
@@ -173,9 +202,59 @@ function assertDeadlinesWorkable(
       'signedAggregatePayload deadline must be between 1h and the network maximum ahead of network time (check the client clock)',
     );
   }
+  // For a resubmission this bound only loosens as time passes; the aggregate was checked against the
+  // lock's lifetime when it was first submitted.
   if (aggregate.deadline > now + context.hashLockDurationBlocks * blockGenerationTargetMs - LOCK_EXPIRY_MARGIN_MS) {
     throw new InvalidQslSubmissionError(
       'signedAggregatePayload deadline is not at least 10 minutes before the hash lock nominally expires',
+    );
+  }
+}
+
+/**
+ * Checks that the aggregate is shaped like a symqsl QSL card (`client/transactionBuilder.ts`'s
+ * `createQslAggregate`): exactly two mosaic-free transfers, the QSL data from the aggregate's
+ * signer S to the address of the other transfer's signer R, and R's message-less acknowledgement
+ * back to S, with R != S. A card addressed to oneself would confirm on S's signature alone and
+ * never be a two-party card (it reads as 409 from `GET /qsl/:hash`), and a message over the
+ * network limit is rejected by the node only after the lock confirmed — both would waste the bond.
+ */
+function assertQslAggregateShape(aggregate: ParsedTransactionPayload, maxMessageSize: number): void {
+  let embedded;
+  try {
+    embedded = embeddedTransactions(aggregate);
+  } catch (error) {
+    if (error instanceof MalformedPayloadError)
+      throw new InvalidQslSubmissionError(`signedAggregatePayload: ${error.message}`);
+    throw error;
+  }
+  const [data, acknowledgement] = embedded;
+  if (
+    embedded.length !== 2 ||
+    embedded.some((entry) => entry.type !== TRANSACTION_TYPE.transfer || entry.mosaicCount !== 0)
+  ) {
+    throw new InvalidQslSubmissionError(
+      'signedAggregatePayload is not a QSL card (expected two mosaic-free transfers)',
+    );
+  }
+  if (data.signerPublicKey !== aggregate.signerPublicKey || acknowledgement.message?.length !== 0) {
+    throw new InvalidQslSubmissionError('signedAggregatePayload is not a QSL card (unexpected transfer roles)');
+  }
+  if (acknowledgement.signerPublicKey === aggregate.signerPublicKey) {
+    throw new InvalidQslSubmissionError(
+      'signedAggregatePayload is addressed to its own issuer; a QSL card needs two stations',
+    );
+  }
+  const networkByte = Number.parseInt(data.recipientAddress!.slice(0, 2), 16);
+  if (
+    data.recipientAddress !== publicKeyToAddressHex(acknowledgement.signerPublicKey, networkByte) ||
+    acknowledgement.recipientAddress !== publicKeyToAddressHex(aggregate.signerPublicKey, networkByte)
+  ) {
+    throw new InvalidQslSubmissionError('signedAggregatePayload is not a QSL card (transfer recipients do not match)');
+  }
+  if (data.message!.length === 0 || data.message!.length > maxMessageSize) {
+    throw new InvalidQslSubmissionError(
+      `signedAggregatePayload QSL message is ${data.message!.length} bytes; the network accepts 1 to ${maxMessageSize}`,
     );
   }
 }
@@ -251,6 +330,12 @@ export function assertConsistentQslSubmission(
   if (hashLock.fee < BigInt(hashLock.bytes.length) * context.minFeeMultiplier) {
     throw new InvalidQslSubmissionError('signedHashLockPayload fee is below the network minimum for its size');
   }
+  // Everything the node would only judge after the lock confirmed — and so forfeit the bond over —
+  // must be caught here (TODO-037).
+  if (aggregate.fee < BigInt(aggregate.bytes.length) * context.minFeeMultiplier) {
+    throw new InvalidQslSubmissionError('signedAggregatePayload fee is below the network minimum for its size');
+  }
+  assertQslAggregateShape(aggregate, context.maxMessageSize);
   assertDeadlinesWorkable(hashLock, aggregate, context);
   if (hashLock.signerPublicKey !== aggregate.signerPublicKey) {
     throw new InvalidQslSubmissionError('signedHashLockPayload and signedAggregatePayload have different signers');
@@ -271,10 +356,17 @@ export async function validateQslSubmission(
   {
     expectedSignerPublicKey,
     submissionContextProvider = currentSubmissionContext,
-  }: { expectedSignerPublicKey?: string; submissionContextProvider?: () => Promise<SubmissionContext> } = {},
+  }: {
+    expectedSignerPublicKey?: string;
+    submissionContextProvider?: (input: CreateQslCardInput) => Promise<SubmissionContext>;
+  } = {},
 ): Promise<{ signerPublicKey: string }> {
   return {
-    signerPublicKey: assertConsistentQslSubmission(input, await submissionContextProvider(), expectedSignerPublicKey),
+    signerPublicKey: assertConsistentQslSubmission(
+      input,
+      await submissionContextProvider(input),
+      expectedSignerPublicKey,
+    ),
   };
 }
 
@@ -284,21 +376,57 @@ export async function validateQslSubmission(
  * QSL data. The card is not yet permanent — it becomes so only once the recipient approves it via
  * {@link approveQslCard}.
  */
-export async function relayQslCard(input: CreateQslCardInput): Promise<CreateQslCardResult> {
+export async function relayQslCard(
+  input: CreateQslCardInput,
+  { retryDelayMs = AGGREGATE_ANNOUNCE_RETRY_MS }: { retryDelayMs?: number } = {},
+): Promise<CreateQslCardResult> {
   try {
     await announceTransaction(input.signedHashLockPayload);
   } catch (error) {
-    // A timed-out announce may still have reached the node; polling decides (and fails at the
-    // deadline if it really didn't arrive), rather than reporting failure for an accepted lock.
-    if (!isTimeoutError(error)) throw error;
+    // A timed-out announce, or a 5xx / dropped connection from a proxy in front of the node, may
+    // still have reached the node; polling decides (and fails at the deadline if it really didn't
+    // arrive), rather than reporting failure for an accepted lock (TODO-038).
+    if (!isTransientNodeError(error)) throw error;
   }
   await waitForConfirmation(input.hashLockTransactionHash);
-  await announcePartialTransaction(input.signedAggregatePayload);
+  // From here the bond is committed: a lost aggregate announce forfeits it, so transient failures
+  // are retried, and a final failure tells the client it can resubmit the same payloads (TODO-036).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await announcePartialTransaction(input.signedAggregatePayload);
+      break;
+    } catch (error) {
+      if (!isTransientNodeError(error) || attempt >= AGGREGATE_ANNOUNCE_ATTEMPTS) {
+        throw new AggregateRelayError(input.aggregateTransactionHash, error);
+      }
+      await sleep(retryDelayMs);
+    }
+  }
 
   return {
     aggregateTransactionHash: input.aggregateTransactionHash,
     hashLockTransactionHash: input.hashLockTransactionHash,
   };
+}
+
+const AGGREGATE_ANNOUNCE_ATTEMPTS = 3;
+const AGGREGATE_ANNOUNCE_RETRY_MS = 2_000;
+
+/**
+ * The hash lock confirmed but the aggregate could not be announced. Maps to 502; the message tells
+ * the client that resubmitting the same signed payloads (the CLI's `resubmit`) completes the card
+ * without a new bond, as long as the approval deadline is more than an hour away.
+ */
+export class AggregateRelayError extends Error {
+  readonly status = 502;
+  constructor(aggregateTransactionHash: string, cause: unknown) {
+    super(
+      `The hash lock confirmed, but announcing aggregate ${aggregateTransactionHash} failed; resubmit the same ` +
+        'signed payloads (CLI: resubmit) to complete the card without a new bond',
+      { cause },
+    );
+    this.name = 'AggregateRelayError';
+  }
 }
 
 /** Approves a pending QSL card by announcing a cosignature that was already built client-side. */
@@ -565,9 +693,10 @@ export async function waitForConfirmation(
     try {
       status = await getTransactionStatus(hash);
     } catch (error) {
-      // Right after the announce the node may not know the hash yet (404), or a single poll may
-      // time out under load. Giving up here would strand an already-announced hash lock whose bond
-      // is then forfeited, so both just mean "not confirmed yet" until the deadline (TODO-034).
+      // Right after the announce the node may not know the hash yet (404), a single poll may time
+      // out under load, or a proxy may answer 5xx / drop the connection. Giving up here would strand
+      // an already-announced hash lock whose bond is then forfeited, so all of these just mean "not
+      // confirmed yet" until the deadline (TODO-034, TODO-038). Other 4xx still abort at once.
       if (!isTransientStatusError(error)) throw error;
       await sleep(intervalMs);
       continue;
@@ -585,8 +714,18 @@ function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
+/** A timeout, a 5xx (typically from a proxy in front of the node) or a dropped connection. */
+function isTransientNodeError(error: unknown): boolean {
+  return (
+    isTimeoutError(error) ||
+    (error instanceof SymbolRestError && error.status >= 500) ||
+    // undici's fetch rejects with `TypeError: fetch failed` on connection-level failures.
+    (error instanceof TypeError && error.message === 'fetch failed')
+  );
+}
+
 function isTransientStatusError(error: unknown): boolean {
-  return (error instanceof SymbolRestError && error.status === 404) || isTimeoutError(error);
+  return (error instanceof SymbolRestError && error.status === 404) || isTransientNodeError(error);
 }
 
 function sleep(ms: number): Promise<void> {

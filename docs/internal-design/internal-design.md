@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.11.1 |
+| バージョン | 0.12.0 |
 | 最終更新日 | 2026-10-25 |
 | 対象システム | symqsl |
 
@@ -33,8 +33,8 @@ src/
     qslService.ts         ユースケース（作成・承認・参照・ネットワークパラメータ提供）の実装
   symbol/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクションの取得を含む）
-    networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
-    transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証（symbol-sdk非依存、§6.2参照）
+    networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・メッセージの最大長・ネットワーク識別子・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
+    transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証・アグリゲートv3の埋め込みトランザクションの読み取り（symbol-sdk非依存、§6.2参照）
     address.ts               公開鍵からのアドレス算出（SHA3-256＋RIPEMD-160、node:crypto）と、16進・base32表記のアドレスの正規化（symbol-sdk非依存、§6.4参照）
   auth/
     ed25519.ts              node:cryptoによるEd25519署名検証（§7参照）
@@ -48,7 +48,7 @@ src/
     requestContext.ts          Express.Requestの型拡張（rawBody、auth）
 
 client/
-  facade.ts             SymbolFacadeのシングルトン取得（旧 src/symbol/facade.ts）
+  facade.ts             ネットワーク（testnet／mainnet）ごとのSymbolFacadeの取得（既定はtestnet）
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
   apiClient.ts            symqsl APIへのfetchラッパー
@@ -56,7 +56,7 @@ client/
   keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック（§6.5参照）
-  cli.ts                  エントリポイント（create/approve/pending/get/registerサブコマンド）
+  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/registerサブコマンド。`--network`でネットワークを選択）
   tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`を含めてrootDirを repo root にする）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
 
@@ -145,9 +145,9 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 作成処理は、検証（`validateQslSubmission`）と中継（`relayQslCard`）の2つの関数に分かれている。ルートハンドラは、検証を通過した後でだけ同時実行数の枠を取り、枠の中で中継を呼ぶ。こうすることで、検証で拒否されるリクエストが枠を占有することはない。
 
-0. `validateQslSubmission`は、`assertConsistentQslSubmission`で、受け取った値の整合性を検証する（リスクR7、TODO-015）。検証項目は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の12項目で、1つでも満たさなければ`InvalidQslSubmissionError`（`status`=400）を送出し、どのトランザクションもアナウンスしない（ただし、検証の前に`SubmissionContext`を用意するため、最低手数料乗数（`/network/fees/transaction`）とネットワーク時刻（`/node/time`）の読み取りの問い合わせが毎回2回発生する。比較対象の取得を局所的な検証の後に回す改善は[TODO-035](../../todo/TODO.md)で追跡）。ハッシュ算出・署名検証は`symbol/transactionPayload.ts`が行う。これは`symbol-sdk`の`SymbolFacade.hashTransaction`・`verifyTransaction`と同じバイト範囲（アグリゲートは`transactionsHash`までで、v3以降は`payload_size`を含む。埋め込みトランザクションとコサインは含まない）を、`node:crypto`のSHA3-256とEd25519で再実装したものである。SDKとのずれは、`symbol/transactionPayload.test.ts`が実際のSDKで構築したトランザクションと突き合わせて検出する。ジェネレーションハッシュシードは`networkInfo.getGenerationHashSeed`がノードの`/network/properties`（`network.generationHashSeed`）から取得し、プロセス存続中キャッシュする。8〜12項目目の比較対象（通貨モザイクID、`config`のハッシュロック量・期間、ノードの`/network/fees/transaction`から都度取得する最低手数料乗数、ノードの`/node/time`から都度取得するネットワーク時刻、ノードの`/network/properties`から取得し1時間キャッシュする期限関連の設定値〔`getDeadlineLimits`。古い値は保証金の没収につながるため、プロセスの存続中ではなく1時間ごとに取り直す〕）と合わせて`SubmissionContext`にまとめて`assertConsistentQslSubmission`に渡す（テストでは`createApp`の`submissionContextProvider`で差し替えられる）。`assertConsistentQslSubmission`は、両ペイロードの署名者の公開鍵を返す。署名者と、リクエスト署名の`keyid`との照合（7項目目）は、ルートハンドラが`req.auth`（署名検証済みの場合のみ設定される）から`expectedSignerPublicKey`を渡したときだけ行う。
-1. `relayQslCard`は、ハッシュロックを`announceTransaction`でアナウンスし、`waitForConfirmation`で確定を待つ（既定タイムアウト60秒、4秒間隔でポーリング）。Symbol REST Gatewayへの各リクエストには10秒のタイムアウトがある（`restClient.ts`）。アナウンスがタイムアウトしても、ノードには届いている可能性があるため中断せず、ポーリングに進む。ポーリング中の404（アナウンス直後で、ノードがまだそのハッシュを把握していない）とタイムアウトは「まだ確定していない」とみなし、60秒の期限まで問い合わせを続ける（TODO-034）。ここで中断すると、アナウンス済みのハッシュロックが確定しても、アグリゲートがアナウンスされず、ハッシュロック量が没収されるためである。`failed`の状態とその他のエラーでは直ちに中断する。
-2. アグリゲートボンデッドを`announcePartialTransaction`でアナウンス。
+0. `validateQslSubmission`は、`assertConsistentQslSubmission`で、受け取った値の整合性を検証する（リスクR7、TODO-015）。検証項目は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の15項目で、1つでも満たさなければ`InvalidQslSubmissionError`（`status`=400）を送出し、どのトランザクションもアナウンスしない（ただし、検証の前に`SubmissionContext`を用意するため、最低手数料乗数（`/network/fees/transaction`）、ネットワーク時刻（`/node/time`）、ハッシュロックの状態（`/transactionStatus`）の読み取りの問い合わせが毎回3回発生する。比較対象の取得を局所的な検証の後に回す改善は[TODO-035](../../todo/TODO.md)で追跡）。ハッシュ算出・署名検証は`symbol/transactionPayload.ts`が行う。これは`symbol-sdk`の`SymbolFacade.hashTransaction`・`verifyTransaction`と同じバイト範囲（アグリゲートは`transactionsHash`までで、v3以降は`payload_size`を含む。埋め込みトランザクションとコサインは含まない）を、`node:crypto`のSHA3-256とEd25519で再実装したものである。SDKとのずれは、`symbol/transactionPayload.test.ts`が実際のSDKで構築したトランザクションと突き合わせて検出する。ジェネレーションハッシュシードは`networkInfo.getGenerationHashSeed`がノードの`/network/properties`（`network.generationHashSeed`）から取得し、プロセス存続中キャッシュする。8〜12項目目の比較対象（通貨モザイクID、`config`のハッシュロック量・期間、ノードの`/network/fees/transaction`から都度取得する最低手数料乗数、ノードの`/node/time`から都度取得するネットワーク時刻、ノードの`/network/properties`から取得し1時間キャッシュする期限関連の設定値〔`getDeadlineLimits`。古い値は保証金の没収につながるため、プロセスの存続中ではなく1時間ごとに取り直す〕）と合わせて`SubmissionContext`にまとめて`assertConsistentQslSubmission`に渡す（テストでは`createApp`の`submissionContextProvider`で差し替えられる。差し替え関数は申請の内容を引数に受け取る）。13〜15項目目は`assertQslAggregateShape`が、`transactionPayload.embeddedTransactions`でアグリゲートv3の埋め込みトランザクション（署名者・種別・宛先アドレス・モザイク数・メッセージ）を読み取って確かめる。宛先アドレスは`symbol/address.ts`で公開鍵から算出して比較する。メッセージの最大長は`networkInfo.getMaxMessageSize`（`plugins.transfer.maxMessageSize`、無ければ1024、形式が不正なら取得を失敗させる）から取得する。`SubmissionContext.hashLockConfirmed`は、`/transactionStatus`でハッシュロックが確定済みと分かった場合に`true`となり（404は未知として`false`）、このとき10項目目（ハッシュロックの期限）を確かめない（再送、TODO-036）。`assertConsistentQslSubmission`は、両ペイロードの署名者の公開鍵を返す。署名者と、リクエスト署名の`keyid`との照合（7項目目）は、ルートハンドラが`req.auth`（署名検証済みの場合のみ設定される）から`expectedSignerPublicKey`を渡したときだけ行う。
+1. `relayQslCard`は、ハッシュロックを`announceTransaction`でアナウンスし、`waitForConfirmation`で確定を待つ（既定タイムアウト60秒、4秒間隔でポーリング）。Symbol REST Gatewayへの各リクエストには10秒のタイムアウトがある（`restClient.ts`）。アナウンスがタイムアウト・`5xx`・接続の切断（undiciの`TypeError: fetch failed`）になっても、ノードには届いている可能性があるため中断せず、ポーリングに進む（`isTransientNodeError`）。ポーリング中の404（アナウンス直後で、ノードがまだそのハッシュを把握していない）・タイムアウト・`5xx`・接続の切断は「まだ確定していない」とみなし、60秒の期限まで問い合わせを続ける（TODO-034・TODO-038）。ここで中断すると、アナウンス済みのハッシュロックが確定しても、アグリゲートがアナウンスされず、ハッシュロック量が没収されるためである。`failed`の状態とその他のエラーでは直ちに中断する。
+2. アグリゲートボンデッドを`announcePartialTransaction`でアナウンスする。ここからはハッシュロック量が拘束されているため、一時的な失敗（`isTransientNodeError`）は2秒間隔で最大3回まで試みる（テストでは間隔を`retryDelayMs`で短縮できる）。それでも失敗した場合と、一時的でない失敗の場合は、`AggregateRelayError`（`status`=502）を送出する。そのメッセージは、同じ署名済みペイロードの再送（CLIの`resubmit`）を促す。再送では、確定済みのハッシュロックのアナウンスは二重のロックにならず、`waitForConfirmation`はすぐに終わる（TODO-036）。
 3. `{aggregateTransactionHash, hashLockTransactionHash}`（入力でクライアントから受け取った値をそのまま）を返す。
 
 `src/routes/qsl.ts`のハンドラは、検証の後、次の順で処理する。
@@ -173,6 +173,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 1. `checkNetworkParams`は、トランザクションを構築する前に、各フィールドの型・形式（10進数の非負整数、小数点以下6桁までのXYM量）を検証する。そのうえで、ハッシュロック量を上限と、期間を上限・下限と比較する。XYM量は浮動小数点演算を使わず、10進数の文字列からマイクロXYMの`bigint`へ正確に変換する。
 2. `assertTotalFeeWithinLimit`は、トランザクションを構築・署名した後、送信の前に、ハッシュロックとアグリゲートの手数料の合計（`BuiltTransaction.fee`）を上限と比較する。手数料はトランザクションのサイズに依存するため、構築前の手数料乗数だけでは正確に判定できない。
+3. `checkNetworkParams`は、最初に`assertServerNetwork`で、サーバーの`network`が利用者の選んだネットワーク（`--network`／`SYMQSL_NETWORK`、既定`testnet`）と一致することを確かめる（`network`の無い古いサーバーは`testnet`とみなす）。`approve`・`pending`・`resubmit`も、`assertServerNetwork`を直接呼ぶ。また、`maxMessageSize`は1024を上限とし（サーバーは制限を厳しくする方向にだけ影響できる）、`create`は`assertQslMessageFits`（`src/qsl/message.ts`）で符号化後のメッセージのバイト数をこれと比較する。
 
 上限の既定値は`DEFAULT_SPENDING_LIMITS`で定める。手数料の合計は1 XYM（アグリゲートとハッシュロックの合計サイズは、コサインを含めない場合〔CLIが手数料を計算する基準と同じ〕、最小のQSLカードで約0.66KB、メッセージ上限〔1024バイト〕近くまでコメントを書いたQSLカードで約1.54KBである。1 XYMに収まる手数料乗数は、前者でおよそ1500まで、後者でおよそ650までであり、通常の推奨値〔100前後〕を大きく上回る）、ハッシュロック量は10 XYM（SYMBOLがアグリゲートボンデッド1件に要求する額）、期間の上限は5760ブロック（ネットワークの最大ロック期間、約48時間）、期間の下限は1440ブロック（約12時間）である。下限は、交信相手局が承認する前にハッシュロックが期限切れとなり、ロックしたXYMが没収されることを防ぐ。CLIの`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できる。超過時は`SpendingLimitError`で終了する。確認プロンプトで続行させる方式は採らない。対話の無いスクリプトからの実行でも、上限を超える支出が起こらないようにするためである。
 
@@ -252,6 +253,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - `src/symbol/transactionPayload.test.ts`・`src/qsl/qslService.test.ts`（`assertConsistentQslSubmission`）・`client/spendingLimits.test.ts`は、`client/transactionBuilder.ts`で実際にトランザクションを構築して検証する（`symbol-sdk`は開発時依存のためテストからは利用できる。サーバーの本番コードは引き続き`symbol-sdk`に依存しない）。サーバー側のハッシュ算出・署名検証がSDKと一致すること、不整合な組み合わせ（ハッシュの不一致、ペイロードの入れ替え、別のアグリゲートをロックするハッシュロック、署名者の不一致、別ネットワークのシード、広告値と異なるモザイク・量・期間、最低手数料に満たない手数料）を拒否することを確かめる。`src/app.test.ts`は、`submissionContextProvider`で検証の比較対象を、`relayQslCard`で中継処理を差し替え、ネットワーク通信を伴わずにルート経由の応答を確かめる。対象は、400応答（不整合な申請、リクエスト署名の`keyid`と署名者の不一致）、503応答（全体の上限を0にした場合、署名者あたりの上限に達した場合）、409応答（処理中の申請の再送。最初の申請が終わった後は再び受け付けること）である。
 - 承認前の検証（TODO-032）は2つのテストで確かめる。`client/transactionBuilder.test.ts`は、実際に構築したアグリゲートから`GET /qsl/:hash/pending`相当の値を取り出して`verifyPendingQslCard`に通す。正規のQSLカードを受け入れること、承認局の口座からの送金を3本目として埋め込んだアグリゲート（R9の攻撃）・確認応答側で送金する2本構成のアグリゲート（サーバーの粗い確認を通過する型）・同じ内容で別の種別や版のアグリゲート・宛先が承認局でないアグリゲート・改ざんした値・不正な形式の値を拒否することを確かめる。`src/qsl/message.test.ts`は`decodeQslMessageStrict`の拒否条件を、`client/displaySafe.test.ts`は表示のエスケープを確かめる。`src/qsl/waitForConfirmation.test.ts`は、`getTransactionStatus`をモックし、404やタイムアウトの後も確定まで問い合わせを続けること、`failed`で直ちに中断すること、期限で諦めることを確かめる。`src/qsl/pendingQslCard.test.ts`は、`restClient.getPartialTransaction`をモックし、`getPendingQslCard`の項目の取り出し・409・不正な応答の拒否と、ルート経由の400（不正なハッシュ）・409・200を確かめる。ノードの404がそのまま404になることは、`GET /qsl/:hash`と共通のエラーハンドラ（`SymbolRestError`のステータスを使う）に依存しており、このルートでは自動テストしていない。CLIの対話処理（`runApprove`の確認プロンプト）も自動テストの対象外である。
 - TODO-040のテスト: `src/qsl/qslService.test.ts`は、期限の検証（端末の時計が数秒〜30分進んでいる・遅れている場合に受け付けること、時計の大きなずれ、1時間未満の承認期限、ハッシュロックより長いアグリゲートの期限、ネットワークの上限を使うこと）を、`client/transactionBuilder.test.ts`は`approvalWindowHours`を、`src/qsl/pendingQslCard.test.ts`は`listPendingQslCards`（QSLカードの形でないもの・不正なハッシュ・取得に失敗したものの読み飛ばし、ページ送りと`truncated`）と`GET /qsl/pending`（400、`/:hash`に捕まらないこと、レート制限）を、`src/symbol/networkInfo.test.ts`はネットワークの設定値の期間の解析とネットワーク時刻の取得（不正な値でエラーになること）を確かめる。`GET /qsl/pending`の同時実行数の上限による503も確かめる。CLIの`pending`コマンドの絞り込み（自局が発行したものの除外）、CLIの承認期限2時間未満での作成の拒否、`TRUST_PROXY`の配線は、自動テストの対象外である。
+- 目的適合性の課題への対応（2026-10-25）のテスト: `src/symbol/transactionPayload.test.ts`は、`embeddedTransactions`が`symbol-sdk`で構築したQSLアグリゲートの埋め込み転送（署名者・宛先・モザイク数・メッセージ）を正しく読むこと、大きさの矛盾したアグリゲートと、アグリゲートでないものを拒否することを確かめる。`src/qsl/qslService.test.ts`は、事前検証の13〜15項目目（上限を超えるメッセージ、最低手数料に満たないアグリゲート、自局宛てのカード、3本目の転送、宛先の食い違い）と、確定済みのハッシュロックによる再送（2時間の期限を過ぎても受け付け、承認期限の1時間前を過ぎると拒否）を確かめる。`src/qsl/waitForConfirmation.test.ts`は、確定待ち中の`5xx`・接続の切断を許容し、その他の`4xx`では中断すること、`relayQslCard`がハッシュロックのアナウンスへの`5xx`の後も確定待ちを続けること、アグリゲートのアナウンスの一時的な失敗を再試行し、失敗し続けると`AggregateRelayError`になること、一時的でない失敗は再試行しないことを確かめる。`src/symbol/networkInfo.test.ts`はメッセージの最大長とネットワーク識別子の取得を、`client/spendingLimits.test.ts`はネットワークの一致の確認とメッセージの最大長の扱いを、`client/transactionBuilder.test.ts`は自局宛ての拒否とメインネット用の構築を、`src/qsl/message.test.ts`は`assertQslMessageFits`（文字数ではなくバイト数で数えること）を確かめる。CLIの`resubmit`と、送信前のファイルの保存・削除は、自動テストの対象外である。
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
@@ -303,3 +305,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.10.0 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）を反映。§4のデッドラインの説明を更新し、§6.2の事前検証を12項目に、新規§6.7`listPendingQslCards`を追加。§9にテストを追記 |
 | 0.11.0 | 2026-10-10 | 閲覧用のWebページ（TODO-031）とそのレビュー指摘を反映。§1に`web/`・`symbol/address.ts`・`client/webDisplay.test.ts`を追加し、`app.ts`の責務（全レスポンスのセキュリティヘッダー、静的配信の位置）を追記。§2.2の`approved`の判定条件と§6.4を、確定済みトランザクションの形状検証（`extractConfirmedQslCard`。メッセージがQslCardDataの型を満たさない場合も409）と2つの公開鍵の返却に改訂。§6.6の関数名を修正。§9にテストを、§11.1に`web/`のlintの範囲を追記 |
 | 0.11.1 | 2026-10-25 | 依存パッケージの脆弱性対応に伴い、§1の`app.ts`にリクエスト本文の圧縮の拒否を、§11.1に`Bip32`のインポートの禁止（TODO-046）を追記 |
+| 0.12.0 | 2026-10-25 | 目的適合性の課題への対応。§1に、`networkInfo.ts`のメッセージの最大長・ネットワーク識別子、`transactionPayload.ts`の埋め込みトランザクションの読み取り、ネットワークごとの`facade.ts`、`cli.ts`の`resubmit`・`--network`を反映。§6.2の事前検証を15項目にし、再送（TODO-036）、一時的なエラーの扱いとアグリゲートのアナウンスの再試行（TODO-038）、`AggregateRelayError`を追記。§9にテストを追記 |
