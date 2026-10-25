@@ -229,8 +229,7 @@ function resubmitHint(error: unknown, submissionFile: string): Error {
   return new Error(
     `${reason}\nThe signed submission is saved in ${submissionFile} (signatures only, no keys). If the hash lock was ` +
       `locked, finish the card without a new bond until 1h before the approval deadline — also via another server ` +
-      `with --server: npm run client -- resubmit ${submissionFile}\nIf the error says the submission was invalid, ` +
-      'nothing was locked and the file can be deleted.',
+      `with --server: npm run client -- resubmit ${submissionFile}\nKeep the file until the card is approved or its approval deadline has passed.`,
     { cause: error },
   );
 }

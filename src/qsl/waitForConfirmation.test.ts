@@ -158,12 +158,20 @@ describe('relayQslCard after the hash lock confirmed (TODO-036, TODO-038)', () =
     await expect(waitForConfirmation(HASH, { intervalMs: 1 })).resolves.toBeUndefined();
   });
 
+  it('on a resubmission with a confirmed lock, neither re-announces the lock nor waits for it', async () => {
+    vi.mocked(announcePartialTransaction).mockResolvedValue(undefined);
+    await expect(relayQslCard(input, { retryDelayMs: 1, hashLockConfirmed: true })).resolves.toBeDefined();
+    expect(announceTransaction).not.toHaveBeenCalled();
+    expect(getTransactionStatus).not.toHaveBeenCalled();
+    expect(announcePartialTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry an aggregate the node rejects outright', async () => {
     vi.mocked(announcePartialTransaction).mockImplementation(async () => {
       await Promise.resolve();
       throw new SymbolRestError(409, 'conflict');
     });
-    await expect(relayQslCard(input, { retryDelayMs: 1 })).rejects.toThrow('will not help');
+    await expect(relayQslCard(input, { retryDelayMs: 1 })).rejects.toThrow('unlikely to help');
     expect(announcePartialTransaction).toHaveBeenCalledTimes(1);
   });
 });

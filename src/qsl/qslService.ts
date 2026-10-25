@@ -393,13 +393,11 @@ export async function validateQslSubmission(
     expectedSignerPublicKey?: string;
     submissionContextProvider?: (input: CreateQslCardInput) => Promise<SubmissionContext>;
   } = {},
-): Promise<{ signerPublicKey: string }> {
+): Promise<{ signerPublicKey: string; hashLockConfirmed: boolean }> {
+  const context = await submissionContextProvider(input);
   return {
-    signerPublicKey: assertConsistentQslSubmission(
-      input,
-      await submissionContextProvider(input),
-      expectedSignerPublicKey,
-    ),
+    signerPublicKey: assertConsistentQslSubmission(input, context, expectedSignerPublicKey),
+    hashLockConfirmed: context.hashLockConfirmed,
   };
 }
 
@@ -411,8 +409,28 @@ export async function validateQslSubmission(
  */
 export async function relayQslCard(
   input: CreateQslCardInput,
-  { retryDelayMs = AGGREGATE_ANNOUNCE_RETRY_MS }: { retryDelayMs?: number } = {},
+  {
+    retryDelayMs = AGGREGATE_ANNOUNCE_RETRY_MS,
+    hashLockConfirmed = false,
+  }: {
+    retryDelayMs?: number;
+    /**
+     * From {@link validateQslSubmission}: the lock is already on-chain (a resubmission, TODO-036).
+     * Then it is neither re-announced nor waited for — re-announcing an expired lock could make the
+     * node record a `failed` status for a hash that in fact confirmed (security-critic finding).
+     */
+    hashLockConfirmed?: boolean;
+  } = {},
 ): Promise<CreateQslCardResult> {
+  if (!hashLockConfirmed) await announceAndConfirmHashLock(input);
+  await announceAggregate(input, retryDelayMs);
+  return {
+    aggregateTransactionHash: input.aggregateTransactionHash,
+    hashLockTransactionHash: input.hashLockTransactionHash,
+  };
+}
+
+async function announceAndConfirmHashLock(input: CreateQslCardInput): Promise<void> {
   try {
     await announceTransaction(input.signedHashLockPayload);
   } catch (error) {
@@ -427,15 +445,25 @@ export async function relayQslCard(
     await waitForConfirmation(input.hashLockTransactionHash);
   } catch (error) {
     if (error instanceof TransactionFailedError) {
-      throw new AggregateRelayError(`The hash lock failed (${error.code}); nothing was locked`, error);
+      // On a first submission a failed lock never locked anything; the caller still keeps its file,
+      // since only the chain can say for certain.
+      throw new AggregateRelayError(
+        `The node reports the hash lock failed (${error.code}); if it never confirmed, nothing was locked`,
+        error,
+      );
     }
     throw new AggregateRelayError(
       `The hash lock was announced but not seen to confirm; once it confirms, ${RESUBMIT_ADVICE}`,
       error,
     );
   }
-  // The bond is committed: a lost aggregate announce forfeits it, so transient failures are retried,
-  // and a final failure tells the client it can resubmit the same payloads (TODO-036).
+}
+
+/**
+ * The bond is committed: a lost aggregate announce forfeits it, so transient failures are retried,
+ * and a final failure tells the client it can resubmit the same payloads (TODO-036).
+ */
+async function announceAggregate(input: CreateQslCardInput, retryDelayMs: number): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
       await announcePartialTransaction(input.signedAggregatePayload);
@@ -443,7 +471,8 @@ export async function relayQslCard(
     } catch (error) {
       if (!isTransientNodeError(error)) {
         throw new AggregateRelayError(
-          `The hash lock confirmed, but the node rejected aggregate ${input.aggregateTransactionHash}; resubmitting the same payloads will not help`,
+          `The hash lock confirmed, but aggregate ${input.aggregateTransactionHash} was refused (by the node or a proxy in front of it); ` +
+            'resubmitting through this server is unlikely to help, but another server may succeed',
           error,
         );
       }
@@ -456,11 +485,6 @@ export async function relayQslCard(
       await sleep(retryDelayMs);
     }
   }
-
-  return {
-    aggregateTransactionHash: input.aggregateTransactionHash,
-    hashLockTransactionHash: input.hashLockTransactionHash,
-  };
 }
 
 const AGGREGATE_ANNOUNCE_ATTEMPTS = 3;

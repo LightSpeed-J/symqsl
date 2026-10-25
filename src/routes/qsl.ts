@@ -58,7 +58,7 @@ export function createQslRouter(deps: {
         aggregateTransactionHash: requireHexKey(body.aggregateTransactionHash, 'aggregateTransactionHash'),
         hashLockTransactionHash: requireHexKey(body.hashLockTransactionHash, 'hashLockTransactionHash'),
       };
-      const { signerPublicKey } = await validateQslSubmission(input, {
+      const { signerPublicKey, hashLockConfirmed } = await validateQslSubmission(input, {
         expectedSignerPublicKey: req.auth?.keyid,
         submissionContextProvider: deps.submissionContextProvider,
       });
@@ -70,7 +70,7 @@ export function createQslRouter(deps: {
       inFlightHashLocks.add(hashLockKey);
       let outcome;
       try {
-        outcome = await deps.qslCreationLimiter.tryRun(signerPublicKey, () => relay(input));
+        outcome = await deps.qslCreationLimiter.tryRun(signerPublicKey, () => relay(input, { hashLockConfirmed }));
       } finally {
         inFlightHashLocks.delete(hashLockKey);
       }
