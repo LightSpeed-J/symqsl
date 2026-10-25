@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -96,6 +97,20 @@ describe('createApp request body size limit', () => {
     // Missing required fields -> 400 (ValidationError), never 413: confirms the limit doesn't
     // interfere with ordinary, correctly-sized requests.
     expect(res.status).toBe(400);
+  });
+  it('refuses a compressed request body with 415 instead of inflating it', async () => {
+    // Hardening after GHSA-27r3-jxmh-p828 (body-parser DoS via trailing bytes after a compressed
+    // body): no symqsl client compresses, so decompression is kept out of the attack surface.
+    const started = await startServer();
+    server = started.server;
+
+    const res = await fetch(`${started.baseUrl}/qsl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
+      body: gzipSync(JSON.stringify({})),
+    });
+
+    expect(res.status).toBe(415);
   });
 });
 

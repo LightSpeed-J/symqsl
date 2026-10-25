@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.11.0 |
-| 最終更新日 | 2026-10-10 |
+| バージョン | 0.11.1 |
+| 最終更新日 | 2026-10-25 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -16,7 +16,7 @@
 ```
 src/
   config.ts            環境変数の読み込み
-  app.ts               Expressアプリの組み立て、エラーハンドラ、認証・レート制限の配線、全レスポンスのセキュリティヘッダー、閲覧用Webページの静的配信（APIルーティングの後）
+  app.ts               Expressアプリの組み立て（リクエスト本文は20KBまで・圧縮不可）、エラーハンドラ、認証・レート制限の配線、全レスポンスのセキュリティヘッダー、閲覧用Webページの静的配信（APIルーティングの後）
   index.ts             サーバー起動エントリポイント
   http/
     signatureBase.ts     RFC 9421署名対象文字列の構築（client/も利用、純粋関数）
@@ -276,6 +276,7 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 - **ESLint**（`eslint.config.js`）: [`typescript-eslint`](https://typescript-eslint.io/)の`recommendedTypeChecked`＋`stylisticTypeChecked`（型情報を使った規則セット）を採用。`any`の暗黙的な混入、Promiseの誤用、非nullish合体演算子の未使用等、LLMレビューだけでは見落としやすい機械的にチェック可能な項目をここで担保する。lintのみに使う`tsconfig.eslint.json`（`noEmit`、`src/`・`client/`両方とテストファイルを含む）を使用し、ビルド用の`tsconfig.json`・`client/tsconfig.json`には影響しない。
 - **Prettier**（`.prettierrc.json`）: フォーマット（改行・引用符・末尾カンマ等）の一貫性を機械的に強制する。対象はソースコード（TypeScript）のみで、プロジェクト文書（Markdown）は対象外（`.prettierignore`で`*.md`を除外。文書は表組みの整形等、人手による意図的な体裁を優先する）。
 - 閲覧用のWebページ（`web/**/*.js`）は素のJavaScriptで、型検査の対象外である。ESLintはコア規則（`js.configs.recommended`）とブラウザのグローバル変数の定義だけを適用し、`typescript-eslint`の型情報を使った規則（Promiseの誤用等）は適用されない。Prettierの対象には含まれる。重複する表示ロジックは`client/webDisplay.test.ts`で補う。
+- `client/`・`src/`では、`symbol-sdk`の`Bip32`・`Bip32Node`のインポートをESLintの`no-restricted-imports`で禁止している。`Bip32`（ニーモニック・HD鍵）は、脆弱性の報告がある`bitcore-lib`系（固定版の`bn.js`、修正版の無い`elliptic`）の上で動くため、使わないことを前提にそのリスクを受け入れている（[TODO-046](../../todo/TODO.md)）。
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
 
 ### 11.2 `typescript-eslint`とTypeScript 7系の非互換について
@@ -301,3 +302,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.9.0 | 2026-10-09 | 承認前の内容確認（リスクR9・TODO-032）を反映。§4に`verifyPendingQslCard`、組み立て直してハッシュを照合する方式の理由、メッセージの厳密な復号（作成側の同じ検証を含む）を追記。§6.2に、REST呼び出しのタイムアウトと、確定待ちで404・タイムアウトを許容する処理（TODO-034）を追記。§6.3を更新し、新規§6.6`getPendingQslCard`を追加。§1・§9を更新 |
 | 0.10.0 | 2026-10-09 | 承認期限の延長と自分宛ての承認待ち一覧（TODO-040）を反映。§4のデッドラインの説明を更新し、§6.2の事前検証を12項目に、新規§6.7`listPendingQslCards`を追加。§9にテストを追記 |
 | 0.11.0 | 2026-10-10 | 閲覧用のWebページ（TODO-031）とそのレビュー指摘を反映。§1に`web/`・`symbol/address.ts`・`client/webDisplay.test.ts`を追加し、`app.ts`の責務（全レスポンスのセキュリティヘッダー、静的配信の位置）を追記。§2.2の`approved`の判定条件と§6.4を、確定済みトランザクションの形状検証（`extractConfirmedQslCard`。メッセージがQslCardDataの型を満たさない場合も409）と2つの公開鍵の返却に改訂。§6.6の関数名を修正。§9にテストを、§11.1に`web/`のlintの範囲を追記 |
+| 0.11.1 | 2026-10-25 | 依存パッケージの脆弱性対応に伴い、§1の`app.ts`にリクエスト本文の圧縮の拒否を、§11.1に`Bip32`のインポートの禁止（TODO-046）を追記 |

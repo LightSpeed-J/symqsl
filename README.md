@@ -69,6 +69,8 @@ npm run client -- get <aggregateTransactionHash> --format adif
 SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- register
 ```
 
+If you only use the CLI client, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools, which reduces what runs on the machine where you type private keys (checked on Node.js 22).
+
 Pass private keys through environment variables (`SENDER_PRIVATE_KEY` / `COSIGNER_PRIVATE_KEY` above; `--key-env` selects a different variable name). If the variable is not set, you are prompted with a masked input. Never pass a private key as a command-line argument: it would stay in your shell history. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
 
 `create` and `approve` sign not only the SYMBOL transactions but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.

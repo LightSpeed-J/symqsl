@@ -31,6 +31,31 @@ export default tseslint.config(
     },
   },
   {
+    // symbol-sdk's Bip32 (mnemonic / HD keys) runs on bitcore-lib with a pinned, advisory-affected
+    // bn.js and elliptic. That risk is accepted only while nothing calls it (TODO-046): adding
+    // mnemonic or HD-key support must first revisit that TODO.
+    files: ['client/**/*.ts', 'src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'symbol-sdk',
+              importNames: ['Bip32', 'Bip32Node'],
+              message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
+            },
+            {
+              name: 'symbol-sdk/symbol',
+              importNames: ['Bip32', 'Bip32Node'],
+              message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // The read-only browser UI (TODO-031): plain ES modules run in the browser, no build step.
     files: ['web/**/*.js'],
     languageOptions: {

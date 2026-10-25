@@ -85,6 +85,11 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   app.use(
     express.json({
       limit: '20kb',
+      // No legitimate client compresses its request body (client/apiClient.ts never sets
+      // Content-Encoding), so refuse it (415) rather than expose decompression to anyone: it was
+      // the surface of GHSA-27r3-jxmh-p828, and it would make Content-Digest cover the inflated
+      // bytes instead of what was actually received (security-critic finding, 2026-10-25).
+      inflate: false,
       // Captures the raw body bytes before JSON parsing discards them: Content-Digest verification
       // must compare against what was actually received, not a re-serialization of the parsed
       // object (which could differ in whitespace/key order and thus never match).
