@@ -276,7 +276,7 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 - **ESLint**（`eslint.config.js`）: [`typescript-eslint`](https://typescript-eslint.io/)の`recommendedTypeChecked`＋`stylisticTypeChecked`（型情報を使った規則セット）を採用。`any`の暗黙的な混入、Promiseの誤用、非nullish合体演算子の未使用等、LLMレビューだけでは見落としやすい機械的にチェック可能な項目をここで担保する。lintのみに使う`tsconfig.eslint.json`（`noEmit`、`src/`・`client/`両方とテストファイルを含む）を使用し、ビルド用の`tsconfig.json`・`client/tsconfig.json`には影響しない。
 - **Prettier**（`.prettierrc.json`）: フォーマット（改行・引用符・末尾カンマ等）の一貫性を機械的に強制する。対象はソースコード（TypeScript）のみで、プロジェクト文書（Markdown）は対象外（`.prettierignore`で`*.md`を除外。文書は表組みの整形等、人手による意図的な体裁を優先する）。
 - 閲覧用のWebページ（`web/**/*.js`）は素のJavaScriptで、型検査の対象外である。ESLintはコア規則（`js.configs.recommended`）とブラウザのグローバル変数の定義だけを適用し、`typescript-eslint`の型情報を使った規則（Promiseの誤用等）は適用されない。Prettierの対象には含まれる。重複する表示ロジックは`client/webDisplay.test.ts`で補う。
-- `client/`・`src/`では、`symbol-sdk`の`Bip32`・`Bip32Node`のインポートをESLintの`no-restricted-imports`で禁止している。`Bip32`（ニーモニック・HD鍵）は、脆弱性の報告がある`bitcore-lib`系（固定版の`bn.js`、修正版の無い`elliptic`）の上で動くため、使わないことを前提にそのリスクを受け入れている（[TODO-046](../../todo/TODO.md)）。
+- `client/`・`src/`では、`symbol-sdk`の`Bip32`のインポートをESLintの`no-restricted-imports`で禁止している（`Bip32`はパッケージのルートからだけ公開されている。動的な`import()`はこの規則では検出できない）。`Bip32`（ニーモニック・HD鍵）は、脆弱性の報告がある`bitcore-lib`系（固定版の`bn.js`、修正版の無い`elliptic`）の上で動くため、使わないことを前提にそのリスクを受け入れている（[TODO-046](../../todo/TODO.md)）。
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
 
 ### 11.2 `typescript-eslint`とTypeScript 7系の非互換について

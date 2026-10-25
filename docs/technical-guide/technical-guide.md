@@ -22,7 +22,7 @@ QSLカードの作成・承認には、発行局・交信相手局それぞれ�
 
 - 未取得の場合は、Symbolのウォレット（Symbol Desktop Wallet 等）でテストネット用アカウントを作成してください。
 - 発行局のアカウントには、ハッシュロック用のテストXYM（既定10 XYM＋手数料分）が必要です。テストXYMは[テストネットフォーセット](https://testnet.symbol.tools)から入手できます。
-- QSLカードの作成・承認は、秘密鍵をこのAPIサーバーに送らずローカルで署名するため、同梱のCLIクライアント（`client/`。`npm run client -- ...`で実行、Node.jsが必要）を利用者の端末で実行できる必要があります。詳細は[README](../../README.ja.md#cliクライアントclient)参照。CLIクライアントだけを使う端末では、`npm ci --ignore-scripts`でインストールすると、開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認。[TODO-047](../../todo/TODO.md)）。
+- QSLカードの作成・承認は、秘密鍵をこのAPIサーバーに送らずローカルで署名するため、同梱のCLIクライアント（`client/`。`npm run client -- ...`で実行、Node.jsが必要）を利用者の端末で実行できる必要があります。詳細は[README](../../README.ja.md#cliクライアントclient)参照。CLIクライアントだけを使う端末では、`npm ci --ignore-scripts`でインストールすると、開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認、Node.js 26では未確認。[TODO-047](../../todo/TODO.md)）。
 
 ## 2. デプロイ
 

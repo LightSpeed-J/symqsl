@@ -41,13 +41,11 @@ export default tseslint.config(
         {
           paths: [
             {
+              // Bip32 is exported only from the package root; symbol-sdk/symbol has no Bip32, and the
+              // package's exports map blocks deep imports. A dynamic import('symbol-sdk') is not
+              // caught by this rule (TODO-046).
               name: 'symbol-sdk',
-              importNames: ['Bip32', 'Bip32Node'],
-              message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
-            },
-            {
-              name: 'symbol-sdk/symbol',
-              importNames: ['Bip32', 'Bip32Node'],
+              importNames: ['Bip32'],
               message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
             },
           ],

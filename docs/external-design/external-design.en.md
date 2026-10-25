@@ -11,7 +11,7 @@
 ## 1. General
 
 - Base URL: `http://<host>:<PORT>` (default `PORT=3000`)
-- Requests and responses are `application/json`. Request bodies must not be compressed (a request with `Content-Encoding: gzip`, `deflate` or similar is refused with `415`). The body limit is 20 KB (beyond it, `413`).
+- Requests and responses are `application/json`. Request bodies must not be compressed (a JSON request body carrying a `Content-Encoding` other than `identity`, such as `gzip` or `deflate`, is refused with `415`). The body limit is 20 KB (beyond it, `413`).
 - Authentication: self-signed requests based on a limited subset of RFC 9421 (see the [project charter decision log](../project-management/project-charter.md#5-意思決定ログ)). See §1.1.
 - Date/time format: ISO 8601 (UTC, e.g. `2026-09-12T10:00:00Z`).
 - Every response (both the API and the read-only browser page) carries a `Content-Security-Policy` header (a strict policy based on `default-src 'none'`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
@@ -452,7 +452,7 @@ On error, every endpoint returns JSON in the following form.
 | 409 | In `POST /accounts`, the public key is already registered as an active account (§3.6). Or, in `POST /qsl`, a request with the same `hashLockTransactionHash` is being processed (§3.3). Or, in `GET /qsl/:hash/pending`, the pending transaction is not shaped like a QSL card (two embedded transactions, exactly one with a message) (§3.8). Or, in `GET /qsl/:hash`, the confirmed transaction is not shaped like a QSL card (§3.5) |
 | 410 | In `POST /accounts/:challengeId/confirm`, the challenge has expired (§3.7) |
 | 413 | The request body exceeds the limit (20 KB) |
-| 415 | The request body is compressed (it carries a `Content-Encoding`; see §1) |
+| 415 | The JSON request body is compressed (it carries a `Content-Encoding` other than `identity`; see §1), or its charset is not UTF-8 |
 | 429 | A rate limit was exceeded (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 requests per 60 seconds; `GET /qsl/pending` has its own per-client-IP budget plus the server-wide `PENDING_LIST_PER_MINUTE`) |
 | 502 | Failure to connect to the Symbol REST Gateway, a timeout, or another unexpected error |
 | 503 | In `GET /qsl/pending`, the concurrent-call limit (4 server-wide, 1 per client IP) is reached (`Retry-After: 10`, §3.9). Or, in `POST /qsl`, the number of requests waiting for their hash lock to confirm has reached the server-wide limit (`MAX_CONCURRENT_QSL_CREATIONS`, default 10) or the per-signer limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2); a `Retry-After: 30` header is included (§3.3) |
@@ -505,4 +505,4 @@ sequenceDiagram
 | 2026-10-10 | `external-design.md` 0.9.3 | Followed 0.9.3 (read-only browser page in the endpoint list) |
 | 2026-10-10 | `external-design.md` 0.10.0 | Followed 0.10.0 (§3.5 shape check, `409` and the two public-key fields; §4 409; security headers in §1; `/` row moved to the end of the endpoint list) |
 | 2026-10-10 | `external-design.md` 0.10.1 | Followed 0.10.1 (§3.5: `409` when the message is not readable QslCardData; endpoint-list summary of `GET /qsl/pending`) |
-| 2026-10-25 | `external-design.md` 0.10.2 | Followed 0.10.2 (no compressed request bodies, `415`; 20 KB body limit, `413`) |
+| 2026-10-25 | `external-design.md` 0.10.2 | Followed 0.10.2 (no compressed request bodies, `415`, including the non-UTF-8 charset case and the `identity` exception; 20 KB body limit, `413`) |
