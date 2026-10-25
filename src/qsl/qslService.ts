@@ -39,7 +39,7 @@ import {
   type ParsedTransactionPayload,
 } from '../symbol/transactionPayload.js';
 import { decodeQslMessage, isQslCardData } from './message.js';
-import type { PendingQslCardView, QslCardData, QslCardView } from './types.js';
+import { QSL_REQUIRED_COSIGNATURES, type PendingQslCardView, type QslCardData, type QslCardView } from './types.js';
 
 export interface CreateQslCardInput {
   /** Hash lock transaction, already built and signed client-side (`attachSignature` JSON). */
@@ -184,8 +184,6 @@ export async function currentSubmissionContext(input: CreateQslCardInput): Promi
 }
 
 const HOUR_MS = 3_600_000n;
-// A QSL aggregate's one required cosignature: the contacted station's approval.
-const QSL_REQUIRED_COSIGNATURES = 1;
 // The address/header network byte of each Symbol network.
 const NETWORK_BYTES: Record<SymbolNetwork, number> = { mainnet: 0x68, testnet: 0x98 };
 // The shortest approval window worth locking a bond for.

@@ -104,6 +104,21 @@ describe('relayQslCard after the hash lock confirmed (TODO-036, TODO-038)', () =
     });
   });
 
+  it('treats a 429 on the hash lock announce as possibly delivered, and retries a 429 on the aggregate announce', async () => {
+    vi.mocked(announceTransaction).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      throw new SymbolRestError(429, 'too many requests');
+    });
+    vi.mocked(announcePartialTransaction)
+      .mockImplementationOnce(async () => {
+        await Promise.resolve();
+        throw new SymbolRestError(429, 'too many requests');
+      })
+      .mockResolvedValueOnce(undefined);
+    await expect(relayQslCard(input, { retryDelayMs: 1 })).resolves.toBeDefined();
+    expect(announcePartialTransaction).toHaveBeenCalledTimes(2);
+  });
+
   it('retries a transient failure of the aggregate announce', async () => {
     vi.mocked(announcePartialTransaction)
       .mockImplementationOnce(async () => {

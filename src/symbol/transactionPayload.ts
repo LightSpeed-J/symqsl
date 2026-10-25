@@ -185,6 +185,7 @@ interface EmbeddedHeader {
 }
 
 export interface EmbeddedTransfer extends EmbeddedHeader {
+  kind: 'transfer';
   type: typeof TRANSACTION_TYPE.transfer;
   /** The raw 24-byte recipient address (uppercase hex). */
   recipientAddress: string;
@@ -201,7 +202,7 @@ export type EmbeddedTransactionSummary = EmbeddedTransfer | EmbeddedOther;
 
 /** Narrows a summary to a transfer. */
 export function isEmbeddedTransfer(summary: EmbeddedTransactionSummary): summary is EmbeddedTransfer {
-  return !('kind' in summary);
+  return summary.kind === 'transfer';
 }
 
 /** The network byte in a transaction's (or aggregate's) own header. */
@@ -300,6 +301,7 @@ export function embeddedTransactions(parsed: ParsedTransactionPayload): Embedded
       }
       summary = {
         ...header,
+        kind: 'transfer',
         type: TRANSACTION_TYPE.transfer,
         recipientAddress: embedded
           .subarray(EMBEDDED_HEADER_SIZE, EMBEDDED_HEADER_SIZE + ADDRESS_SIZE)

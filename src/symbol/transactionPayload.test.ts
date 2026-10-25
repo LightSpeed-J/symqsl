@@ -167,4 +167,23 @@ describe('transactionPayload', () => {
     const { hashLock } = buildSample();
     expect(() => embeddedTransactions(parseTransactionPayload(hashLock.payloadHex))).toThrow(MalformedPayloadError);
   });
+
+  it('rejects non-zero reserved fields or padding (checked before the transactions hash)', () => {
+    const { aggregate } = buildSample();
+    const original = Buffer.from(aggregate.payloadHex, 'hex');
+    const aggregateReserved = 108 + 20 + 32 + 4; // header, common body, transactions hash, payload size
+    const firstEmbedded = aggregateReserved + 4;
+    const firstSize = original.readUInt32LE(firstEmbedded);
+    const cases: [number, string][] = [
+      [aggregateReserved, 'aggregate reserved field is not zero'],
+      [firstEmbedded + 4, 'reserved fields or padding are not zero'], // embedded header reserved
+      [firstEmbedded + 48 + 24 + 2 + 1, 'embedded transfer reserved fields are not zero'], // transfer body reserved
+    ];
+    if (firstSize % 8 !== 0) cases.push([firstEmbedded + firstSize, 'reserved fields or padding are not zero']);
+    for (const [offset, reason] of cases) {
+      const bytes = Buffer.from(original);
+      bytes[offset] = 1;
+      expect(() => embeddedTransactions(parseTransactionPayload(bytes.toString('hex')))).toThrow(reason);
+    }
+  });
 });

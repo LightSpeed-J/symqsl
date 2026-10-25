@@ -203,7 +203,8 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     // failure of the card itself — point the user at its status instead.
     if (error instanceof SymqslApiError && error.status === 409) {
       throw new Error(
-        `This QSL card is already being submitted; check its status with: npm run client -- get ${aggregate.hash}`,
+        `This QSL card is already being submitted; check its status with: npm run client -- get ${aggregate.hash}\n` +
+          `The signed submission stays saved in ${submissionFile}; keep it until the card is approved or expires.`,
         { cause: error },
       );
     }

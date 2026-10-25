@@ -2,7 +2,7 @@ import { Hash256, PrivateKey, PublicKey } from 'symbol-sdk';
 import { SymbolFacade, calculateTransactionFee, models as sc } from 'symbol-sdk/symbol';
 import type { Address, KeyPair } from 'symbol-sdk/symbol';
 import { encodeQslMessage } from '../src/qsl/message.js';
-import type { PendingQslCardView, QslCardData } from '../src/qsl/types.js';
+import { QSL_REQUIRED_COSIGNATURES, type PendingQslCardView, type QslCardData } from '../src/qsl/types.js';
 
 // The hash lock only has to confirm within the next block or so; the aggregate's deadline is what
 // bounds how long the contacted station has to approve (see `approvalWindowHours`).
@@ -54,9 +54,6 @@ export interface CosignatureJson {
 function applyFee(transaction: sc.Transaction, feeMultiplier: bigint, cosignatureCount = 0): void {
   transaction.fee = new sc.Amount(calculateTransactionFee(transaction, Number(feeMultiplier), cosignatureCount));
 }
-
-/** A QSL aggregate always needs exactly one cosignature: the contacted station's approval. */
-export const QSL_REQUIRED_COSIGNATURES = 1;
 
 /**
  * Wraps `PrivateKey` construction so a malformed hex string never reaches the caller as-is:

@@ -1,3 +1,9 @@
+/**
+ * A QSL aggregate always needs exactly one cosignature: the contacted station's approval. Shared by
+ * the client's fee calculation and the server's fee check so the two cannot drift apart (TODO-033).
+ */
+export const QSL_REQUIRED_COSIGNATURES = 1;
+
 /** The QSL card data exchanged between two amateur radio stations after a contact (QSO). */
 export interface QslCardData {
   /** Callsign of the station issuing the card (e.g. "JA1ZZZ"). */

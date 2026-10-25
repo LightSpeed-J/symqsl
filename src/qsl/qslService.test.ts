@@ -10,7 +10,7 @@ vi.mock('../symbol/restClient.js', async (importOriginal) => ({
 const { getTransactionStatus, getConfirmedTransaction } = await import('../symbol/restClient.js');
 const { createApp } = await import('../app.js');
 import type { PublicKey } from 'symbol-sdk';
-import { SymbolFacade, type Address } from 'symbol-sdk/symbol';
+import { SymbolFacade, models as sc, type Address } from 'symbol-sdk/symbol';
 import { getFacade } from '../../client/facade.js';
 import {
   accountFromPrivateKey,
@@ -464,7 +464,10 @@ describe('assertConsistentQslSubmission', () => {
     /** Re-signs a submission whose aggregate carries the given embedded transfers instead of a QSL card's. */
     function submissionWithEmbedded(
       describeEmbedded: (parties: { sender: PublicKey; recipient: PublicKey }) => Record<string, unknown>[],
-      { fee = 1_000_000n }: { fee?: bigint } = {},
+      {
+        fee = 1_000_000n,
+        tweak = () => undefined,
+      }: { fee?: bigint; tweak?: (embedded: { version: number; network: unknown }[]) => void } = {},
     ) {
       const facade = getFacade();
       const sender = accountFromPrivateKey(facade, '1'.repeat(64));
@@ -473,6 +476,8 @@ describe('assertConsistentQslSubmission', () => {
         sender: sender.keyPair.publicKey,
         recipient: recipient.keyPair.publicKey,
       }).map((descriptor) => facade.transactionFactory.createEmbedded(descriptor));
+      // Lets a test alter header fields before the transactions hash is computed and signed.
+      tweak(embedded as unknown as { version: number; network: unknown }[]);
       const aggregate = facade.transactionFactory.create({
         type: 'aggregate_bonded_transaction_v3',
         signerPublicKey: sender.keyPair.publicKey,
@@ -587,6 +592,43 @@ describe('assertConsistentQslSubmission', () => {
       expect(() => assertConsistentQslSubmission(input, { ...context, network: 'mainnet' })).toThrow(
         "not for this server's network (mainnet)",
       );
+    });
+
+    const qslShape = ({ sender, recipient }: { sender: PublicKey; recipient: PublicKey }) => [
+      { type: 'transfer_transaction_v1', signerPublicKey: sender, recipientAddress: addressOf(recipient), message },
+      { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: addressOf(sender) },
+    ];
+
+    it('accepts a correctly signed QSL shape built directly with the SDK (control for the tweaks below)', () => {
+      const { input, context } = submissionWithEmbedded(qslShape);
+      expect(() => assertConsistentQslSubmission(input, context)).not.toThrow();
+    });
+
+    it('rejects an embedded transfer that is not version 1', () => {
+      const { input, context } = submissionWithEmbedded(qslShape, { tweak: (embedded) => (embedded[1].version = 2) });
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow('must be version 1');
+    });
+
+    it('rejects an embedded transfer whose header names another network', () => {
+      const { input, context } = submissionWithEmbedded(qslShape, {
+        tweak: (embedded) => (embedded[0].network = sc.NetworkType.MAINNET),
+      });
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow("on this server's network");
+    });
+
+    it('rejects recipient addresses on another network', () => {
+      const mainnetAddressOf = (publicKey: PublicKey) =>
+        getFacade('mainnet').network.publicKeyToAddress(publicKey) as Address;
+      const { input, context } = submissionWithEmbedded(({ sender, recipient }) => [
+        {
+          type: 'transfer_transaction_v1',
+          signerPublicKey: sender,
+          recipientAddress: mainnetAddressOf(recipient),
+          message,
+        },
+        { type: 'transfer_transaction_v1', signerPublicKey: recipient, recipientAddress: mainnetAddressOf(sender) },
+      ]);
+      expect(() => assertConsistentQslSubmission(input, context)).toThrow('transfer recipients do not match');
     });
 
     it('rejects QSL data sent to someone other than the acknowledging station', () => {
