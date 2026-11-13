@@ -33,10 +33,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
+      # Only what the build needs: lint and the test suite already passed for this commit on main
+      # (ci.yml; --release refuses a commit not on main), and running them here would only give more
+      # dev tools a chance to tamper with the tarball before it is hashed.
       - run: npm ci --ignore-scripts
       - run: npm run typecheck:client
-      - run: npm run lint
-      - run: npm test
       # --release: refuses a dirty tree, a tag that does not match packaging/cli/package.json, and a
       # tagged commit that is not on main.
       - run: npm run build:cli -- --release
@@ -47,7 +48,7 @@ jobs:
           npm install --ignore-scripts --offline --cache "$RUNNER_TEMP/empty-cache" "$GITHUB_WORKSPACE"/dist-cli/symqsl-*.tgz
           npx --no-install symqsl 2>&1 | grep -q "symqsl create"
       - id: hash
-        run: echo "sha512=$(sha512sum dist-cli/symqsl-*.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: echo "sha512=$(/usr/bin/sha512sum dist-cli/symqsl-*.tgz | /usr/bin/cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cli-tarball
@@ -70,6 +71,12 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cli-tarball
+      # The hash arrives through env, never pasted into the script text (a build-side value like
+      # `x"; cmd; echo "` would otherwise run here, next to the id-token), and must be plain hex.
       - name: Verify the tarball is the one the build job produced
-        run: echo "${{ needs.build.outputs.sha512 }}  $(ls symqsl-*.tgz)" | sha512sum -c -
+        env:
+          EXPECTED_SHA512: ${{ needs.build.outputs.sha512 }}
+        run: |
+          [[ "$EXPECTED_SHA512" =~ ^[0-9a-f]{128}$ ]] || { echo "malformed hash from the build job"; exit 1; }
+          echo "$EXPECTED_SHA512  $(ls symqsl-*.tgz)" | sha512sum -c -
       - run: npm publish symqsl-*.tgz --provenance --access public

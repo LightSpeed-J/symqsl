@@ -22,10 +22,15 @@ const version = readJson(`${root}packaging/cli/package.json`).version;
 if (release) {
   const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
   if (status.trim() !== '') throw new Error('--release refuses a dirty working tree:\n' + status);
-  // A release must come from main, not from a branch commit someone tagged.
-  execFileSync('git', ['fetch', '--quiet', 'origin', 'main'], { cwd: root, stdio: 'inherit' });
+  // A release must come from main, not from a branch commit someone tagged. In CI, checkout with
+  // fetch-depth 0 already holds origin/main (and a credential-less fetch of a private repository
+  // would fail); locally, fetch it first. This is a guard against mistakes, not a security
+  // boundary: whoever can tag a commit can also edit this script in it (technical guide §2.4).
+  const mainRef = process.env.GITHUB_ACTIONS ? 'refs/remotes/origin/main' : 'FETCH_HEAD';
+  if (!process.env.GITHUB_ACTIONS)
+    execFileSync('git', ['fetch', '--quiet', 'origin', 'main'], { cwd: root, stdio: 'inherit' });
   try {
-    execFileSync('git', ['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'], { cwd: root });
+    execFileSync('git', ['merge-base', '--is-ancestor', 'HEAD', mainRef], { cwd: root });
   } catch {
     throw new Error('--release: the commit being released is not on origin/main');
   }
