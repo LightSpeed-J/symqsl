@@ -5,11 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token: nothing here needs to write, and the smoke test runs installed package code.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -21,8 +27,8 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
-      # The standalone CLI package (TODO-047): build it, install the tarball into an empty project
-      # (only its runtime dependency), and check the installed `symqsl` command starts.
+      # The standalone CLI package (TODO-047): build it (pinned, bundled dependencies; exact file
+      # list), install the tarball into an empty project, and check the installed command starts.
       - run: npm run build:cli
       - name: Smoke-test the packed CLI
         run: |

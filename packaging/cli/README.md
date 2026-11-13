@@ -4,21 +4,29 @@ The command-line client of [symqsl](https://github.com/LightSpeed-J/symqsl): cre
 records for amateur radio contacts on the SYMBOL blockchain. A card is confirmed only when both stations have signed
 it. Transactions are built and signed on your own machine; private keys are never sent to the symqsl server.
 
-This package contains only the CLI and its one runtime dependency (`symbol-sdk`). It does not install the server or
+This package contains only the CLI and its runtime dependencies, bundled at the exact versions the project tests:
+installing it fetches nothing else from the registry and runs no install scripts. It does not include the server or
 any development tools.
 
 ```bash
-npx symqsl                      # show usage
-npx symqsl get <aggregateTransactionHash> --server https://<symqsl server>
-SENDER_PRIVATE_KEY=<64 hex digits> npx symqsl create --qsl-data qsl-data.json \
+npx symqsl@0.1.0                     # show usage (always name the version you mean)
+npx symqsl@0.1.0 get <aggregateTransactionHash> --server https://<symqsl server>
+npx symqsl@0.1.0 create --qsl-data qsl-data.json \
   --recipient-public-key <contacted station's public key> --server https://<symqsl server>
-npx symqsl pending --public-key <your PUBLIC key> --server https://<symqsl server>
-COSIGNER_PRIVATE_KEY=<64 hex digits> npx symqsl approve <aggregateTransactionHash> --server https://<symqsl server>
+npx symqsl@0.1.0 pending --public-key <your PUBLIC key> --server https://<symqsl server>
+npx symqsl@0.1.0 approve <aggregateTransactionHash> --server https://<symqsl server>
 ```
 
+`create` and `approve` ask for the private key with a masked prompt. Do not type a key on the command line (for
+example `SENDER_PRIVATE_KEY=... npx ...`): it would be saved in your shell history. If you must use an environment
+variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`.
+
 Every command signs for the SYMBOL testnet unless `--network mainnet` is given (mainnet is experimental and spends
-real XYM). Pass private keys through environment variables or the masked prompt, never as arguments. See the
-[project README](https://github.com/LightSpeed-J/symqsl#readme) for the full description, spending limits and
-safety notes.
+real XYM). See the [project README](https://github.com/LightSpeed-J/symqsl#readme) for the full description, spending
+limits and safety notes.
+
+`npm audit` reports advisories for `bn.js` and `elliptic`, reached through `symbol-sdk`'s mnemonic/HD-wallet code. The
+CLI never calls that code (it is banned in the project's lint rules), so the affected functions do not run; the project
+tracks this as TODO-046 and re-checks it with every `symbol-sdk` update.
 
 License: MIT.

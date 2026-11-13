@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.13.0 |
+| バージョン | 0.13.1 |
 | 最終更新日 | 2026-11-13 |
 | 対象システム | symqsl |
 
@@ -68,9 +68,9 @@ web/                    閲覧専用のWebページ（TODO-031）。ビルド不
   display.js              表示用の純粋関数（`displaySafe`: client/displaySafe.tsと同じ規則に加えて改行もエスケープ、`decodeMessage`: 表示専用の寛容な復号）
   style.css               スタイル（ライト・ダーク両対応）
 
-packaging/cli/          CLIクライアントの単独パッケージ（npmパッケージ`symqsl`）の`package.json`（`bin: symqsl`、依存は版を固定した`symbol-sdk`だけ）と`README.md`
+packaging/cli/          CLIクライアントの単独パッケージ（npmパッケージ`symqsl`）の`package.json`（`bin: symqsl`、依存は版を固定した`symbol-sdk`、`bundleDependencies`で依存一式を同梱）と`README.md`
 scripts/
-  build-cli-package.mjs  `npm run build:cli`の本体。`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加えて`dist-cli/`に`npm pack`する。固定した`symbol-sdk`の版がリポジトリの版と違えば失敗する
+  build-cli-package.mjs  `npm run build:cli`の本体。`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れとタグ・版の食い違いを拒否する
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -319,3 +319,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.12.4 | 2026-10-25 | §6.2: `502`にする範囲の記述を外部設計書に合わせ、確定待ちの失敗の確かめ直し、再送時に確かめない項目（8・9項目目）と12項目目の期間を追記。§9のファイル名を修正し、ルートの配線のテストを追記（security-critic・qa-criticラウンド3の指摘） |
 | 0.12.5 | 2026-11-13 | §5のADIFの1件制限の理由を、要求仕様書§6の改訂（一括発行のスコープ外からの除外）に合わせて修正 |
 | 0.13.0 | 2026-11-13 | §1に`client/tsconfig.build.json`・`packaging/cli/`・`scripts/build-cli-package.mjs`（CLIクライアントの単独パッケージ、TODO-047）を追加し、§11.1に`scripts/`と`dist-cli/`の扱いを追記 |
+| 0.13.1 | 2026-11-13 | §1の`packaging/cli/`・`scripts/build-cli-package.mjs`の説明を、依存の固定と同梱・ファイル一覧の検証・`--release`に合わせて更新 |

@@ -1,0 +1,36 @@
+name: Release CLI
+
+# Publishes the standalone CLI package `symqsl` to npm when a tag `cli-v<version>` is pushed
+# (docs/technical-guide/technical-guide.md §2.4). Uses npm trusted publishing (OIDC) with provenance,
+# so no long-lived npm token exists anywhere, and every published version is attested to this
+# workflow and commit. The maintainer must first register this workflow as the package's trusted
+# publisher on npmjs.com; until then the publish step fails and nothing is released.
+on:
+  push:
+    tags: ['cli-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run typecheck:client
+      - run: npm run lint
+      - run: npm test
+      # --release: refuses a dirty tree and a tag that does not match packaging/cli/package.json.
+      - run: npm run build:cli -- --release
+      - run: npm publish dist-cli/symqsl-*.tgz --provenance --access public

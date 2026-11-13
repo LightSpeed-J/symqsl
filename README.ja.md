@@ -38,22 +38,22 @@ QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要で�
 ```bash
 # 発行局: QSLカードを作成（qsl-data.jsonにQSLカードの内容を記述しておく。項目はすべて文字列で、
 # comment以外は半角英数字・記号のみ。外部設計書2章の制約を満たさないデータは送信前に拒否される）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
+npm run client -- create \
   --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
 
 # 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- create \
+npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
 
 # 発行局: ハッシュロックを預けた後に create が失敗した場合、保存された内容を送り直す
 # （新たなXYMは不要。ファイル名はエラーに表示されます）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- resubmit symqsl-submission-<ID>.json
+npm run client -- resubmit symqsl-submission-<ID>.json
 
 # 交信相手局: 自分宛ての承認待ちQSLカードを一覧（公開鍵だけで使え、秘密鍵は不要）
 npm run client -- pending --public-key <自局の公開鍵（秘密鍵ではない）>
 
 # 交信相手局: aggregateTransactionHashを指定して承認（QSO内容が表示され、確認を求められる）
-COSIGNER_PRIVATE_KEY=<64桁の16進数> npm run client -- approve <aggregateTransactionHash>
+npm run client -- approve <aggregateTransactionHash>
 
 # 誰でも: QSLカードの状態を参照
 npm run client -- get <aggregateTransactionHash>
@@ -63,14 +63,14 @@ npm run client -- get <aggregateTransactionHash> --format adif
 
 # 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
 # 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）
-SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
+npm run client -- register
 ```
 
-**CLIの単独パッケージ。** CLIは、リポジトリを複製せず、開発用ツールも入れずに、単独でインストールすることもできます。入るのはCLIと、実行に必要な依存1つ（`symbol-sdk`）だけなので、秘密鍵を入力する端末で動くものを減らせます。`npm run build:cli`でビルドし（`dist-cli/symqsl-<版>.tgz`ができます）、そのファイルを`npm install <.tgzのパス>`でインストールして、`npx symqsl <コマンド>`で実行します（コマンドは上記と同じで、`npm run client --`の代わりに`symqsl`と書きます）。npmのレジストリに公開した後は、自分でビルドしなくても`npx symqsl <コマンド>`で使えるようになります（まだ公開していません）。
+**CLIの単独パッケージ。** CLIは単独でもインストールできます。秘密鍵を入力する端末には、CLIと実行に必要な依存（リポジトリで試験した版のまま同梱。インストール時にレジストリから他に何も取得せず、インストールスクリプトも実行しません）だけが入り、開発用ツールは入りません。npmに公開するまでは、リポジトリを複製した環境（秘密鍵を持つ端末とは別の端末が望ましい）で`npm run build:cli`を実行してビルドします（`dist-cli/symqsl-<版>.tgz`ができます）。秘密鍵を持つ端末では、そのファイルを`npm install --ignore-scripts <.tgzのパス>`でインストールし、`npx --no-install symqsl <コマンド>`で実行します（コマンドは上記と同じで、`npm run client --`の代わりに`symqsl`と書きます）。公開までは必ず`--no-install`を付けてください。付けずに`npx symqsl`と実行すると、npmのレジストリにその名前で公開されているものがダウンロードされます。この名前は、まだ本プロジェクトが登録していません。公開後は、`npx symqsl@<版> <コマンド>`のように版を明示して実行してください。
 
 リポジトリを複製してCLIを使う場合は、`npm install`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認。本プロジェクトの動作確認の版であるNode.js 26では未確認）。
 
-秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていればそれも読みます（`create`・`resubmit`・`register`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）が、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
 `create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 

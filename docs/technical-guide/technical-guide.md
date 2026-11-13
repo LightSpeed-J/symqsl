@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.15.0 |
+| バージョン | 0.16.0 |
 | 最終更新日 | 2026-11-13 |
 | 対象システム | symqsl |
 
@@ -22,7 +22,7 @@ QSLカードの作成・承認には、発行局・交信相手局それぞれ�
 
 - 未取得の場合は、Symbolのウォレット（Symbol Desktop Wallet 等）でテストネット用アカウントを作成してください。
 - 発行局のアカウントには、ハッシュロック用のテストXYM（既定10 XYM＋手数料分）が必要です。テストXYMは[テストネットフォーセット](https://testnet.symbol.tools)から入手できます。
-- QSLカードの作成・承認は、秘密鍵をこのAPIサーバーに送らずローカルで署名するため、同梱のCLIクライアント（`client/`。`npm run client -- ...`で実行、Node.jsが必要）を利用者の端末で実行できる必要があります。詳細は[README](../../README.ja.md#cliクライアントclient)参照。CLIクライアントだけを使う端末では、`npm ci --ignore-scripts`でインストールすると、開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認、Node.js 26では未確認。[TODO-047](../../todo/TODO.md)）。
+- QSLカードの作成・承認は、秘密鍵をこのAPIサーバーに送らずローカルで署名するため、同梱のCLIクライアント（`client/`。`npm run client -- ...`で実行、Node.jsが必要）を利用者の端末で実行できる必要があります。詳細は[README](../../README.ja.md#cliクライアントclient)参照。秘密鍵を入力する端末には、CLIクライアントの単独パッケージ（§2.4）を入れることを推奨します。CLIと、版を固定して同梱した実行時の依存だけが入り、開発用ツールは入りません。リポジトリを複製してCLIを使う場合は、`npm ci --ignore-scripts`でインストールすると、開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認、Node.js 26では未確認）。
 
 ## 2. デプロイ
 
@@ -73,16 +73,29 @@ docker run --rm -p 3000:3000 \
 
 ### 2.4 CLIクライアントの単独パッケージのビルドと公開（TODO-047）
 
-CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の4ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`）をJavaScriptにしたもので、実行時の依存は`symbol-sdk`（版を固定）だけである。開発用ツールは含まない。
+CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の4ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`）をJavaScriptにしたものと、実行時の依存一式である。開発用ツールは含まない。
 
 ```bash
 npm ci
 npm run build:cli     # dist-cli/package/ を作り、dist-cli/symqsl-<版>.tgz にまとめる
 ```
 
-`build:cli`は、`packaging/cli/package.json`で固定した`symbol-sdk`の版が、リポジトリで試験している版と違う場合は失敗する。CIは、作ったパッケージを空のプロジェクトにインストールし、`symqsl`コマンドが起動することを確かめる。
+`build:cli`（`scripts/build-cli-package.mjs`）は、次のことを行い、どれかに違反すれば失敗する。
 
-npmのレジストリへの公開は、メンテナーが手作業で行う（npmのアカウントが必要。現時点では未公開）。公開の前に、`packaging/cli/package.json`の`version`を上げ、テストネットでの実地の実証（TODO-002）が済んでいることを確かめる。公開は`npm publish dist-cli/symqsl-<版>.tgz --access public`で行う。
+1. `packaging/cli/package.json`で固定した`symbol-sdk`の版が、リポジトリで試験している版と同じであることを確かめる。
+2. リポジトリの`package-lock.json`をCLIに必要な分だけに絞り込んで`npm-shrinkwrap.json`を作り、すべての版がリポジトリで試験した版と同じで、インストールスクリプトを持つパッケージが無いことを確かめる。
+3. その依存一式をパッケージに同梱する（`bundleDependencies`）。利用者がインストールするとき、レジストリから他に何も取得しないため、後から公開された別の版や差し替えられた版が、秘密鍵を入力する端末に入ることはない。npmは依存先の`npm-shrinkwrap.json`に必ずしも従わないため、同梱で固定する。
+4. パッケージに入るファイル（同梱した依存を除く）が、決められた一覧とちょうど一致することを確かめる。
+
+CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`でインストールし、`symqsl`コマンドが起動することを確かめる。
+
+**公開の手順**（メンテナーの作業。現時点では未公開）:
+
+1. **名前の確保**: npmの名前`symqsl`はまだ誰も登録していない。第三者が先に登録すると、`npx symqsl`を実行した利用者が偽物を実行し、秘密鍵を盗まれうる。リポジトリの公開（TODO-006）の前に、2段階認証を有効にしたメンテナーのnpmアカウントで、最初の版を公開して名前を確保する（[TODO-052](../../todo/TODO.md)）。公開後は`npm access set mfa=publish symqsl`で、公開に2段階認証を必須にする。
+2. **以後の公開はCIから**: npmjs.comで、`.github/workflows/release-cli.yml`をこのパッケージの信頼できる公開元（trusted publisher）として登録する。以後は、`packaging/cli/package.json`の`version`を上げてコミットし、`cli-v<版>`のタグを付けてプッシュすると、CIが試験・ビルド（`--release`: 作業ツリーが汚れている場合とタグと版が食い違う場合は失敗）を行い、来歴証明（provenance）付きで公開する。長期間有効なnpmのトークンはどこにも置かない。
+3. 公開の前に、テストネットでの実地の実証（TODO-002）が済んでいることを確かめる。
+
+公開までは、利用者には、ビルドした`.tgz`を`npm install --ignore-scripts <.tgzのパス>`でインストールし、`npx --no-install symqsl`で実行するよう案内する（READMEのとおり）。`--no-install`を付けないと、npmのレジストリから同名のパッケージを取得してしまう。
 
 ## 3. 動作確認
 
@@ -161,3 +174,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.13.0 | 2026-10-25 | §2.3の`SYMBOL_NODE_URL`にメインネットでの運用を追記。§4.3に、`POST /qsl`の新しい`400`（自局宛て・メッセージの長さ・アグリゲートの手数料）と`502`（再送の案内）、CLIのネットワークの不一致を追加 |
 | 0.14.0 | 2026-10-25 | §4.3: 60秒のタイムアウトの行を、現在の`502`の応答に合わせて改め、ハッシュロックの失敗・アグリゲートの拒否の`502`の行を追加。事前検証の項目数を15に修正（qa-criticラウンド2の指摘） |
 | 0.15.0 | 2026-11-13 | §2.4にCLIクライアントの単独パッケージのビルドと公開の手順を追加（TODO-047・TODO-031の(b)） |
+| 0.16.0 | 2026-11-13 | §1.2で単独パッケージを推奨。§2.4に依存の固定と同梱・ファイル一覧の検証、名前の確保・2段階認証・CIからの来歴証明付きの公開の手順を追記（security-critic・qa-criticの指摘） |

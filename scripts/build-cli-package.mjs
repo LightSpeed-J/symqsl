@@ -1,14 +1,33 @@
 // Builds the standalone CLI package (TODO-047 / TODO-031 (b)): compiles client/ and the four src/
-// files it shares with the server, adds packaging/cli/{package.json,README.md} and LICENSE, and
-// packs the result into dist-cli/. Publishing the tarball is a separate, manual maintainer step
-// (docs/technical-guide/technical-guide.md).
+// files it shares with the server, adds packaging/cli/{package.json,README.md} and LICENSE, pins
+// every runtime dependency with an npm-shrinkwrap.json derived from the repository's own
+// package-lock.json and bundles that tree into the package, checks the exact file list, and packs
+// the result into dist-cli/.
+//
+// `--release` (used by .github/workflows/release-cli.yml) additionally refuses a dirty working tree
+// and, under GitHub Actions, a tag that does not match the package version. Publishing itself is a
+// separate step (docs/technical-guide/technical-guide.md §2.4).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}dist-cli`;
 const pkg = `${out}/package`;
+const release = process.argv.includes('--release');
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const version = readJson(`${root}packaging/cli/package.json`).version;
+
+if (release) {
+  const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
+  if (status.trim() !== '') throw new Error('--release refuses a dirty working tree:\n' + status);
+  const tag = process.env.GITHUB_REF_NAME;
+  if (tag !== undefined && tag !== `cli-v${version}`) {
+    throw new Error(
+      `--release: tag ${tag} does not match packaging/cli/package.json version ${version} (cli-v${version})`,
+    );
+  }
+}
 
 rmSync(out, { recursive: true, force: true });
 execFileSync(process.execPath, [`${root}node_modules/typescript/bin/tsc`, '-p', `${root}client/tsconfig.build.json`], {
@@ -18,11 +37,86 @@ copyFileSync(`${root}packaging/cli/package.json`, `${pkg}/package.json`);
 copyFileSync(`${root}packaging/cli/README.md`, `${pkg}/README.md`);
 copyFileSync(`${root}LICENSE`, `${pkg}/LICENSE`);
 
-// The CLI's one runtime dependency must stay in step with the version the repository is tested with.
-const rootSdk = JSON.parse(readFileSync(`${root}node_modules/symbol-sdk/package.json`, 'utf8')).version;
-const cliSdk = JSON.parse(readFileSync(`${pkg}/package.json`, 'utf8')).dependencies['symbol-sdk'];
-if (rootSdk !== cliSdk) {
-  throw new Error(`packaging/cli/package.json pins symbol-sdk ${cliSdk}, but the repository tests ${rootSdk}`);
+// The CLI's direct dependency must stay in step with the version the repository is tested with.
+const repoLock = readJson(`${root}package-lock.json`).packages;
+const cliSdk = readJson(`${pkg}/package.json`).dependencies['symbol-sdk'];
+if (repoLock['node_modules/symbol-sdk'].version !== cliSdk) {
+  throw new Error(
+    `packaging/cli/package.json pins symbol-sdk ${cliSdk}, but the repository tests ${repoLock['node_modules/symbol-sdk'].version}`,
+  );
+}
+
+// Pin the whole runtime tree, not just symbol-sdk: npm honours a published npm-shrinkwrap.json, so
+// users get exactly the transitive versions the repository's lockfile tested and audited. npm prunes
+// the repository lockfile down to the CLI's tree; any version it had to change fails the build.
+copyFileSync(`${root}package-lock.json`, `${pkg}/package-lock.json`);
+execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], {
+  cwd: pkg,
+  stdio: 'inherit',
+});
+renameSync(`${pkg}/package-lock.json`, `${pkg}/npm-shrinkwrap.json`);
+const shrinkwrap = readJson(`${pkg}/npm-shrinkwrap.json`).packages;
+for (const [path, entry] of Object.entries(shrinkwrap)) {
+  if (path === '') continue;
+  if (repoLock[path]?.version !== entry.version) {
+    throw new Error(
+      `npm-shrinkwrap.json has ${path}@${entry.version}, not the repository-tested ${repoLock[path]?.version}`,
+    );
+  }
+  if (entry.hasInstallScript) throw new Error(`${path} has an install script; review it before shipping`);
+}
+
+// Bundle the pinned tree into the package (`bundleDependencies` in packaging/cli/package.json):
+// installing the CLI then fetches nothing from the registry, so no later or substituted version of
+// any dependency can reach the machine where private keys are typed. npm does not reliably honour a
+// dependency's shrinkwrap on install, so the shrinkwrap alone is not enough.
+execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+  cwd: pkg,
+  stdio: 'inherit',
+});
+
+// Exactly these files may ship: no stray scratch files, test helpers or newly imported server code.
+const EXPECTED_FILES = [
+  'LICENSE',
+  'README.md',
+  'client/adif.js',
+  'client/apiClient.js',
+  'client/cli.js',
+  'client/displaySafe.js',
+  'client/facade.js',
+  'client/httpSignature.js',
+  'client/keyInput.js',
+  'client/spendingLimits.js',
+  'client/submissionFile.js',
+  'client/transactionBuilder.js',
+  'npm-shrinkwrap.json',
+  'package.json',
+  'src/http/contentDigest.js',
+  'src/http/signatureBase.js',
+  'src/qsl/message.js',
+  'src/qsl/types.js',
+];
+const [dryRun] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: pkg, encoding: 'utf8' }));
+const actual = dryRun.files
+  .map((file) => file.path)
+  .filter((path) => !path.startsWith('node_modules/'))
+  .sort();
+if (JSON.stringify(actual) !== JSON.stringify(EXPECTED_FILES)) {
+  throw new Error(
+    `unexpected package contents:\n  expected ${EXPECTED_FILES.join(', ')}\n  actual   ${actual.join(', ')}`,
+  );
+}
+
+// Every bundled package is one the shrinkwrap pinned, and every pinned package is bundled.
+const pinned = Object.keys(shrinkwrap)
+  .filter((path) => path !== '')
+  .map((path) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length))
+  .sort();
+const bundled = [...dryRun.bundled].sort();
+if (JSON.stringify([...new Set(pinned)]) !== JSON.stringify([...new Set(bundled)])) {
+  throw new Error(
+    `bundled dependencies differ from the pinned tree:\n  pinned  ${pinned.join(', ')}\n  bundled ${bundled.join(', ')}`,
+  );
 }
 
 execFileSync('npm', ['pack', '--pack-destination', out], { cwd: pkg, stdio: 'inherit' });

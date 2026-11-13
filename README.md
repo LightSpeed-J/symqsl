@@ -41,17 +41,17 @@ Creating and approving a QSL card requires signing with a SYMBOL private key. Th
 # Issuing station: create a QSL card (write the card's contents in qsl-data.json first. Every field
 # is a string, and every field except comment uses printable ASCII only. Data that violates the
 # constraints in external design §2 is refused before anything is sent.)
-SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- create \
+npm run client -- create \
   --qsl-data qsl-data.json --recipient-public-key <contacted station's public key>
 
 # Issuing station: you can also create one from an ADIF file exported by your logging software
 # (one record only)
-SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- create \
+npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <contacted station's public key>
 
 # Issuing station: if create failed after the hash lock was locked, resend the saved submission
 # (no new bond; the file name is shown in the error)
-SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- resubmit symqsl-submission-<id>.json
+npm run client -- resubmit symqsl-submission-<id>.json
 
 # Contacted station: list QSL cards waiting for your approval (needs only your public key, no
 # private key)
@@ -59,7 +59,7 @@ npm run client -- pending --public-key <your PUBLIC key (not your private key)>
 
 # Contacted station: approve by aggregateTransactionHash (the QSO is shown and you are asked to
 # confirm)
-COSIGNER_PRIVATE_KEY=<64 hex digits> npm run client -- approve <aggregateTransactionHash>
+npm run client -- approve <aggregateTransactionHash>
 
 # Anyone: look up a QSL card's state
 npm run client -- get <aggregateTransactionHash>
@@ -70,14 +70,14 @@ npm run client -- get <aggregateTransactionHash> --format adif
 
 # Optional: register your public key in the account registry (only the free tier exists today, but
 # you can register ahead of future higher tiers; unregistered keys get the free-tier rate limit)
-SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- register
+npm run client -- register
 ```
 
-**Standalone CLI package.** The CLI can also be installed on its own, without cloning the repository or installing any development tools: only the CLI and its one runtime dependency (`symbol-sdk`) are installed, which reduces what runs on the machine where you type private keys. Build it with `npm run build:cli` (it produces `dist-cli/symqsl-<version>.tgz`), then install that file with `npm install <path to the .tgz>` and run `npx symqsl <command>` (the same commands as above, with `symqsl` in place of `npm run client --`). Once the package is published to the npm registry, `npx symqsl <command>` will work without building it yourself; it has not been published yet.
+**Standalone CLI package.** The CLI can also be installed on its own: the machine where you type private keys then gets only the CLI and its runtime dependencies, bundled at the exact versions this repository tests (installing it fetches nothing else from the registry and runs no install scripts), and none of the development tools. Until the package is published to npm, build it from a checkout with `npm run build:cli` (ideally on a different machine from the one holding your keys); it produces `dist-cli/symqsl-<version>.tgz`. On the key-holding machine, install that file with `npm install --ignore-scripts <path to the .tgz>` and run it as `npx --no-install symqsl <command>` (the same commands as above, with `symqsl` in place of `npm run client --`). Always keep `--no-install` until the package is published: a bare `npx symqsl` would download whatever is published under that name on the npm registry, and the name is not registered by this project yet. After publication, use `npx symqsl@<version> <command>` with an explicit version.
 
 If you use the CLI from a repository checkout, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools (checked on Node.js 22; not yet checked on Node.js 26, the version the project is tested with).
 
-Pass private keys through environment variables (`SENDER_PRIVATE_KEY` / `COSIGNER_PRIVATE_KEY` above; `--key-env` selects a different variable name). If the variable is not set, you are prompted with a masked input. Never pass a private key as a command-line argument: it would stay in your shell history. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
+Commands that sign ask for the private key with a masked prompt (as in the examples above). They also read it from an environment variable if one is set (`SENDER_PRIVATE_KEY` for `create`/`resubmit`/`register`, `COSIGNER_PRIVATE_KEY` for `approve`; `--key-env` selects a different name), but do not type the key on the command line, e.g. `SENDER_PRIVATE_KEY=... npm run client -- create`: it would stay in your shell history. To use a variable, set it without echo: `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Never pass a private key as a command-line argument. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
 
 `create` and `approve` sign not only the SYMBOL transactions but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
 
