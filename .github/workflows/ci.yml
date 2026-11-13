@@ -34,5 +34,6 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
           npm init -y > /dev/null
-          npm install --ignore-scripts "$GITHUB_WORKSPACE"/dist-cli/symqsl-*.tgz
+          # --offline with an empty cache: proves the bundled package needs nothing from the registry.
+          npm install --ignore-scripts --offline --cache "$RUNNER_TEMP/empty-cache" "$GITHUB_WORKSPACE"/dist-cli/symqsl-*.tgz
           npx --no-install symqsl 2>&1 | grep -q "symqsl create"

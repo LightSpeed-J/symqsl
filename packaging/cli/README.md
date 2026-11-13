@@ -8,13 +8,24 @@ This package contains only the CLI and its runtime dependencies, bundled at the 
 installing it fetches nothing else from the registry and runs no install scripts. It does not include the server or
 any development tools.
 
+**Before this package is published to npm** (it is not yet), install the `.tgz` you built in an empty directory and
+run the CLI from that directory with `--no-install`, so npx can never fetch a different package of the same name:
+
 ```bash
-npx symqsl@0.1.0                     # show usage (always name the version you mean)
-npx symqsl@0.1.0 get <aggregateTransactionHash> --server https://<symqsl server>
-npx symqsl@0.1.0 create --qsl-data qsl-data.json \
+mkdir symqsl-cli && cd symqsl-cli && npm init -y
+npm install --ignore-scripts <path to symqsl-<version>.tgz>
+npx --no-install symqsl            # show usage; use `npx --no-install symqsl <command>` below as well
+```
+
+**After publication**, always name the version you mean:
+
+```bash
+npx symqsl@<version>                     # show usage
+npx symqsl@<version> get <aggregateTransactionHash> --server https://<symqsl server>
+npx symqsl@<version> create --qsl-data qsl-data.json \
   --recipient-public-key <contacted station's public key> --server https://<symqsl server>
-npx symqsl@0.1.0 pending --public-key <your PUBLIC key> --server https://<symqsl server>
-npx symqsl@0.1.0 approve <aggregateTransactionHash> --server https://<symqsl server>
+npx symqsl@<version> pending --public-key <your PUBLIC key> --server https://<symqsl server>
+npx symqsl@<version> approve <aggregateTransactionHash> --server https://<symqsl server>
 ```
 
 `create` and `approve` ask for the private key with a masked prompt. Do not type a key on the command line (for

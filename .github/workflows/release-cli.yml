@@ -40,6 +40,12 @@ jobs:
       # --release: refuses a dirty tree, a tag that does not match packaging/cli/package.json, and a
       # tagged commit that is not on main.
       - run: npm run build:cli -- --release
+      - name: Smoke-test the packed CLI offline
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --offline --cache "$RUNNER_TEMP/empty-cache" "$GITHUB_WORKSPACE"/dist-cli/symqsl-*.tgz
+          npx --no-install symqsl 2>&1 | grep -q "symqsl create"
       - id: hash
         run: echo "sha512=$(sha512sum dist-cli/symqsl-*.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

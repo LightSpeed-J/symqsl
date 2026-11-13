@@ -43,10 +43,12 @@ import {
 } from './transactionBuilder.js';
 
 /**
- * How the user invoked the CLI, for the commands it suggests: `npm run client --` from a repository
- * checkout (npm sets `npm_lifecycle_event`), otherwise the installed `symqsl` command (`npx symqsl`).
+ * The command prefix the CLI suggests in its hints: `npm run client --` from a repository checkout
+ * (npm sets `npm_lifecycle_event`), otherwise `npx --no-install symqsl` for the standalone package.
+ * `--no-install` matters: until the npm name `symqsl` is claimed (TODO-052), a bare `npx symqsl`
+ * would fetch whatever a third party published under that name, next to the user's private key.
  */
-const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' : 'symqsl';
+const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' : 'npx --no-install symqsl';
 
 /** Flags that take no value. */
 const BOOLEAN_FLAGS = new Set(['yes']);
