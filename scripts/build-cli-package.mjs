@@ -5,7 +5,8 @@
 // the result into dist-cli/.
 //
 // `--release` (used by .github/workflows/release-cli.yml) additionally refuses a dirty working tree
-// and, under GitHub Actions, a tag that does not match the package version. Publishing itself is a
+// a commit that is not on origin/main, and, under GitHub Actions, a tag that does not match the
+// package version. Publishing itself is a
 // separate step (docs/technical-guide/technical-guide.md §2.4).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
@@ -21,6 +22,13 @@ const version = readJson(`${root}packaging/cli/package.json`).version;
 if (release) {
   const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
   if (status.trim() !== '') throw new Error('--release refuses a dirty working tree:\n' + status);
+  // A release must come from main, not from a branch commit someone tagged.
+  execFileSync('git', ['fetch', '--quiet', 'origin', 'main'], { cwd: root, stdio: 'inherit' });
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'], { cwd: root });
+  } catch {
+    throw new Error('--release: the commit being released is not on origin/main');
+  }
   const tag = process.env.GITHUB_REF_NAME;
   if (tag !== undefined && tag !== `cli-v${version}`) {
     throw new Error(
@@ -64,6 +72,12 @@ for (const [path, entry] of Object.entries(shrinkwrap)) {
     );
   }
   if (entry.hasInstallScript) throw new Error(`${path} has an install script; review it before shipping`);
+  // Same bytes from the same place as the repository's lockfile, not just the same version number.
+  if (entry.integrity !== repoLock[path].integrity)
+    throw new Error(`${path}: integrity differs from package-lock.json`);
+  if (!entry.resolved?.startsWith('https://registry.npmjs.org/')) {
+    throw new Error(`${path}: resolved from ${entry.resolved}, not registry.npmjs.org`);
+  }
 }
 
 // Bundle the pinned tree into the package (`bundleDependencies` in packaging/cli/package.json):

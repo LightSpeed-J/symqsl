@@ -1,10 +1,16 @@
 name: Release CLI
 
 # Publishes the standalone CLI package `symqsl` to npm when a tag `cli-v<version>` is pushed
-# (docs/technical-guide/technical-guide.md §2.4). Uses npm trusted publishing (OIDC) with provenance,
-# so no long-lived npm token exists anywhere, and every published version is attested to this
-# workflow and commit. The maintainer must first register this workflow as the package's trusted
-# publisher on npmjs.com; until then the publish step fails and nothing is released.
+# (docs/technical-guide/technical-guide.md §2.4), via npm trusted publishing (OIDC) with provenance.
+#
+# Two jobs, so the publishing credential never meets the development toolchain: `build` installs
+# dependencies with --ignore-scripts, runs the checks and builds the tarball with no id-token at all;
+# `publish` holds id-token, runs no npm install and no repository script, and only verifies and
+# publishes the tarball `build` produced. Actions are pinned to commit SHAs.
+#
+# Prerequisites (maintainer, once): the `npm-release` environment with required reviewers and a
+# `cli-v*` tag rule, a ruleset limiting who may create `cli-v*` tags, and this workflow plus that
+# environment registered as the package's trusted publisher on npmjs.com.
 on:
   push:
     tags: ['cli-v*']
@@ -13,24 +19,51 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha512: ${{ steps.hash.outputs.sha512 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck:client
+      - run: npm run lint
+      - run: npm test
+      # --release: refuses a dirty tree, a tag that does not match packaging/cli/package.json, and a
+      # tagged commit that is not on main.
+      - run: npm run build:cli -- --release
+      - id: hash
+        run: echo "sha512=$(sha512sum dist-cli/symqsl-*.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-tarball
+          path: dist-cli/symqsl-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
+    needs: build
     runs-on: ubuntu-latest
     environment: npm-release
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org
-      - run: npm ci
-      - run: npm run typecheck:client
-      - run: npm run lint
-      - run: npm test
-      # --release: refuses a dirty tree and a tag that does not match packaging/cli/package.json.
-      - run: npm run build:cli -- --release
-      - run: npm publish dist-cli/symqsl-*.tgz --provenance --access public
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cli-tarball
+      - name: Verify the tarball is the one the build job produced
+        run: echo "${{ needs.build.outputs.sha512 }}  $(ls symqsl-*.tgz)" | sha512sum -c -
+      - run: npm publish symqsl-*.tgz --provenance --access public
