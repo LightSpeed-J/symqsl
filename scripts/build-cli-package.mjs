@@ -4,10 +4,9 @@
 // package-lock.json and bundles that tree into the package, checks the exact file list, and packs
 // the result into dist-cli/.
 //
-// `--release` (used by .github/workflows/release-cli.yml) additionally refuses a dirty working tree
+// `--release` (used by .github/workflows/release-cli.yml) additionally refuses a dirty working tree,
 // a commit that is not on origin/main, and, under GitHub Actions, a tag that does not match the
-// package version. Publishing itself is a
-// separate step (docs/technical-guide/technical-guide.md §2.4).
+// package version. Publishing itself is a separate step (docs/technical-guide/technical-guide.md §2.4).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

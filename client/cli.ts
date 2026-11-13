@@ -484,10 +484,10 @@ async function main(): Promise<void> {
       console.error(
         'Usage:\n' +
           `  ${CLI} create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n` +
-          '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
-          '                            [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
-          '                            [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
-          '                            [--submission-file <path>]\n' +
+          '      --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
+          '      [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
+          '      [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
+          '      [--submission-file <path>]\n' +
           `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>]\n` +
           `  ${CLI} approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n` +
           `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
