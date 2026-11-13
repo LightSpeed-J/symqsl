@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "../dist-cli/package",
+    "sourceMap": false,
+    "declaration": false
+  },
+  "exclude": ["./**/*.test.ts"]
+}

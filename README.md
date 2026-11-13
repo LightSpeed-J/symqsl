@@ -73,7 +73,9 @@ npm run client -- get <aggregateTransactionHash> --format adif
 SENDER_PRIVATE_KEY=<64 hex digits> npm run client -- register
 ```
 
-If you only use the CLI client, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools, which reduces what runs on the machine where you type private keys (checked on Node.js 22; not yet checked on Node.js 26, the version the project is tested with).
+**Standalone CLI package.** The CLI can also be installed on its own, without cloning the repository or installing any development tools: only the CLI and its one runtime dependency (`symbol-sdk`) are installed, which reduces what runs on the machine where you type private keys. Build it with `npm run build:cli` (it produces `dist-cli/symqsl-<version>.tgz`), then install that file with `npm install <path to the .tgz>` and run `npx symqsl <command>` (the same commands as above, with `symqsl` in place of `npm run client --`). Once the package is published to the npm registry, `npx symqsl <command>` will work without building it yourself; it has not been published yet.
+
+If you use the CLI from a repository checkout, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools (checked on Node.js 22; not yet checked on Node.js 26, the version the project is tested with).
 
 Pass private keys through environment variables (`SENDER_PRIVATE_KEY` / `COSIGNER_PRIVATE_KEY` above; `--key-env` selects a different variable name). If the variable is not set, you are prompted with a masked input. Never pass a private key as a command-line argument: it would stay in your shell history. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
 

@@ -1,0 +1,35 @@
+{
+  "name": "symqsl",
+  "version": "0.1.0",
+  "description": "CLI for symqsl: create, approve and look up two-party-signed QSL cards on the SYMBOL blockchain. Keys never leave your machine.",
+  "keywords": [
+    "amateur-radio",
+    "ham-radio",
+    "qsl",
+    "symbol",
+    "blockchain",
+    "adif"
+  ],
+  "license": "MIT",
+  "author": "KINOSHITA, Keiji / JS1SPJ",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LightSpeed-J/symqsl.git"
+  },
+  "type": "module",
+  "bin": {
+    "symqsl": "client/cli.js"
+  },
+  "files": [
+    "client/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "symbol-sdk": "3.3.3"
+  }
+}

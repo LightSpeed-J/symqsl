@@ -10,7 +10,7 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 // Type-aware rules only apply to **/*.ts: this file itself (eslint.config.js) is plain JS and
 // isn't part of that tsconfig.
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**'] },
+  { ignores: ['dist/**', 'dist-cli/**', 'node_modules/**'] },
   js.configs.recommended,
   {
     files: ['**/*.ts'],
@@ -60,6 +60,11 @@ export default tseslint.config(
       sourceType: 'module',
       globals: { document: 'readonly', fetch: 'readonly', TextDecoder: 'readonly', URLSearchParams: 'readonly' },
     },
+  },
+  {
+    // Node build scripts (plain ES modules, e.g. the CLI packaging script).
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { sourceType: 'module', globals: { process: 'readonly', URL: 'readonly' } },
   },
   eslintConfigPrettier,
 );

@@ -66,7 +66,9 @@ npm run client -- get <aggregateTransactionHash> --format adif
 SENDER_PRIVATE_KEY=<64桁の16進数> npm run client -- register
 ```
 
-CLIクライアントだけを使う場合は、`npm install`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行しないため、秘密鍵を入力する端末で動くものを減らせます（Node.js 22で確認。本プロジェクトの動作確認の版であるNode.js 26では未確認）。
+**CLIの単独パッケージ。** CLIは、リポジトリを複製せず、開発用ツールも入れずに、単独でインストールすることもできます。入るのはCLIと、実行に必要な依存1つ（`symbol-sdk`）だけなので、秘密鍵を入力する端末で動くものを減らせます。`npm run build:cli`でビルドし（`dist-cli/symqsl-<版>.tgz`ができます）、そのファイルを`npm install <.tgzのパス>`でインストールして、`npx symqsl <コマンド>`で実行します（コマンドは上記と同じで、`npm run client --`の代わりに`symqsl`と書きます）。npmのレジストリに公開した後は、自分でビルドしなくても`npx symqsl <コマンド>`で使えるようになります（まだ公開していません）。
+
+リポジトリを複製してCLIを使う場合は、`npm install`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認。本プロジェクトの動作確認の版であるNode.js 26では未確認）。
 
 秘密鍵は環境変数（上記の`SENDER_PRIVATE_KEY`/`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）で渡すか、未指定なら対話式のマスク入力プロンプトで入力します。コマンドライン引数には秘密鍵を渡さないでください（シェル履歴に残ります）。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 

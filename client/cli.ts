@@ -42,6 +42,12 @@ import {
   verifyPendingQslCard,
 } from './transactionBuilder.js';
 
+/**
+ * How the user invoked the CLI, for the commands it suggests: `npm run client --` from a repository
+ * checkout (npm sets `npm_lifecycle_event`), otherwise the installed `symqsl` command (`npx symqsl`).
+ */
+const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' : 'symqsl';
+
 /** Flags that take no value. */
 const BOOLEAN_FLAGS = new Set(['yes']);
 
@@ -203,7 +209,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     // failure of the card itself — point the user at its status instead.
     if (error instanceof SymqslApiError && error.status === 409) {
       throw new Error(
-        `This QSL card is already being submitted; check its status with: npm run client -- get ${aggregate.hash}\n` +
+        `This QSL card is already being submitted; check its status with: ${CLI} get ${aggregate.hash}\n` +
           `The signed submission stays saved in ${submissionFile}; keep it until the card is approved or expires.`,
         { cause: error },
       );
@@ -216,7 +222,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   console.log(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2));
   console.error(
     `Ask the contacted station to approve before ${approvalDeadlineUtc} (about ${approvalHours}h); after that the card ` +
-      'expires and the hash lock bond is forfeited. They can find it with: npm run client -- pending --public-key <theirs>',
+      `expires and the hash lock bond is forfeited. They can find it with: ${CLI} pending --public-key <theirs>`,
   );
 }
 
@@ -230,7 +236,7 @@ function resubmitHint(error: unknown, submissionFile: string): Error {
   return new Error(
     `${reason}\nThe signed submission is saved in ${submissionFile} (signatures only, no keys). If the hash lock was ` +
       `locked, finish the card without a new bond until 1h before the approval deadline — also via another server ` +
-      `with --server: npm run client -- resubmit ${submissionFile}\nKeep the file until the card is approved or its approval deadline has passed.`,
+      `with --server: ${CLI} resubmit ${submissionFile}\nKeep the file until the card is approved or its approval deadline has passed.`,
     { cause: error },
   );
 }
@@ -260,7 +266,7 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
   } catch (error) {
     if (error instanceof SymqslApiError && error.status === 409) {
       throw new Error(
-        `This QSL card is already being submitted; check its status with: npm run client -- get ${submission.aggregateTransactionHash}`,
+        `This QSL card is already being submitted; check its status with: ${CLI} get ${submission.aggregateTransactionHash}`,
         { cause: error },
       );
     }
@@ -475,16 +481,16 @@ async function main(): Promise<void> {
     default:
       console.error(
         'Usage:\n' +
-          '  npm run client -- create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n' +
+          `  ${CLI} create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n` +
           '                            --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
           '                            [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
           '                            [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
           '                            [--submission-file <path>]\n' +
-          '  npm run client -- resubmit <submission file> [--key-env NAME] [--server <url>]\n' +
-          '  npm run client -- approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n' +
-          '  npm run client -- get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n' +
-          '  npm run client -- register [--key-env NAME] [--server <url>]\n' +
-          '  npm run client -- pending --public-key <your PUBLIC key hex> [--server <url>]\n' +
+          `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>]\n` +
+          `  ${CLI} approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n` +
+          `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
+          `  ${CLI} register [--key-env NAME] [--server <url>]\n` +
+          `  ${CLI} pending --public-key <your PUBLIC key hex> [--server <url>]\n` +
           '\nEvery command signs for testnet unless --network mainnet (or SYMQSL_NETWORK=mainnet) is given;\n' +
           "mainnet spends real XYM. The server's node must be on the same network, or the command stops.\n" +
           '\n`create` saves the signed submission (signatures only, no keys) before sending it and deletes it\n' +

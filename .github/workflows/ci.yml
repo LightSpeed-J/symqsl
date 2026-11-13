@@ -21,3 +21,12 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+      # The standalone CLI package (TODO-047): build it, install the tarball into an empty project
+      # (only its runtime dependency), and check the installed `symqsl` command starts.
+      - run: npm run build:cli
+      - name: Smoke-test the packed CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
+          npm init -y > /dev/null
+          npm install --ignore-scripts "$GITHUB_WORKSPACE"/dist-cli/symqsl-*.tgz
+          npx --no-install symqsl 2>&1 | grep -q "symqsl create"

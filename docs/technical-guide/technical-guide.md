@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.14.0 |
-| 最終更新日 | 2026-10-25 |
+| バージョン | 0.15.0 |
+| 最終更新日 | 2026-11-13 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -70,6 +70,19 @@ docker run --rm -p 3000:3000 \
 | `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する。`true`・`false`（大文字・小文字は区別しない）以外の値は起動時にエラーになる。localhost以外へ公開する場合は§5のTLSの注意を参照 | `true` |
 
 `SYMBOL_NODE_URL`で指定するノードが疎通しない場合は、他の公開テストネットノードに切り替えてください（[Symbol公式のノード一覧](https://testnet.symbol.tools)等から確認可能）。
+
+### 2.4 CLIクライアントの単独パッケージのビルドと公開（TODO-047）
+
+CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の4ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`）をJavaScriptにしたもので、実行時の依存は`symbol-sdk`（版を固定）だけである。開発用ツールは含まない。
+
+```bash
+npm ci
+npm run build:cli     # dist-cli/package/ を作り、dist-cli/symqsl-<版>.tgz にまとめる
+```
+
+`build:cli`は、`packaging/cli/package.json`で固定した`symbol-sdk`の版が、リポジトリで試験している版と違う場合は失敗する。CIは、作ったパッケージを空のプロジェクトにインストールし、`symqsl`コマンドが起動することを確かめる。
+
+npmのレジストリへの公開は、メンテナーが手作業で行う（npmのアカウントが必要。現時点では未公開）。公開の前に、`packaging/cli/package.json`の`version`を上げ、テストネットでの実地の実証（TODO-002）が済んでいることを確かめる。公開は`npm publish dist-cli/symqsl-<版>.tgz --access public`で行う。
 
 ## 3. 動作確認
 
@@ -147,3 +160,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.12.0 | 2026-10-25 | §1.2に、CLIクライアントだけを使う端末での`npm ci --ignore-scripts`を追記（依存パッケージの脆弱性対応のセキュリティレビューの指摘） |
 | 0.13.0 | 2026-10-25 | §2.3の`SYMBOL_NODE_URL`にメインネットでの運用を追記。§4.3に、`POST /qsl`の新しい`400`（自局宛て・メッセージの長さ・アグリゲートの手数料）と`502`（再送の案内）、CLIのネットワークの不一致を追加 |
 | 0.14.0 | 2026-10-25 | §4.3: 60秒のタイムアウトの行を、現在の`502`の応答に合わせて改め、ハッシュロックの失敗・アグリゲートの拒否の`502`の行を追加。事前検証の項目数を15に修正（qa-criticラウンド2の指摘） |
+| 0.15.0 | 2026-11-13 | §2.4にCLIクライアントの単独パッケージのビルドと公開の手順を追加（TODO-047・TODO-031の(b)） |

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.12.5 |
+| バージョン | 0.13.0 |
 | 最終更新日 | 2026-11-13 |
 | 対象システム | symqsl |
 
@@ -59,6 +59,7 @@ client/
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
   cli.ts                  エントリポイント（create/resubmit/approve/pending/get/registerサブコマンド。`--network`でネットワークを選択）
   tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`を含めてrootDirを repo root にする）
+  tsconfig.build.json     単独パッケージ用のビルド設定（`tsconfig.json`を継承し、テストを除いて`../dist-cli/package`へ出力する）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
 
 web/                    閲覧専用のWebページ（TODO-031）。ビルド不要・依存パッケージ無しの素のES Module。サーバーが`/`で配信する（`WEB_UI_ENABLED`）
@@ -66,6 +67,10 @@ web/                    閲覧専用のWebページ（TODO-031）。ビルド不
   app.js                  `GET /qsl/:hash`・`GET /qsl/pending`の呼び出しと表示（表示はtextContentのみ。古い応答による上書きを防ぐ）
   display.js              表示用の純粋関数（`displaySafe`: client/displaySafe.tsと同じ規則に加えて改行もエスケープ、`decodeMessage`: 表示専用の寛容な復号）
   style.css               スタイル（ライト・ダーク両対応）
+
+packaging/cli/          CLIクライアントの単独パッケージ（npmパッケージ`symqsl`）の`package.json`（`bin: symqsl`、依存は版を固定した`symbol-sdk`だけ）と`README.md`
+scripts/
+  build-cli-package.mjs  `npm run build:cli`の本体。`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加えて`dist-cli/`に`npm pack`する。固定した`symbol-sdk`の版がリポジトリの版と違えば失敗する
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -278,6 +283,7 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 
 - **ESLint**（`eslint.config.js`）: [`typescript-eslint`](https://typescript-eslint.io/)の`recommendedTypeChecked`＋`stylisticTypeChecked`（型情報を使った規則セット）を採用。`any`の暗黙的な混入、Promiseの誤用、非nullish合体演算子の未使用等、LLMレビューだけでは見落としやすい機械的にチェック可能な項目をここで担保する。lintのみに使う`tsconfig.eslint.json`（`noEmit`、`src/`・`client/`両方とテストファイルを含む）を使用し、ビルド用の`tsconfig.json`・`client/tsconfig.json`には影響しない。
 - **Prettier**（`.prettierrc.json`）: フォーマット（改行・引用符・末尾カンマ等）の一貫性を機械的に強制する。対象はソースコード（TypeScript）のみで、プロジェクト文書（Markdown）は対象外（`.prettierignore`で`*.md`を除外。文書は表組みの整形等、人手による意図的な体裁を優先する）。
+- `scripts/**/*.mjs`（Nodeのビルド用スクリプト）はコア規則と`process`・`URL`のグローバル変数の定義だけを適用する。生成物の`dist-cli/`はESLint・Prettierの対象外である。
 - 閲覧用のWebページ（`web/**/*.js`）は素のJavaScriptで、型検査の対象外である。ESLintはコア規則（`js.configs.recommended`）とブラウザのグローバル変数の定義だけを適用し、`typescript-eslint`の型情報を使った規則（Promiseの誤用等）は適用されない。Prettierの対象には含まれる。重複する表示ロジックは`client/webDisplay.test.ts`で補う。
 - `client/`・`src/`では、`symbol-sdk`の`Bip32`のインポートをESLintの`no-restricted-imports`で禁止している（`Bip32`はパッケージのルートからだけ公開されている。動的な`import()`はこの規則では検出できない）。`Bip32`（ニーモニック・HD鍵）は、脆弱性の報告がある`bitcore-lib`系（固定版の`bn.js`、修正版の無い`elliptic`）の上で動くため、使わないことを前提にそのリスクを受け入れている（[TODO-046](../../todo/TODO.md)）。
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
@@ -312,3 +318,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.12.3 | 2026-10-25 | §6.2の一時的な失敗の一覧に`429`を追記。§9のテストの記述を更新（qa-criticラウンド2の指摘） |
 | 0.12.4 | 2026-10-25 | §6.2: `502`にする範囲の記述を外部設計書に合わせ、確定待ちの失敗の確かめ直し、再送時に確かめない項目（8・9項目目）と12項目目の期間を追記。§9のファイル名を修正し、ルートの配線のテストを追記（security-critic・qa-criticラウンド3の指摘） |
 | 0.12.5 | 2026-11-13 | §5のADIFの1件制限の理由を、要求仕様書§6の改訂（一括発行のスコープ外からの除外）に合わせて修正 |
+| 0.13.0 | 2026-11-13 | §1に`client/tsconfig.build.json`・`packaging/cli/`・`scripts/build-cli-package.mjs`（CLIクライアントの単独パッケージ、TODO-047）を追加し、§11.1に`scripts/`と`dist-cli/`の扱いを追記 |
