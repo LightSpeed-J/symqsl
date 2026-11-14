@@ -1,3 +1,5 @@
+import { SymbolFacade } from 'symbol-sdk/symbol';
+import type { Address } from 'symbol-sdk/symbol';
 import { describe, expect, it } from 'vitest';
 import { getFacade } from '../../client/facade.js';
 import {
@@ -153,6 +155,59 @@ describe('transactionPayload', () => {
       mosaicCount: 0,
     });
     expect(embedded[1].message).toHaveLength(0);
+  });
+
+  it('reads embedded account metadata exactly as symbol-sdk built it, including a negative size delta', () => {
+    const facade = getFacade();
+    const signer = accountFromPrivateKey(facade, '1'.repeat(64));
+    const target = facade.network.publicKeyToAddress(
+      accountFromPrivateKey(facade, '2'.repeat(64)).keyPair.publicKey,
+    ) as Address;
+    const embedded = [
+      { scopedMetadataKey: 0x803de5775991287dn, valueSizeDelta: 5, value: Buffer.from('hello') },
+      // An update that shrinks the value: the delta is a signed 16-bit field.
+      { scopedMetadataKey: 0x8000000000000001n, valueSizeDelta: -3, value: Buffer.from([1, 2]) },
+    ].map((fields) =>
+      facade.transactionFactory.createEmbedded({
+        type: 'account_metadata_transaction_v1',
+        signerPublicKey: signer.keyPair.publicKey,
+        targetAddress: target,
+        ...fields,
+      }),
+    );
+    const aggregate = facade.transactionFactory.create({
+      type: 'aggregate_complete_transaction_v3',
+      signerPublicKey: signer.keyPair.publicKey,
+      fee: 0n,
+      deadline: facade.now().addHours(2).timestamp,
+      transactionsHash: SymbolFacade.hashEmbeddedTransactions(embedded),
+      transactions: embedded,
+    });
+    const payload = (
+      JSON.parse(
+        facade.transactionFactory.static.attachSignature(aggregate, facade.signTransaction(signer.keyPair, aggregate)),
+      ) as { payload: string }
+    ).payload;
+    const targetHex = Buffer.from(target.bytes).toString('hex').toUpperCase();
+    expect(embeddedTransactions(parseTransactionPayload(payload))).toEqual([
+      expect.objectContaining({
+        kind: 'accountMetadata',
+        type: TRANSACTION_TYPE.accountMetadata,
+        version: 1,
+        signerPublicKey: signer.keyPair.publicKey.toString(),
+        targetAddress: targetHex,
+        scopedMetadataKey: 0x803de5775991287dn,
+        valueSizeDelta: 5,
+        value: Buffer.from('hello'),
+      }),
+      expect.objectContaining({
+        kind: 'accountMetadata',
+        targetAddress: targetHex,
+        scopedMetadataKey: 0x8000000000000001n,
+        valueSizeDelta: -3,
+        value: Buffer.from([1, 2]),
+      }),
+    ]);
   });
 
   it('rejects an aggregate whose embedded sizes are inconsistent', () => {

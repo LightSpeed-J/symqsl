@@ -134,3 +134,40 @@ export interface NetworkProperties {
 export function getNetworkProperties(): Promise<NetworkProperties> {
   return restRequest('/network/properties');
 }
+
+export interface MetadataEntryJson {
+  metadataEntry?: {
+    sourceAddress?: unknown;
+    targetAddress?: unknown;
+    scopedMetadataKey?: unknown;
+    metadataType?: unknown;
+    value?: unknown;
+  };
+}
+
+export interface MetadataPage {
+  /** Untrusted shape: each element is expected to be a {@link MetadataEntryJson} but is checked. */
+  data?: unknown[];
+}
+
+/** One page of account metadata entries (any source/target) stored under `scopedMetadataKeyHex`. */
+export function listAccountMetadata(scopedMetadataKeyHex: string, pageSize: number): Promise<MetadataPage> {
+  const query = new URLSearchParams({
+    scopedMetadataKey: scopedMetadataKeyHex,
+    metadataType: '0',
+    pageSize: String(pageSize),
+  });
+  return restRequest(`/metadata?${query.toString()}`);
+}
+
+export interface AccountInfoJson {
+  account?: { address?: unknown; publicKey?: unknown };
+}
+
+/**
+ * The node's account state for `address`, which must be in base32 form (the gateway answers 409 to
+ * a hex address); 404 if the account has never appeared on chain.
+ */
+export function getAccountInfo(address: string): Promise<AccountInfoJson> {
+  return restRequest(`/accounts/${address}`);
+}

@@ -1,12 +1,16 @@
 import { Hash256, PrivateKey, PublicKey } from 'symbol-sdk';
 import { SymbolFacade, calculateTransactionFee, models as sc } from 'symbol-sdk/symbol';
 import type { Address, KeyPair } from 'symbol-sdk/symbol';
+import { callsignClaimKey, encodeCallsignClaim, type DirectoryNetwork } from '../src/directory/callsign.js';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import { QSL_REQUIRED_COSIGNATURES, type PendingQslCardView, type QslCardData } from '../src/qsl/types.js';
 
 // The hash lock only has to confirm within the next block or so; the aggregate's deadline is what
 // bounds how long the contacted station has to approve (see `approvalWindowHours`).
 const HASH_LOCK_DEADLINE_HOURS = 2;
+// An aggregate complete (a callsign claim) only has to confirm within the next block or so, and must
+// stay within the network's `maxTransactionLifetime` (6h on the public testnet).
+const CLAIM_DEADLINE_HOURS = 2;
 // Symbol caps an aggregate bonded transaction's deadline at `maxBondedTransactionLifetime` (48h in
 // the reference network config) from the network's current time. One hour of margin keeps a client
 // whose clock runs somewhat fast from producing a deadline the node rejects — which, since that
@@ -299,4 +303,49 @@ export function buildQslApprovalCosignature(params: {
   const { cosignerKeyPair, aggregateTransactionHash } = params;
   const cosignature = SymbolFacade.cosignTransactionHash(cosignerKeyPair, new Hash256(aggregateTransactionHash), true);
   return cosignature.toJson() as CosignatureJson;
+}
+
+/**
+ * Builds and signs a callsign self-claim (TODO-049, design study §3.3): an aggregate complete,
+ * signed by the station alone, whose single embedded `account_metadata_transaction_v1` writes the
+ * canonical claim value under the callsign's key on the station's *own* account. Only new entries
+ * are built (`valueSizeDelta` = value length); the node refuses one whose key already holds a value.
+ * Needs no hash lock and no cosignature.
+ */
+export function buildCallsignClaimTransaction(params: {
+  facade: SymbolFacade;
+  keyPair: KeyPair;
+  network: DirectoryNetwork;
+  callsign: string;
+  feeMultiplier: bigint;
+}): BuiltTransaction {
+  const { facade, keyPair, network, callsign, feeMultiplier } = params;
+  const value = encodeCallsignClaim({ network, callsign });
+  // See createQslAggregate for why the SDK's `any`-typed return is asserted.
+  const ownAddress = facade.network.publicKeyToAddress(keyPair.publicKey) as Address;
+  const metadata = facade.transactionFactory.createEmbedded({
+    type: 'account_metadata_transaction_v1',
+    signerPublicKey: keyPair.publicKey,
+    targetAddress: ownAddress,
+    scopedMetadataKey: callsignClaimKey(callsign),
+    valueSizeDelta: value.length,
+    value,
+  });
+  const embeddedTransactions = [metadata];
+  const aggregate = facade.transactionFactory.create({
+    type: 'aggregate_complete_transaction_v3',
+    signerPublicKey: keyPair.publicKey,
+    fee: 0n,
+    deadline: facade.now().addHours(CLAIM_DEADLINE_HOURS).timestamp,
+    transactionsHash: SymbolFacade.hashEmbeddedTransactions(embeddedTransactions),
+    transactions: embeddedTransactions,
+  });
+  applyFee(aggregate, feeMultiplier);
+  const signature = facade.signTransaction(keyPair, aggregate);
+  return {
+    payloadJson: facade.transactionFactory.static.attachSignature(aggregate, signature),
+    hash: facade.hashTransaction(aggregate).toString(),
+    fee: BigInt(aggregate.fee.value),
+    deadline: BigInt(aggregate.deadline.value),
+  };
 }

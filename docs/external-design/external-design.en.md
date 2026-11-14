@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.11.4 (2026-10-25) |
+| Translated from | [`external-design.md`](external-design.md) version 0.12.0 (2026-11-14) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -19,7 +19,7 @@
 
 ### 1.1 Authentication
 
-Requests to `POST /qsl` and `POST /qsl/:hash/approve` carry the headers below, signed by the client with its own SYMBOL account key (the same key used to sign QSL transactions; keys are not separated). The server's `AUTH_MODE` environment variable (default `observation`) selects the rollout phase (see [architecture §7.2](../architecture/architecture.md#72-認証方式)): with `observation` (the default) the verification result is only logged, and requests without the headers still pass. With `required`, missing or invalid headers are rejected with 401. `GET /qsl/:hash` and `GET /network/params` never require authentication, in any phase.
+Requests to `POST /qsl`, `POST /qsl/:hash/approve` and `POST /callsigns/claims` carry the headers below, signed by the client with its own SYMBOL account key (the same key used to sign QSL transactions; keys are not separated). The server's `AUTH_MODE` environment variable (default `observation`) selects the rollout phase (see [architecture §7.2](../architecture/architecture.md#72-認証方式)): with `observation` (the default) the verification result is only logged, and requests without the headers still pass. With `required`, missing or invalid headers are rejected with 401. `GET /qsl/:hash`, `GET /network/params`, `GET /callsigns/:callsign` and the other GET routes never require authentication, in any phase.
 
 **Request headers**
 
@@ -90,6 +90,8 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 | GET | `/qsl/pending` | List pending QSL cards involving the given address (the CLI's `pending` shows only those addressed to you; §3.9) |
 | POST | `/accounts` | Issue an account-registration challenge |
 | POST | `/accounts/:challengeId/confirm` | Activate an account by signing the challenge |
+| POST | `/callsigns/claims` | Claim a callsign (unverified; §3.10) |
+| GET | `/callsigns/:callsign` | List the self-claims for a callsign (unverified; §3.11) |
 | GET | `/` (and `/app.js`, `/display.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
 
 ### 3.1 GET /health
@@ -450,6 +452,73 @@ Each element of `cards` has the same fields as the §3.8 response. If there are 
 
 **Errors**: `400` if `address` is malformed, `429` if a rate limit is exceeded, `503` if the concurrent-call limit is reached.
 
+### 3.10 POST /callsigns/claims — Claim a callsign (unverified)
+
+Called by the CLI client's `claim` command (stage 1 of TODO-049; [design study](../architecture/design-study-log-matching-and-directory.md) §3.3, requirements FR-7). Receives, already signed, the transaction with which a station writes its own callsign on its own SYMBOL account (a self-claim), and announces it to the Symbol node. No hash lock is needed; the only cost is the fee.
+
+**A self-claim is not verified.** Anyone can claim any callsign, so a self-claim does not show that the station operates that callsign. Third-party attestations (design study §3.4–3.5) come in a later stage.
+
+Subject to the authentication in §1.1. Before announcing, the server checks all of the following and refuses anything else with `400` (so it cannot be used to relay arbitrary transactions):
+
+1. It is a version-3 aggregate complete whose network byte is the connected network's, with a valid signature and no cosignatures.
+2. It embeds exactly one version-1 account metadata transaction, signed by the aggregate signer and targeting the signer's own address.
+3. The value strictly decodes as a self-claim (`0x00` followed by the UTF-8 JSON `{"type":"symqsl-callsign-v1","network":"<testnet|mainnet>","callsign":"<callsign>"}`, exactly in this form including key order and whitespace; `network` is the connected network and `callsign` is in canonical form — ASCII uppercase letters and digits only, with both, 3–16 characters).
+4. The metadata key equals symbol-sdk v3's `metadataGenerateKey("symqsl/callsign/v1:" + callsign)` (algorithm in design study §3.3; e.g. `JA1ABC` → `803DE5775991287D`).
+5. It is a new entry (the value size delta equals the value length).
+6. The fee covers the network minimum for its size; the deadline is after the node's time and within `maxTransactionLifetime`.
+7. If the request signature was verified, its signer is the aggregate signer.
+
+Checks 1–5 and 7 use only network values read once after startup (the generation hash seed and the network), with no Symbol node request. Before that, the per-source-IP rate limit (`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`, default 3) is checked. A valid claim costs nothing to make with a throwaway key, so a per-signing-key limit alone would let one source use up the server-wide budget; the per-IP limit therefore has to stay well below the server-wide one (exhaustion from many sources is not prevented). Only a submission that passes checks 1–5 and 7 spends the server-wide limit on claims accepted per minute (`CALLSIGN_CLAIMS_PER_MINUTE`, default 30); after that, the server fetches the minimum fee multiplier and the node's time for check 6. This way a malformed claim can neither load the node nor use up the server-wide budget.
+
+If the same account already holds a value under that key, the node refuses it (the CLI checks for its own claim via §3.11 before sending).
+
+**Request body**
+
+```json
+{ "signedClaimPayload": { "payload": "<signed transaction, hex>" } }
+```
+
+**Response (202 Accepted)**
+
+```json
+{ "transactionHash": "8F3A...E1", "signerPublicKey": "3B6A...27", "callsign": "JA1ABC", "state": "announced" }
+```
+
+`announced` only means it was announced. Once confirmed, it appears in the list of §3.11.
+
+**Errors**: `400` if the checks fail, `401` if authentication fails under `AUTH_MODE=required`, `429` if a rate limit (including the server-wide limit on claims) is exceeded.
+
+### 3.11 GET /callsigns/:callsign — List the self-claims for a callsign
+
+Called by the CLI client's `lookup` command and by `create --to-callsign` (stage 1 of TODO-049). Reads one page (100 entries) of the node's account metadata under the self-claim key of `:callsign` (canonical form; lowercase letters are accepted; `/` designators are not — the CLI reduces the callsign to its base first) and returns the entries that meet all of the following:
+
+- Source and target are the same account (a self-claim).
+- The value strictly decodes as a self-claim of §3.10 for this callsign and the connected network.
+- The account's public key can be fetched from the node and derives the address.
+
+The list is **best-effort** and its content is **unverified**. At most 10 entries are returned; `truncated` is `true` when all 100 entries were read, when there were more than 10, or when fetching a public key failed (for a reason other than the account being unknown). The CLI client re-derives each address from the public key and decodes the value itself. Every entry is only that station's own claim.
+
+**The server chooses what the list contains.** The CLI checks each entry's form, but not whether the claim is actually on the chain. A malicious server can therefore leave claims out of the list, or make up claims that do not exist (for example, with the server operator's own public key). On mainnet, check the public key directly with the station before using it.
+
+No authentication is required (account metadata is public anyway). One call costs up to 11 Symbol node requests, so there is a per-source-IP rate limit (`RATE_LIMIT_FREE_PER_MINUTE`, a budget separate from other endpoints) and a server-wide limit on calls per minute (`CALLSIGN_LOOKUP_PER_MINUTE`, default 60). The server-wide limit is spent only after the callsign's format has been checked.
+
+**Response (200 OK)**
+
+```json
+{
+  "callsign": "JA1ABC",
+  "scopedMetadataKey": "803DE5775991287D",
+  "claims": [ { "address": "98AD8BAA...(48 hex digits)", "publicKey": "D04AB232...(64 hex digits)", "value": "007B22...7D" } ],
+  "truncated": false
+}
+```
+
+`address` is the 24-byte address in hex, `value` the self-claim value in hex. With no matches, `claims` is an empty array.
+
+**How the CLI uses it (`create --to-callsign`)**: only when there is exactly one claim and the list is not truncated does its public key become a candidate. It is shown as "unverified" and used only if the user agrees interactively or passes `--accept-unverified`. With two or more claims, or a truncated list, nothing is chosen automatically. The CLI records, per callsign, the public key the user accepted (trust on first use), and only after the card was sent successfully. When a callsign resolves to a different key from the one accepted before, the CLI does not use it, even with `--accept-unverified`; it asks the user to check with the station and pass the key with `--recipient-public-key` (a changed key is exactly what a malicious server would show). On mainnet, `--accept-unverified` only re-uses a key accepted before; a key used for the first time always needs an interactive yes (without a terminal the CLI refuses: first use is the moment nothing else protects the user, and a wrong key forfeits a hash lock of real XYM per card). When `--to-callsign` is combined with `--recipient-public-key` and that key is among the claims, it is recorded after a successful send (the way to accept a legitimately changed key again). The record is a separate file per network: by default `$XDG_CONFIG_HOME/symqsl/known-callsigns-<network>.json` (`~/.config/symqsl/` when unset), or, when `SYMQSL_KNOWN_CALLSIGNS_FILE` is set, its value with `.<network>` appended.
+
+**Errors**: `400` if the callsign is malformed, `429` if a rate limit is exceeded.
+
 ## 4. Error responses
 
 On error, every endpoint returns JSON in the following form.
@@ -460,7 +529,7 @@ On error, every endpoint returns JSON in the following form.
 
 | HTTP status | Example conditions |
 |---|---|
-| 400 | Malformed request (a hash is not 64 hex digits, `signedHashLockPayload`/`signedAggregatePayload` is not of the form `{payload: string}`, `cosignature` is malformed, `cosignature.parentHash` does not match `:hash`, `POST /qsl`'s signed payloads fail §3.3's pre-validation (12 items), `GET /qsl/pending`'s `address` is malformed, in `POST /accounts/:challengeId/confirm` the signature does not match `nonce`, etc.). Detected by symqsl's own validation |
+| 400 | Malformed request (a hash is not 64 hex digits, `signedHashLockPayload`/`signedAggregatePayload` is not of the form `{payload: string}`, `cosignature` is malformed, `cosignature.parentHash` does not match `:hash`, `POST /qsl`'s signed payloads fail §3.3's pre-validation (12 items), `GET /qsl/pending`'s `address` is malformed, a `POST /callsigns/claims` self-claim fails §3.10's checks, `GET /callsigns/:callsign`'s callsign is malformed, in `POST /accounts/:challengeId/confirm` the signature does not match `nonce`, etc.). Detected by symqsl's own validation |
 | 4xx (from `SYMBOL REST`) | After passing symqsl's validation, the Symbol REST Gateway judged the signature or contents invalid (e.g. the signature does not match the data, the fee is insufficient) |
 | 404 | The given transaction hash does not exist (for `GET /qsl/:hash/pending`: it does not exist as a pending transaction, including when already approved or expired). Or, in `POST /accounts/:challengeId/confirm`, the challenge does not exist or has already been used (§3.7) |
 | 401 | In the `AUTH_MODE=required` phase, the §1.1 authentication headers are missing or invalid, or the request was judged a replay (expired or duplicate nonce). Does not occur in the default `observation` phase |
@@ -468,7 +537,7 @@ On error, every endpoint returns JSON in the following form.
 | 410 | In `POST /accounts/:challengeId/confirm`, the challenge has expired (§3.7) |
 | 413 | The request body exceeds the limit (20 KB) |
 | 415 | The JSON request body is compressed (it carries a `Content-Encoding` other than `identity`; see §1), or its charset is not UTF-8 |
-| 429 | A rate limit was exceeded (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 requests per 60 seconds; `GET /qsl/pending` has its own per-client-IP budget plus the server-wide `PENDING_LIST_PER_MINUTE`) |
+| 429 | A rate limit was exceeded (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 requests per 60 seconds; `GET /qsl/pending` has its own per-client-IP budget plus the server-wide `PENDING_LIST_PER_MINUTE`; `GET /callsigns/:callsign` has its own per-client-IP budget plus the server-wide `CALLSIGN_LOOKUP_PER_MINUTE`; `POST /callsigns/claims` has the per-client-IP `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` plus the server-wide `CALLSIGN_CLAIMS_PER_MINUTE`) |
 | 502 | Failure to connect to the Symbol REST Gateway, a timeout, or another unexpected error. In `POST /qsl`, also returned when relaying fails after the hash lock announce. The message is one of the following and says whether resubmitting can help (§3.3): the hash lock's confirmation could not be seen (resubmit once it confirms); the aggregate announce ended in transient failures (resubmit); the node reports the hash lock failed (nothing was locked if it never confirmed); the node or a proxy in front of it refused the aggregate (resubmitting through this server is unlikely to help, another server may succeed) |
 | 503 | In `GET /qsl/pending`, the concurrent-call limit (4 server-wide, 1 per client IP) is reached (`Retry-After: 10`, §3.9). Or, in `POST /qsl`, the number of requests waiting for their hash lock to confirm has reached the server-wide limit (`MAX_CONCURRENT_QSL_CREATIONS`, default 10) or the per-signer limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2); a `Retry-After: 30` header is included (§3.3) |
 
@@ -526,3 +595,4 @@ sequenceDiagram
 | 2026-10-25 | `external-design.md` 0.11.2 | Followed 0.11.2 (no re-announce or wait for an already-confirmed lock on resubmission; relay failure messages) |
 | 2026-10-25 | `external-design.md` 0.11.3 | Followed 0.11.3 (`429` on the hash lock announce, scope of the `502` wrapping, the four relay failure messages in §4) |
 | 2026-10-25 | `external-design.md` 0.11.4 | Followed 0.11.4 (items 8 and 9 skipped for a confirmed lock, item 12 uses the lock's own duration, status re-check after a reported lock failure, `502` sentence restructured) |
+| 2026-11-14 | `external-design.md` 0.12.0 | Followed 0.12.0 (§3.10 `POST /callsigns/claims` and §3.11 `GET /callsigns/:callsign` for the callsign directory's first stage, TODO-049; §1.1, the endpoint list in §3 and §4 updated to match) |

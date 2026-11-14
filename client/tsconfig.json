@@ -18,6 +18,7 @@
     "../src/qsl/message.ts",
     "../src/qsl/types.ts",
     "../src/http/signatureBase.ts",
-    "../src/http/contentDigest.ts"
+    "../src/http/contentDigest.ts",
+    "../src/directory/callsign.ts"
   ]
 }

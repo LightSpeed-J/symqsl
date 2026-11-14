@@ -40,3 +40,29 @@ export function normalizeAddressHex(value: unknown): string | undefined {
   }
   return Buffer.from(bytes.slice(0, ADDRESS_SIZE)).toString('hex').toUpperCase();
 }
+
+/**
+ * The 39-character base32 form of a raw 24-byte address (uppercase hex) — the inverse of
+ * {@link normalizeAddressHex}, and the only form the REST gateway's `/accounts/{accountId}` accepts
+ * for an address (it answers 409 "invalid format" to hex). `address.test.ts` cross-checks it
+ * against symbol-sdk's `Address.toString()`.
+ */
+export function addressHexToBase32(addressHex: string): string {
+  if (!HEX_ADDRESS_PATTERN.test(addressHex)) throw new Error('not a 48-digit hex address');
+  // 24 bytes = 192 bits; base32 needs a multiple of 5 bits, so one zero byte is appended (as
+  // symbol-sdk does) and the 40th character, which encodes only padding, is dropped.
+  const bytes = [...Buffer.from(addressHex, 'hex'), 0];
+  let result = '';
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      result += BASE32_ALPHABET[(buffer >> bits) & 0x1f];
+    }
+    buffer &= (1 << bits) - 1;
+  }
+  return result.slice(0, 39);
+}

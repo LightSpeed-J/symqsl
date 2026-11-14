@@ -30,6 +30,7 @@ export const TRANSACTION_TYPE = {
   aggregateBonded: 0x4241,
   hashLock: 0x4148,
   transfer: 0x4154,
+  accountMetadata: 0x4144,
 } as const;
 
 // Hash lock body: mosaic id (8), amount (8), duration (8), then the locked hash.
@@ -173,6 +174,12 @@ const TRANSFER_MOSAIC_COUNT_OFFSET = TRANSFER_MESSAGE_SIZE_OFFSET + 2;
 const TRANSFER_RESERVED_OFFSET = TRANSFER_MOSAIC_COUNT_OFFSET + 1;
 const TRANSFER_MOSAICS_OFFSET = TRANSFER_RESERVED_OFFSET + 1 + 4;
 const MOSAIC_SIZE = 16;
+// Account metadata body: target address (24), scoped metadata key (8), value size delta (int16),
+// value size (uint16), value.
+const METADATA_KEY_OFFSET = EMBEDDED_HEADER_SIZE + ADDRESS_SIZE;
+const METADATA_VALUE_SIZE_DELTA_OFFSET = METADATA_KEY_OFFSET + 8;
+const METADATA_VALUE_SIZE_OFFSET = METADATA_VALUE_SIZE_DELTA_OFFSET + 2;
+const METADATA_VALUE_OFFSET = METADATA_VALUE_SIZE_OFFSET + 2;
 /** Serialized size of one cosignature (version 8, signer 32, signature 64), as symbol-sdk's `Cosignature`. */
 export const COSIGNATURE_SIZE = 104;
 
@@ -193,12 +200,24 @@ export interface EmbeddedTransfer extends EmbeddedHeader {
   message: Buffer;
 }
 
+export interface EmbeddedAccountMetadata extends EmbeddedHeader {
+  kind: 'accountMetadata';
+  type: typeof TRANSACTION_TYPE.accountMetadata;
+  /** The raw 24-byte target address (uppercase hex). */
+  targetAddress: string;
+  scopedMetadataKey: bigint;
+  /** Signed change in value size; equals the value's length for a new entry. */
+  valueSizeDelta: number;
+  /** For a new entry the value itself; for an update the XOR of old and new (symbol-sdk `metadataUpdateValue`). */
+  value: Buffer;
+}
+
 export interface EmbeddedOther extends EmbeddedHeader {
   type: number;
   kind: 'other';
 }
 
-export type EmbeddedTransactionSummary = EmbeddedTransfer | EmbeddedOther;
+export type EmbeddedTransactionSummary = EmbeddedTransfer | EmbeddedAccountMetadata | EmbeddedOther;
 
 /** Narrows a summary to a transfer. */
 export function isEmbeddedTransfer(summary: EmbeddedTransactionSummary): summary is EmbeddedTransfer {
@@ -235,8 +254,9 @@ function isAllZero(bytes: Buffer): boolean {
 
 /**
  * Lists the embedded transactions of a v3 aggregate payload (the layout symbol-sdk's
- * `AggregateBondedTransactionV3` serializes), reading transfer bodies far enough to check a QSL
- * submission before anything is announced. The embedded bytes are not covered by the aggregate's
+ * `AggregateBondedTransactionV3`/`AggregateCompleteTransactionV3` serialize), reading transfer and
+ * account metadata bodies far enough to check a QSL submission or a callsign claim before anything
+ * is announced. The embedded bytes are not covered by the aggregate's
  * hash or signature, only through its `transactionsHash`, so that Merkle root is recomputed and must
  * match — otherwise anyone could swap in bytes that pass these checks while the node sees others.
  * Reserved fields and padding must be zero, and (for a fresh submission) no cosignatures may follow.
@@ -309,6 +329,24 @@ export function embeddedTransactions(parsed: ParsedTransactionPayload): Embedded
           .toUpperCase(),
         mosaicCount,
         message: embedded.subarray(messageOffset, messageOffset + messageSize),
+      };
+    } else if (type === TRANSACTION_TYPE.accountMetadata) {
+      if (size < METADATA_VALUE_OFFSET) throw new MalformedPayloadError('embedded account metadata is too short');
+      const valueSize = embedded.readUInt16LE(METADATA_VALUE_SIZE_OFFSET);
+      if (METADATA_VALUE_OFFSET + valueSize !== size) {
+        throw new MalformedPayloadError('embedded account metadata size does not match its value');
+      }
+      summary = {
+        ...header,
+        kind: 'accountMetadata',
+        type: TRANSACTION_TYPE.accountMetadata,
+        targetAddress: embedded
+          .subarray(EMBEDDED_HEADER_SIZE, EMBEDDED_HEADER_SIZE + ADDRESS_SIZE)
+          .toString('hex')
+          .toUpperCase(),
+        scopedMetadataKey: embedded.readBigUInt64LE(METADATA_KEY_OFFSET),
+        valueSizeDelta: embedded.readInt16LE(METADATA_VALUE_SIZE_DELTA_OFFSET),
+        value: embedded.subarray(METADATA_VALUE_OFFSET, METADATA_VALUE_OFFSET + valueSize),
       };
     } else {
       summary = { ...header, type, kind: 'other' };

@@ -1,7 +1,7 @@
 import { PrivateKey } from 'symbol-sdk';
 import { describe, expect, it } from 'vitest';
 import { getFacade } from '../../client/facade.js';
-import { normalizeAddressHex, publicKeyToAddressHex } from './address.js';
+import { addressHexToBase32, normalizeAddressHex, publicKeyToAddressHex } from './address.js';
 
 describe('publicKeyToAddressHex', () => {
   it('matches symbol-sdk for several keys', () => {
@@ -34,5 +34,30 @@ describe('normalizeAddressHex', () => {
     expect(normalizeAddressHex('')).toBeUndefined();
     expect(normalizeAddressHex('0'.repeat(47))).toBeUndefined();
     expect(normalizeAddressHex('1'.repeat(39))).toBeUndefined();
+  });
+});
+
+describe('addressHexToBase32', () => {
+  it("matches symbol-sdk's Address.toString() and round-trips through normalizeAddressHex", () => {
+    for (const network of ['testnet', 'mainnet'] as const) {
+      const facade = getFacade(network);
+      for (let i = 1; i <= 20; i++) {
+        const publicKey = facade.createAccount(new PrivateKey(i.toString(16).padStart(64, '0'))).publicKey;
+        const address = facade.network.publicKeyToAddress(publicKey) as { bytes: Uint8Array; toString(): string };
+        const hex = Buffer.from(address.bytes).toString('hex').toUpperCase();
+        expect(addressHexToBase32(hex)).toBe(address.toString());
+        expect(normalizeAddressHex(addressHexToBase32(hex))).toBe(hex);
+      }
+    }
+  });
+
+  it('matches a live testnet address', () => {
+    expect(addressHexToBase32('984406BB0C11FEB3B840BBDEA315EBE98558F8EB86F6C69B')).toBe(
+      'TBCANOYMCH7LHOCAXPPKGFPL5GCVR6HLQ33MNGY',
+    );
+  });
+
+  it('refuses anything but 48 hex digits', () => {
+    expect(() => addressHexToBase32('TBCANOYMCH7LHOCAXPPKGFPL5GCVR6HLQ33MNGY')).toThrow();
   });
 });

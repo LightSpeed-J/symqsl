@@ -7,7 +7,9 @@ import { FixedWindowRateLimiter } from './auth/rateLimiter.js';
 import './auth/requestContext.js'; // side effect: Express.Request augmentation (rawBody, auth)
 import { config } from './config.js';
 import { getNetworkParams, type relayQslCard, type SubmissionContext } from './qsl/qslService.js';
+import type { ClaimSubmissionContext, lookupCallsign } from './directory/directoryService.js';
 import { createAccountsRouter } from './routes/accounts.js';
+import { createCallsignsRouter } from './routes/callsigns.js';
 import { ConcurrencyLimiter } from './routes/concurrencyLimiter.js';
 import { createQslRouter } from './routes/qsl.js';
 import { ValidationError } from './routes/validation.js';
@@ -37,6 +39,15 @@ export interface CreateAppOverrides {
   relayQslCard?: typeof relayQslCard;
   trustProxy?: string | number;
   pendingListPerMinute?: number;
+  callsignLookupPerMinute?: number;
+  callsignClaimsPerMinute?: number;
+  callsignClaimsPerIpPerMinute?: number;
+  /** Tests only: supplies the POST /callsigns/claims validation context instead of the Symbol node's. */
+  claimContextProvider?: () => Promise<ClaimSubmissionContext>;
+  /** Tests only: replaces announcing a validated callsign claim to the Symbol node. */
+  relayCallsignClaim?: (payloadJson: string) => Promise<void>;
+  /** Tests only: replaces the Symbol-node lookup behind GET /callsigns/:callsign. */
+  lookupCallsign?: typeof lookupCallsign;
   webUiEnabled?: boolean;
 }
 
@@ -122,6 +133,26 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     }),
   );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));
+  app.use(
+    '/callsigns',
+    createCallsignsRouter({
+      requireSignedRequest,
+      claimContextProvider: overrides.claimContextProvider,
+      relay: overrides.relayCallsignClaim,
+      lookup: overrides.lookupCallsign,
+      claimRateLimiter: new FixedWindowRateLimiter(
+        overrides.callsignClaimsPerIpPerMinute ?? config.callsignClaimsPerIpPerMinute,
+      ),
+      claimGlobalRateLimiter: new FixedWindowRateLimiter(
+        overrides.callsignClaimsPerMinute ?? config.callsignClaimsPerMinute,
+      ),
+      // Its own budgets, like GET /qsl/pending's: each lookup fans out to several node requests.
+      lookupRateLimiter: new FixedWindowRateLimiter(rateLimitPerMinute),
+      lookupGlobalRateLimiter: new FixedWindowRateLimiter(
+        overrides.callsignLookupPerMinute ?? config.callsignLookupPerMinute,
+      ),
+    }),
+  );
 
   // Read-only browser UI (TODO-031): static files from <repo>/web, resolved relative to this module
   // so it works from both src/ (tsx) and dist/ (built). Mounted after the API routers so no file can
@@ -139,7 +170,8 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     else if (error instanceof ValidationError) status = 400;
     // express.json() throws a SyntaxError with `status: 400` for malformed request bodies; symqsl's
     // own error classes (httpErrors.ts, auth/errors.ts, qslService.ts) carry 4xx statuses, plus
-    // ServiceUnavailableError's 503 for the POST /qsl concurrency cap.
+    // ServiceUnavailableError's 503 for the POST /qsl concurrency cap. (Directory errors, e.g.
+    // InvalidCallsignClaimError, carry 400 the same way.)
     else if (typeof errorStatus === 'number' && ((errorStatus >= 400 && errorStatus < 500) || errorStatus === 503)) {
       status = errorStatus;
     }

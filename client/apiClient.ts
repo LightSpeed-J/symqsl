@@ -145,3 +145,40 @@ export function confirmAccountChallenge(
     body: JSON.stringify({ signature }),
   });
 }
+
+/** One self-claim as `GET /callsigns/:callsign` reports it. Untrusted: verify before use. */
+export interface CallsignClaimEntry {
+  address: string;
+  publicKey: string;
+  value: string;
+}
+
+export interface CallsignLookupResult {
+  callsign: string;
+  scopedMetadataKey: string;
+  claims: CallsignClaimEntry[];
+  truncated: boolean;
+}
+
+/** Lists the self-claims for a canonical callsign (TODO-049). Unsigned: claims are public. */
+export function lookupCallsign(baseUrl: string, callsign: string): Promise<CallsignLookupResult> {
+  return apiRequest(baseUrl, `/callsigns/${encodeURIComponent(callsign)}`);
+}
+
+export interface SubmitCallsignClaimResult {
+  transactionHash: string;
+  signerPublicKey: string;
+  callsign: string;
+  state: string;
+}
+
+/** Submits a built-and-signed callsign self-claim, request-signed with the same key (see `submitQslCard`). */
+export function submitCallsignClaim(
+  baseUrl: string,
+  signedClaimPayload: string,
+  keyPair: KeyPair,
+): Promise<SubmitCallsignClaimResult> {
+  const body = JSON.stringify({ signedClaimPayload: JSON.parse(signedClaimPayload) as SignedPayloadJson });
+  const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/claims', body, keyPair });
+  return apiRequest(baseUrl, '/callsigns/claims', { method: 'POST', body, headers });
+}

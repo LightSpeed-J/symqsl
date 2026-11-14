@@ -72,6 +72,16 @@ export const config = {
   // Process-wide per-minute budget for GET /qsl/pending across all callers (each call costs up to
   // ~63 Symbol node requests), so the node load stays bounded regardless of how many IPs call it.
   pendingListPerMinute: positiveIntegerEnv('PENDING_LIST_PER_MINUTE', 20),
+  // Process-wide per-minute budget for GET /callsigns/:callsign across all callers (each call costs
+  // up to 11 Symbol node requests: one metadata page plus one account lookup per returned claim).
+  callsignLookupPerMinute: positiveIntegerEnv('CALLSIGN_LOOKUP_PER_MINUTE', 60),
+  // Process-wide per-minute budget for POST /callsigns/claims across all callers, spent only by
+  // well-formed claims (each costs two fresh node reads and an announce).
+  callsignClaimsPerMinute: positiveIntegerEnv('CALLSIGN_CLAIMS_PER_MINUTE', 30),
+  // Per-source-IP per-minute budget for POST /callsigns/claims, checked before the process-wide one.
+  // Kept well below it: a valid claim costs nothing with a throwaway key, so a per-IP budget equal
+  // to the global one would let a single source drain it. A station claims once, so a few suffice.
+  callsignClaimsPerIpPerMinute: positiveIntegerEnv('CALLSIGN_CLAIMS_PER_IP_PER_MINUTE', 3),
   // Serves the read-only browser UI in web/ at "/" (TODO-031). "false" turns it off (API only).
   webUiEnabled: booleanEnv('WEB_UI_ENABLED', true),
 };

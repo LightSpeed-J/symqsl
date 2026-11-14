@@ -9,6 +9,7 @@ import {
   getMaxMessageSize,
   getNetworkIdentifier,
   getRecommendedFeeMultiplier,
+  NETWORK_BYTES,
   type DeadlineLimits,
   type SymbolNetwork,
 } from '../symbol/networkInfo.js';
@@ -184,8 +185,6 @@ export async function currentSubmissionContext(input: CreateQslCardInput): Promi
 }
 
 const HOUR_MS = 3_600_000n;
-// The address/header network byte of each Symbol network.
-const NETWORK_BYTES: Record<SymbolNetwork, number> = { mainnet: 0x68, testnet: 0x98 };
 // The shortest approval window worth locking a bond for.
 const MIN_APPROVAL_WINDOW_MS = HOUR_MS;
 // Margin the server requires between the aggregate's deadline and the hash lock's nominal expiry.

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.13.2 |
+| バージョン | 0.14.0 |
 | 最終更新日 | 2026-11-14 |
 | 対象システム | symqsl |
 
@@ -11,7 +11,7 @@
 
 ## 1. モジュール構成
 
-秘密鍵を扱うトランザクションの構築・署名はサーバー（`src/`）ではなくCLIクライアント（`client/`）の責務であり、両者は別プロセス・別ビルド（`client/tsconfig.json`は型検査専用、`npm run typecheck:client`）として扱う。`client/`はサーバーとは独立に`symbol-sdk`でトランザクションを構築・署名し、symqsl APIへHTTPでアクセスするだけのクライアントであり、`src/`のモジュールをインポートするのは`qsl/message.ts`・`qsl/types.ts`（メッセージのエンコード・型定義）と`http/signatureBase.ts`・`http/contentDigest.ts`（HTTPリクエスト署名の正規化、§7参照）の4つのみ。
+秘密鍵を扱うトランザクションの構築・署名はサーバー（`src/`）ではなくCLIクライアント（`client/`）の責務であり、両者は別プロセス・別ビルド（`client/tsconfig.json`は型検査専用、`npm run typecheck:client`）として扱う。`client/`はサーバーとは独立に`symbol-sdk`でトランザクションを構築・署名し、symqsl APIへHTTPでアクセスするだけのクライアントであり、`src/`のモジュールをインポートするのは`qsl/message.ts`・`qsl/types.ts`（メッセージのエンコード・型定義）と`http/signatureBase.ts`・`http/contentDigest.ts`（HTTPリクエスト署名の正規化、§7参照）、`directory/callsign.ts`（コールサインの正規化とメタデータのキー、§6.8参照）の5つのみ。
 
 ```
 src/
@@ -24,6 +24,7 @@ src/
   routes/
     qsl.ts               HTTPルーティング（QSLカード）
     accounts.ts           HTTPルーティング（アカウント登録）
+    callsigns.ts          HTTPルーティング（コールサインの自己申告と一覧、§6.8参照）
     validation.ts        リクエスト入力値の検証（ValidationError）
     httpErrors.ts         ConflictError/NotFoundError/GoneError/ServiceUnavailableError
     concurrencyLimiter.ts  同時実行数の上限（全体・キーごと。POST /qslの確定待ち、§6.2参照）
@@ -31,8 +32,11 @@ src/
     types.ts            QslCardData / QslCardView / PendingQslCardView 型定義
     message.ts           QslCardData ⇔ SYMBOLメッセージバイト列の相互変換、承認時の厳密な復号（client/も利用）
     qslService.ts         ユースケース（作成・承認・参照・ネットワークパラメータ提供）の実装
+  directory/
+    callsign.ts          コールサインの正規形・基本のコールサイン・メタデータのキー・自己申告の値の符号化と厳格な復号（client/も利用、純粋関数、§6.8参照）
+    directoryService.ts  自己申告の検証・中継と、コールサインの自己申告の一覧（§6.8参照）
   symbol/
-    restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクションの取得を含む）
+    restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクション・アカウントメタデータ・アカウント情報の取得を含む）
     networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・メッセージの最大長・ネットワーク識別子・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
     transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証・アグリゲートv3の埋め込みトランザクションの読み取り（symbol-sdk非依存、§6.2参照）
     address.ts               公開鍵からのアドレス算出（SHA3-256＋RIPEMD-160、node:crypto）と、16進・base32表記のアドレスの正規化（symbol-sdk非依存、§6.4参照）
@@ -52,13 +56,15 @@ client/
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
   apiClient.ts            symqsl APIへのfetchラッパー
+  callsignResolution.ts    コールサインの自己申告の一覧の確かめ直しと、宛先の解決（§6.8参照）
+  knownCallsigns.ts        過去に受け入れたコールサインごとの公開鍵の記録（§6.8参照）
   httpSignature.ts          HTTPリクエスト署名ヘッダーの構築（§7参照）
   keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック、ネットワークの一致確認（§6.5参照）
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
-  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/registerサブコマンド。`--network`でネットワークを選択）
-  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`を含めてrootDirを repo root にする）
+  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookupサブコマンド。`--network`でネットワークを選択）
+  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/callsign.ts`を含めてrootDirを repo root にする）
   tsconfig.build.json     単独パッケージ用のビルド設定（`tsconfig.json`を継承し、テストを除いて`../dist-cli/package`へ出力する）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
 
@@ -73,7 +79,7 @@ scripts/
   build-cli-package.mjs  `npm run build:cli`の本体。`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れとタグ・版の食い違いを拒否する
 ```
 
-依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
+依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
 
 ## 2. データモデル
 
@@ -200,6 +206,19 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 CLIの`pending`コマンドは、公開鍵からアドレスを導出してこのエンドポイントを呼ぶ。返ってきた各カードに`approve`と同じ検証（`verifyPendingQslCard`と`decodeQslMessageStrict`）を行い、通過したものだけを、発行局のアドレス・承認期限・QSO内容とともに表示する。通過しないものは承認できない旨を表示し、`truncated`の場合は一覧が不完全でありうる旨を警告する。自局が発行したカード（署名者が自局）は表示しない。発行局やサーバーが制御できる文字列を含むため、出力は標準出力・標準エラー出力とも`displaySafe`を通す。
 
+### 6.8 コールサインの対応表の第1段階（`src/directory/`・`client/callsignResolution.ts`、TODO-049）
+
+[設計検討書](../architecture/design-study-log-matching-and-directory.md) 3章のうち、自己申告（3.3節）と、自己申告だけによる`create --to-callsign`の解決（3.6節の、証明が無い場合の行）を実装する。第三者による証明（3.4・3.5節）は、証明を作るツールと一緒に後の段階で実装する。そのため現時点では、解決した公開鍵は常に「未検証」である。
+
+- **`directory/callsign.ts`**（`client/`と共有、純粋関数、`symbol-sdk`非依存）: 正規形`canonicalCallsign`（英字と数字だけ、両方を含む3〜16文字。英小文字だけを大文字にし、全角や他の文字体系の文字は拒否する）、基本のコールサイン`baseCallsign`（判断事項D3の規則。`/`で区切った最大3つの部分のうち、数字の後に英字で終わる完全なコールサインで正規形のものを候補とし、1つならそれ、複数なら最も長いもの。同じ長さで並べば`undefined`で、自動の照合・解決をしない。テスト用の例は`callsign.test.ts`）、`metadataKey`（`symbol-sdk` v3の`metadataGenerateKey`と同じ算出。`callsign.test.ts`が照合する）、自己申告の値の符号化と厳格な復号（`decodeCallsignClaimStrict`。項目は`type`・`network`・`callsign`のちょうど3つで、再符号化で同じバイト列になること）。
+- **`symbol/transactionPayload.ts`**: 埋め込みのアカウントメタデータ（種類`0x4144`）を`kind: 'accountMetadata'`として読む（記録先のアドレス、キー、値の長さの差分〔符号付き16ビット〕、値）。
+- **`directory/directoryService.ts`**: `assertCallsignClaimSubmission`が、[外部設計書 3.10節](../external-design/external-design.md#310-post-callsignsclaims--コールサインの自己申告未検証)の7項目を検証する（比較に使う値は`ClaimSubmissionContext`として注入でき、テストではノードに接続しない）。検証は2つに分かれる。`assertCallsignClaimShape`は、キャッシュ済みの生成ハッシュシードとネットワーク（`ClaimNetworkContext`）だけで、手数料と期限以外をすべて確かめる。`assertClaimFeeAndDeadline`は、その都度取得する最低手数料乗数・ノード時刻と、キャッシュ済みの`maxTransactionLifetime`（`ClaimTimingContext`）で、手数料と期限を確かめる。`relayCallsignClaim`は検証済みのものを`PUT /transactions`でアナウンスするだけで、確定を待たない。`lookupCallsign`は、ノードの`/metadata?scopedMetadataKey=…&metadataType=0&pageSize=100`の1ページを読み、記録元と記録先が同じで、値が厳格に復号でき、コールサインとネットワークが一致するものについて、`/accounts/{address}`で公開鍵を取得し、公開鍵から導出したアドレスが一致するものだけを返す（最大10件。超えた場合、100件を読み尽くした場合、未登録〔404〕以外の理由で公開鍵の取得に失敗した場合は`truncated`）。ノードの応答の形は信用せず、オブジェクトでない要素は読み飛ばす。`/accounts/{accountId}`はアドレスをbase32でしか受け付けない（16進数には`409`を返す）ため、`address.ts`の`addressHexToBase32`で変換して問い合わせる。
+- **`routes/callsigns.ts`**: `POST /callsigns/claims`（リクエスト署名のミドルウェアを通す。最初に接続元IP単位のレート制限〔`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`、既定3。全体の上限より十分小さくする〕を確かめ、`assertCallsignClaimShape`を通ったものだけがサーバー全体の受付数の上限〔`CALLSIGN_CLAIMS_PER_MINUTE`〕を消費し、その後に手数料と期限のためにノードに問い合わせる）と`GET /callsigns/:callsign`（接続元IP単位とサーバー全体〔`CALLSIGN_LOOKUP_PER_MINUTE`〕のレート制限。正規形でないコールサインは`400`で、全体の枠を消費しない）。
+- **`client/transactionBuilder.ts`の`buildCallsignClaimTransaction`**: 署名者1者のアグリゲートコンプリート（期限2時間）に、自局のアドレスを記録先とする新規のアカウントメタデータ1本を入れて署名する。
+- **`client/callsignResolution.ts`**: `checkedClaims`がサーバーの応答の各要素を手元で確かめ直す（公開鍵の形式、公開鍵から導出したアドレスとの一致、値の厳格な復号、コールサインとネットワークの一致。重複する公開鍵は1つにまとめ、通らなかった件数を返す）。`resolveFromClaims`は、申告がちょうど1件で一覧が不完全でない場合だけ`unverified`、0件なら`none`、それ以外は`ambiguous`とする。
+- **`client/knownCallsigns.ts`**: 利用者が過去に受け入れた、コールサインごとの公開鍵の記録（初回の利用時に信用する方式）。既定の場所は`$XDG_CONFIG_HOME/symqsl/known-callsigns-<network>.json`（未設定なら`~/.config/symqsl/`）で、`SYMQSL_KNOWN_CALLSIGNS_FILE`を設定した場合は、その値の末尾に`.<network>`を付けたファイルを使う（ネットワークごとに別のファイル）。シンボリックリンク、所有者が本人でないファイル、グループ・他人が書き込めるファイル、そのようなフォルダにあるファイルは読まずに拒否する（フォルダの確認は、ファイルがまだ無いときにも行い、1回目だけ通って2回目から拒否される事態を避ける。開いたファイル記述子で確かめ、確認と読み込みの間の置き換えを防ぐ。Windowsでは権限の表示が当てにならないため、所有者と権限の確認は行わず、シンボリックリンクの拒否だけになる）。公開の情報だけを持ち、所有者だけが読み書きできる権限（`0600`）で、一時ファイルからの置き換えにより書く。
+- **`client/cli.ts`**: `claim <callsign>`は、自局の申告が既にあれば何もせず、他のアカウントの申告があれば知らせ、手数料の上限（`--max-fee-xym`）を確かめ、確認（`--yes`で省略）を経て送る。`lookup <callsign>`は、`baseCallsign`で基本のコールサインにしてから一覧を表示する。`create --to-callsign <callsign>`は、カードの`toCallsign`の基本のコールサインと一致することを確かめ、秘密鍵を読む前に解決する。`unverified`の場合は、アドレスと公開鍵、未検証であること、過去に受け入れた鍵と同じかどうかを表示し、対話での同意か`--accept-unverified`を要する（`--yes`はこの確認を省略しない。`create`は`--yes`を受け付けない）。過去に受け入れた鍵と異なる鍵に解決した場合は、`--accept-unverified`があっても拒否し、相手局に確かめたうえで`--recipient-public-key`で指定するよう求める。メインネットでは、`--accept-unverified`は過去に受け入れた鍵の再利用にだけ効き、初めての鍵には対話での同意を求める（端末が無ければ拒否）。`--recipient-public-key`で指定した鍵が申告の中にある場合も記録の対象とする（鍵が正当に変わった場合の受け入れ直し）。記録は、カードの送信が成功し、結果を表示した後にだけ行う。記録に失敗しても、送信は成功したと警告するだけにする（失敗に見えると、利用者が`create`をやり直し、同じ交信に2つ目のハッシュロックを預けてしまうため）。判断の部分は純粋関数`decideRecipient`（`callsignResolution.ts`）にあり、テストで各分岐を確かめる。ネットワークの設定の確認は、解決より前に行う。`--recipient-public-key`と併用した場合は、指定した鍵を使い、申告の中に無ければ警告する。サーバー・申告者が制御できる文字列は`displaySafe`を通して表示する。
+
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
 サーバー・クライアント間認証（[外部設計書 1.1節](../external-design/external-design.md#11-認証)、[アーキテクチャ設計書 7.2節](../architecture/architecture.md#72-認証方式)）の実装詳細。
@@ -321,3 +340,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.13.0 | 2026-11-13 | §1に`client/tsconfig.build.json`・`packaging/cli/`・`scripts/build-cli-package.mjs`（CLIクライアントの単独パッケージ、TODO-047）を追加し、§11.1に`scripts/`と`dist-cli/`の扱いを追記 |
 | 0.13.1 | 2026-11-13 | §1の`packaging/cli/`・`scripts/build-cli-package.mjs`の説明を、依存の固定と同梱・ファイル一覧の検証・`--release`に合わせて更新 |
 | 0.13.2 | 2026-11-14 | §5のADIFの説明の、一括作成・一括承認の設計予定の記述を、決定したFR-6への参照に更新 |
+| 0.14.0 | 2026-11-14 | コールサインの対応表の第1段階（TODO-049）: §1のモジュール構成に`src/directory/`・`routes/callsigns.ts`・`client/callsignResolution.ts`・`client/knownCallsigns.ts`を追加し、§6.8を新設 |

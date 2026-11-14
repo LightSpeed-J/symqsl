@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.16.3 |
-| 最終更新日 | 2026-11-13 |
+| バージョン | 0.17.0 |
+| 最終更新日 | 2026-11-14 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -67,13 +67,16 @@ docker run --rm -p 3000:3000 \
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
 | `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠を共有する（`GET /qsl/pending`、`POST /accounts`、署名の無い`POST /qsl`等）。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って、これらすべての接続元IP単位の制限を回避できる | （未設定） |
 | `PENDING_LIST_PER_MINUTE` | `GET /qsl/pending`の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大63回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `20` |
+| `CALLSIGN_LOOKUP_PER_MINUTE` | `GET /callsigns/:callsign`（コールサインの自己申告の一覧、TODO-049）の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大11回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
+| `CALLSIGN_CLAIMS_PER_MINUTE` | `POST /callsigns/claims`（コールサインの自己申告、TODO-049）の、サーバー全体での1分あたりの受付数の上限。形の検証を通った申告だけが消費する（1件あたり、Symbolノードへの問い合わせ2回とアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる | `30` |
+| `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` | `POST /callsigns/claims`の、接続元IP単位の1分あたりの受付数の上限（全体の上限より先に確かめる）。有効な申告は使い捨ての鍵で費用をかけずに作れるため、`CALLSIGN_CLAIMS_PER_MINUTE`より十分小さくしないと、1つの接続元が全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `3` |
 | `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する。`true`・`false`（大文字・小文字は区別しない）以外の値は起動時にエラーになる。localhost以外へ公開する場合は§5のTLSの注意を参照 | `true` |
 
 `SYMBOL_NODE_URL`で指定するノードが疎通しない場合は、他の公開テストネットノードに切り替えてください（[Symbol公式のノード一覧](https://testnet.symbol.tools)等から確認可能）。
 
 ### 2.4 CLIクライアントの単独パッケージのビルドと公開（TODO-047）
 
-CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の4ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`）をJavaScriptにしたものと、実行時の依存一式である。開発用ツールは含まない。
+CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の5ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`・`src/directory/callsign.ts`）をJavaScriptにしたものと、実行時の依存一式である。開発用ツールは含まない。
 
 ```bash
 npm ci
@@ -182,3 +185,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.16.1 | 2026-11-13 | §2.4: 名前の確保を仮の版0.0.0で行うこと、`npm-release`環境とタグのルールセット、信頼できる公開元への環境名の指定、ビルドと公開のジョブの分離、同梱した依存の署名についての説明を追記（security-criticラウンド2の指摘） |
 | 0.16.2 | 2026-11-13 | §2.4: 承認者の確認事項、タグの更新・削除の禁止、`--release`の検査は安全の境界ではないこと、CIからの公開はリポジトリの公開後であること、`build`ジョブを型検査とビルドに絞ったこと、ハッシュの受け渡し方、来歴証明が保証する範囲を追記（security-criticラウンド3の指摘） |
 | 0.16.3 | 2026-11-13 | §2.4に、`--offline`・空のキャッシュでのインストールの確認（CIと公開時のビルド）を追記（qa-criticラウンド3の指摘） |
+| 0.17.0 | 2026-11-14 | §2.3に`CALLSIGN_LOOKUP_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`を追加し、§2.4の単独パッケージに含める`src/`のファイルに`src/directory/callsign.ts`を追加（TODO-049） |

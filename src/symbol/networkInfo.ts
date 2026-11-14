@@ -135,6 +135,9 @@ export async function getMaxMessageSize(): Promise<number> {
 
 export type SymbolNetwork = 'mainnet' | 'testnet';
 
+/** The address/header network byte of each Symbol network. */
+export const NETWORK_BYTES: Record<SymbolNetwork, number> = { mainnet: 0x68, testnet: 0x98 };
+
 // catapult names the networks "mainnet"/"testnet"; older configurations used "public"/"public-test".
 const NETWORK_IDENTIFIERS: Record<string, SymbolNetwork> = {
   mainnet: 'mainnet',

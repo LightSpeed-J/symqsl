@@ -44,6 +44,12 @@ Creating and approving a QSL card requires signing with a SYMBOL private key. Th
 npm run client -- create \
   --qsl-data qsl-data.json --recipient-public-key <contacted station's public key>
 
+# Issuing station: or address the card by the contacted station's callsign, if that station has
+# claimed it (see claim below). The key it resolves to is only that station's own, UNVERIFIED
+# claim: it is shown and used only after you confirm (or with --accept-unverified), and nothing is
+# chosen when several accounts claim the callsign
+npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
+
 # Issuing station: you can also create one from an ADIF file exported by your logging software
 # (one record only)
 npm run client -- create \
@@ -68,6 +74,13 @@ npm run client -- get <aggregateTransactionHash>
 # it does not earn LoTW or other award credit)
 npm run client -- get <aggregateTransactionHash> --format adif
 
+# Any station: publish your callsign on your own account so others can use --to-callsign
+# (costs a small fee; it is a self-claim, which anyone can make for any callsign)
+npm run client -- claim JA1ZZZ
+
+# Anyone: list the accounts claiming a callsign (all unverified self-claims)
+npm run client -- lookup JA1ABC
+
 # Optional: register your public key in the account registry (only the free tier exists today, but
 # you can register ahead of future higher tiers; unregistered keys get the free-tier rate limit)
 npm run client -- register
@@ -77,9 +90,9 @@ npm run client -- register
 
 If you use the CLI from a repository checkout, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools (checked on Node.js 22; not yet checked on Node.js 26, the version the project is tested with).
 
-Commands that sign ask for the private key with a masked prompt (as in the examples above). They also read it from an environment variable if one is set (`SENDER_PRIVATE_KEY` for `create`/`resubmit`/`register`, `COSIGNER_PRIVATE_KEY` for `approve`; `--key-env` selects a different name), but do not type the key on the command line, e.g. `SENDER_PRIVATE_KEY=... npm run client -- create`: it would stay in your shell history. To use a variable, set it without echo: `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Never pass a private key as a command-line argument. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
+Commands that sign ask for the private key with a masked prompt (as in the examples above). They also read it from an environment variable if one is set (`SENDER_PRIVATE_KEY` for `create`/`resubmit`/`register`/`claim`, `COSIGNER_PRIVATE_KEY` for `approve`; `--key-env` selects a different name), but do not type the key on the command line, e.g. `SENDER_PRIVATE_KEY=... npm run client -- create`: it would stay in your shell history. To use a variable, set it without echo: `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Never pass a private key as a command-line argument. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
 
-`create` and `approve` sign not only the SYMBOL transactions but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
+`create`, `approve` and `claim` sign not only the SYMBOL transactions but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
 
 A card can be approved until the `approvalDeadlineUtc` shown in `create`'s output (about 47 hours after creation with standard settings; shorter if the server's hash lock duration is shorter). The `pending` list is best-effort and may miss cards, so the reliable way is still to send the hash to the contacted station and have them run `approve <hash>`. A card not approved by its deadline expires, and the XYM locked by its hash lock is forfeited.
 

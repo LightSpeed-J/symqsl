@@ -41,6 +41,11 @@ QSLカードの作成・承認にはSYMBOLの秘密鍵での署名が必要で�
 npm run client -- create \
   --qsl-data qsl-data.json --recipient-public-key <相手局の公開鍵>
 
+# 発行局: 相手局がコールサインを申告していれば（下記のclaim）、コールサインで宛先を指定できる。
+# 引いた公開鍵は相手局自身の「未検証」の申告にすぎないため、表示して確認を求め、同意した場合
+# （または--accept-unverified）だけ使う。複数のアカウントが申告している場合は選ばない
+npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
+
 # 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）
 npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
@@ -61,6 +66,13 @@ npm run client -- get <aggregateTransactionHash>
 # 誰でも: 承認済みQSLカードをADIF形式で出力（既存ロギングソフトへの取り込みに。LoTW等のアワードのクレジットにはならない）
 npm run client -- get <aggregateTransactionHash> --format adif
 
+# どの局でも: 自局のコールサインを自局のアカウントに申告し、他局が--to-callsignで使えるようにする
+# （わずかな手数料がかかる。自己申告であり、誰でも任意のコールサインを申告できる）
+npm run client -- claim JA1ZZZ
+
+# 誰でも: コールサインを申告しているアカウントを一覧（すべて未検証の自己申告）
+npm run client -- lookup JA1ABC
+
 # 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
 # 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）
 npm run client -- register
@@ -70,9 +82,9 @@ npm run client -- register
 
 リポジトリを複製してCLIを使う場合は、`npm install`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22で確認。本プロジェクトの動作確認の版であるNode.js 26では未確認）。
 
-署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていればそれも読みます（`create`・`resubmit`・`register`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）が、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていればそれも読みます（`create`・`resubmit`・`register`・`claim`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）が、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
-`create`・`approve`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
+`create`・`approve`・`claim`は、SYMBOLトランザクションへの署名に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
 承認できるのは、`create`の出力の`approvalDeadlineUtc`までです（標準の設定で作成からおよそ47時間。サーバーのハッシュロック期間の設定によって短くなります）。`pending`の一覧はベストエフォートで、取りこぼしがありうるため、確実なのはハッシュを伝えて`approve <hash>`で承認する方法です。期限を過ぎて未承認のカードは失効し、ハッシュロックしたXYMは没収されます。
 

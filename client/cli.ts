@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
 import { NetworkTimestamp } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
+import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { displaySafe } from './displaySafe.js';
 import type { QslCardData } from '../src/qsl/types.js';
@@ -14,12 +15,16 @@ import {
   getPendingQslCard,
   getQslCard,
   listPendingQslCards,
+  lookupCallsign,
   registerAccountChallenge,
+  submitCallsignClaim,
   SymqslApiError,
   submitApproval,
   submitQslCard,
 } from './apiClient.js';
+import { checkedClaims, decideRecipient, recipientFlagsError, type CheckedClaim } from './callsignResolution.js';
 import { getFacade, type SymbolNetwork } from './facade.js';
+import { knownCallsignsPath, loadKnownCallsigns, rememberCallsign } from './knownCallsigns.js';
 import {
   defaultSubmissionFileName,
   parseSavedSubmission,
@@ -31,10 +36,12 @@ import {
   assertServerNetwork,
   assertTotalFeeWithinLimit,
   checkNetworkParams,
+  formatXym,
   spendingLimitsFromFlags,
 } from './spendingLimits.js';
 import {
   accountFromPrivateKey,
+  buildCallsignClaimTransaction,
   buildHashLockTransaction,
   buildQslAggregateBonded,
   approvalWindowHours,
@@ -51,7 +58,7 @@ import {
 const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' : 'npx --no-install symqsl';
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = new Set(['yes']);
+const BOOLEAN_FLAGS = new Set(['yes', 'accept-unverified']);
 
 /**
  * The Symbol network to sign for: `--network`, else `SYMQSL_NETWORK`, else testnet. Mainnet spends
@@ -122,21 +129,102 @@ function checkedForApproval(data: unknown): QslCardData {
   return data;
 }
 
+/** Prints a line that may carry server- or claimant-controlled text, escaped. */
+function report(line: string): void {
+  console.error(displaySafe(line));
+}
+
+function describeClaims(claims: CheckedClaim[]): string {
+  return claims.map((claim) => `  ${claim.address} (public key ${claim.publicKey})`).join('\n');
+}
+
+/** Where to record a key accepted via `--to-callsign`, once the card has actually been sent. */
+interface AcceptedCallsignKey {
+  path: string;
+  callsign: string;
+  publicKey: string;
+}
+
+/**
+ * The contacted station's public key for `create`: `--recipient-public-key` as given, or the key
+ * `--to-callsign` resolves to through the callsign directory (TODO-049; rules in
+ * `decideRecipient`). A resolved key comes from an unverified self-claim, and from a list the
+ * server chose, so it is shown and used only with explicit consent; a key differing from the one
+ * accepted before is refused. The accepted key is returned for recording only after the card is
+ * sent, so an aborted `create` never vouches for it later.
+ */
+async function resolveRecipientPublicKey(
+  flags: Record<string, string>,
+  serverUrl: string,
+  network: SymbolNetwork,
+  qslData: QslCardData,
+): Promise<{ publicKey: string; accepted?: AcceptedCallsignKey }> {
+  const explicit = flags['recipient-public-key'];
+  const toCallsign = flags['to-callsign'];
+  const acceptUnverified = flags['accept-unverified'] === 'true';
+  const flagsError = recipientFlagsError({ recipientPublicKey: explicit, toCallsign, acceptUnverified });
+  if (flagsError) throw new Error(flagsError);
+  if (!toCallsign) return { publicKey: explicit };
+
+  const callsign = canonicalCallsign(toCallsign);
+  const result = await lookupCallsign(serverUrl, callsign);
+  const { claims, rejected } = checkedClaims(getFacade(network), network, callsign, result);
+  if (rejected > 0) {
+    report(
+      `WARNING: ${rejected} entr${rejected === 1 ? 'y' : 'ies'} from the server did not hold up and were ignored.`,
+    );
+  }
+  const knownPath = knownCallsignsPath(network);
+  const decision = decideRecipient({
+    toCallsign: callsign,
+    cardToCallsign: qslData.toCallsign,
+    explicitPublicKey: explicit,
+    claims,
+    truncated: result.truncated === true,
+    previousPublicKey: loadKnownCallsigns(knownPath).get(callsign),
+    network,
+    acceptUnverified,
+    interactive: process.stdin.isTTY === true,
+    cli: CLI,
+  });
+  if (decision.kind === 'refuse') throw new Error(decision.message);
+  if (decision.kind === 'explicit') {
+    decision.warnings.forEach(report);
+    const publicKey = decision.publicKey.toUpperCase();
+    return decision.remember ? { publicKey, accepted: { path: knownPath, callsign, publicKey } } : { publicKey };
+  }
+
+  const { claim } = decision;
+  report(`${callsign} resolves to account ${claim.address} (public key ${claim.publicKey}).`);
+  report(
+    "This is UNVERIFIED: it is only that account's own claim (anyone can claim any callsign), and the list of " +
+      'claims comes from the server, which could leave some out or make one up. On mainnet, check the key with the ' +
+      'station first.',
+  );
+  if (decision.seenBefore) {
+    report('It is the same key you accepted for this callsign before (which does not make it verified).');
+  }
+  if (decision.consent === 'ask' && !(await confirm('Address the card to this unverified key? [y/N] '))) {
+    throw new Error('Cancelled; nothing was signed or sent');
+  }
+  return { publicKey: claim.publicKey, accepted: { path: knownPath, callsign, publicKey: claim.publicKey } };
+}
+
 async function runCreate(flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
-  const recipientPublicKey = flags['recipient-public-key'];
-  if (!recipientPublicKey) {
-    throw new Error('create requires --recipient-public-key <hex>');
-  }
   const network = selectNetwork(flags);
   const qslData = loadQslData(flags);
   const limits = spendingLimitsFromFlags(flags);
+  // Before resolving --to-callsign: a server on the other network would otherwise surface as a
+  // confusing "no account claims ..." instead of the network mismatch it is.
+  const params = checkNetworkParams(await getNetworkParams(serverUrl), limits, network);
+  const recipient = await resolveRecipientPublicKey(flags, serverUrl, network, qslData);
+  const recipientPublicKey = recipient.publicKey;
   const senderPrivateKey = await readPrivateKey(
     flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
     "Issuing station's private key",
   );
 
-  const params = checkNetworkParams(await getNetworkParams(serverUrl), limits, network);
   try {
     assertQslMessageFits(qslData, params.maxMessageSize);
   } catch (error) {
@@ -226,6 +314,20 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     `Ask the contacted station to approve before ${approvalDeadlineUtc} (about ${approvalHours}h); after that the card ` +
       `expires and the hash lock bond is forfeited. They can find it with: ${CLI} pending --public-key <theirs>`,
   );
+  // Only now, with the card sent and reported, does the user's acceptance of a resolved key count
+  // (TOFU). A failure here must never look like a failed send — re-running create would lock a
+  // second bond for the same QSO.
+  if (recipient.accepted) {
+    const { path, callsign, publicKey } = recipient.accepted;
+    try {
+      rememberCallsign(path, callsign, publicKey);
+    } catch (error) {
+      report(
+        `WARNING: the card WAS sent (see above), but the accepted key for ${callsign} could not be recorded in ` +
+          `${path}: ${error instanceof Error ? error.message : String(error)}. Do not run create again for this QSO.`,
+      );
+    }
+  }
 }
 
 /**
@@ -417,6 +519,101 @@ function networkTimestampToIso(facade: ReturnType<typeof getFacade>, timestamp: 
   return facade.network.toDatetime(new NetworkTimestamp(timestamp)).toISOString();
 }
 
+/**
+ * Claims a callsign for this account in the callsign directory (TODO-049, design study §3.3): a
+ * public, self-asserted metadata entry on the station's own account, costing only a fee. Others see
+ * it as unverified until third-party attestation exists.
+ */
+async function runClaim(positional: string[], flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  if (positional.length !== 1) {
+    throw new Error('claim requires exactly one <callsign> (note: --yes takes no value)');
+  }
+  const callsign = canonicalCallsign(positional[0]);
+  const network = selectNetwork(flags);
+  const limits = spendingLimitsFromFlags(flags);
+  const assumeYes = flags.yes === 'true';
+  if (!assumeYes && !process.stdin.isTTY) {
+    throw new Error('claim needs an interactive terminal to confirm, or --yes to skip confirmation');
+  }
+  const params = await getNetworkParams(serverUrl);
+  assertServerNetwork(params, network);
+  if (!/^\d+$/.test(String(params.feeMultiplier))) throw new Error('Server returned an invalid feeMultiplier');
+  const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', "Station's private key");
+  const facade = getFacade(network);
+  const account = accountFromPrivateKey(facade, privateKey);
+  const ownPublicKey = account.keyPair.publicKey.toString().toUpperCase();
+
+  const existing = await lookupCallsign(serverUrl, callsign);
+  const { claims } = checkedClaims(facade, network, callsign, existing);
+  if (claims.some((claim) => claim.publicKey === ownPublicKey)) {
+    report(
+      `The server reports that this account already claims ${callsign}; nothing to do. (A server could say so ` +
+        "falsely; you can check the account's metadata on a node or explorer of your choice.)",
+    );
+    return;
+  }
+  // Every remaining claim belongs to another account (an own claim returned above).
+  if (claims.length > 0) {
+    report(
+      `NOTE: ${callsign} is also claimed by other accounts; senders will see the claims as ambiguous and must ` +
+        `pick a key themselves until one is attested:\n${describeClaims(claims)}`,
+    );
+  }
+
+  const built = buildCallsignClaimTransaction({
+    facade,
+    keyPair: account.keyPair,
+    network,
+    callsign,
+    feeMultiplier: BigInt(String(params.feeMultiplier)),
+  });
+  assertTotalFeeWithinLimit(built.fee, limits);
+  report(
+    `Claim ${callsign} for account ${(facade.network.publicKeyToAddress(account.keyPair.publicKey) as Address).toString()} ` +
+      `on ${network}, for a fee of up to ${formatXym(built.fee)}.`,
+  );
+  report('The claim is public and self-asserted: others will see it as unverified.');
+  if (!assumeYes && !(await confirm('Publish this claim? [y/N] '))) {
+    throw new Error('Cancelled; nothing was signed or sent');
+  }
+  const result = await submitCallsignClaim(serverUrl, built.payloadJson, account.keyPair);
+  if (result.transactionHash !== built.hash) {
+    throw new Error(
+      `The server reported a different transaction hash than the claim built here (${built.hash}); ` +
+        `check with: ${CLI} lookup ${callsign}`,
+    );
+  }
+  console.log(displaySafe(JSON.stringify(result, null, 2)));
+  report(`Once confirmed (usually within a minute) it shows up in: ${CLI} lookup ${callsign}`);
+}
+
+/** Lists the accounts claiming a callsign (a `/` designator is reduced to the base callsign first). */
+async function runLookup(positional: string[], flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  if (positional.length !== 1) throw new Error('lookup requires exactly one <callsign>');
+  const callsign = baseCallsign(positional[0]);
+  if (callsign === undefined) {
+    throw new Error(`Cannot tell the base callsign of "${positional[0]}"; give it without "/" designators`);
+  }
+  const network = selectNetwork(flags);
+  assertServerNetwork(await getNetworkParams(serverUrl), network);
+  const result = await lookupCallsign(serverUrl, callsign);
+  const { claims, rejected } = checkedClaims(getFacade(network), network, callsign, result);
+  if (rejected > 0) report(`WARNING: ${rejected} entries from the server did not hold up and were ignored.`);
+  if (result.truncated) report('WARNING: the list may be incomplete.');
+  report('Every entry is an UNVERIFIED self-claim: anyone can claim any callsign.');
+  console.log(
+    displaySafe(
+      JSON.stringify(
+        { callsign, claims: claims.map((claim) => ({ ...claim, status: 'unverified-self-claim' })) },
+        null,
+        2,
+      ),
+    ),
+  );
+}
+
 async function runRegister(flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
   const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', 'Account private key');
@@ -463,8 +660,11 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { flags, positional } = parseArgs(rest);
-  if (flags.yes !== undefined && command !== 'approve') {
-    throw new Error('--yes is only valid for approve (create always enforces its spending limits)');
+  if (flags.yes !== undefined && command !== 'approve' && command !== 'claim') {
+    throw new Error('--yes is only valid for approve and claim (create always enforces its spending limits)');
+  }
+  if (flags['accept-unverified'] !== undefined && command !== 'create') {
+    throw new Error('--accept-unverified is only valid for create (with --to-callsign)');
   }
 
   switch (command) {
@@ -480,11 +680,16 @@ async function main(): Promise<void> {
       return runRegister(flags);
     case 'pending':
       return runPending(flags);
+    case 'claim':
+      return runClaim(positional, flags);
+    case 'lookup':
+      return runLookup(positional, flags);
     default:
       console.error(
         'Usage:\n' +
           `  ${CLI} create (--qsl-data <file.json> | --adif-file <file.adi> [--from-callsign <call>])\n` +
-          '      --recipient-public-key <hex> [--key-env NAME] [--server <url>]\n' +
+          '      (--recipient-public-key <hex> | --to-callsign <callsign> [--accept-unverified])\n' +
+          '      [--key-env NAME] [--server <url>]\n' +
           '      [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
           '      [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
           '      [--submission-file <path>]\n' +
@@ -493,6 +698,8 @@ async function main(): Promise<void> {
           `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
           `  ${CLI} register [--key-env NAME] [--server <url>]\n` +
           `  ${CLI} pending --public-key <your PUBLIC key hex> [--server <url>]\n` +
+          `  ${CLI} claim <your callsign> [--key-env NAME] [--server <url>] [--max-fee-xym <xym>] [--yes]\n` +
+          `  ${CLI} lookup <callsign> [--server <url>]\n` +
           '\nEvery command signs for testnet unless --network mainnet (or SYMQSL_NETWORK=mainnet) is given;\n' +
           "mainnet spends real XYM. The server's node must be on the same network, or the command stops.\n" +
           '\n`create` saves the signed submission (signatures only, no keys) before sending it and deletes it\n' +
@@ -511,6 +718,14 @@ async function main(): Promise<void> {
           '\n`pending` lists cards waiting for your approval (only the public key is needed; nothing is\n' +
           'signed). Each is checked the same way approve checks it; anything failing is reported, not listed.\n' +
           'It is best-effort (a busy account may see a truncation warning); approve <hash> always works.\n' +
+          '\n`claim` publishes your callsign on your own account so others can address cards to you with\n' +
+          '--to-callsign (costs a fee only). `lookup` lists the accounts claiming a callsign. A claim is\n' +
+          'self-asserted: anyone can claim any callsign, so create --to-callsign shows the key it resolves\n' +
+          'to as UNVERIFIED and uses it only after you confirm (or with --accept-unverified); it refuses\n' +
+          'when several accounts claim the callsign, and when the key differs from one you accepted (check\n' +
+          'with the station, then pass it with --recipient-public-key together with --to-callsign; it is then\n' +
+          'recorded as the new key once sent). On mainnet, --accept-unverified only\n' +
+          're-uses a key you accepted before; a first use needs your interactive yes.\n' +
           '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
           'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
           'of a future higher-quota tier).',
