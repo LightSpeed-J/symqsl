@@ -8,7 +8,8 @@ This package contains only the CLI and its runtime dependencies, bundled at the 
 installing it fetches nothing else from the registry and runs no install scripts. It does not include the server or
 any development tools.
 
-**Before this package is published to npm** (it is not yet), install the `.tgz` you built in an empty directory and
+**Before this package is published to npm** (only a code-free placeholder, `0.0.0`, that reserves the name is
+published so far), install the `.tgz` you built in an empty directory and
 run the CLI from that directory with `--no-install`, so npx can never fetch a different package of the same name:
 
 ```bash
@@ -26,11 +27,22 @@ npx symqsl@<version> create --qsl-data qsl-data.json \
   --recipient-public-key <contacted station's public key> --server https://<symqsl server>
 npx symqsl@<version> pending --public-key <your PUBLIC key> --server https://<symqsl server>
 npx symqsl@<version> approve <aggregateTransactionHash> --server https://<symqsl server>
+npx symqsl@<version> claim <your callsign> --server https://<symqsl server>
+npx symqsl@<version> lookup <callsign> --server https://<symqsl server>
 ```
 
-`create` and `approve` ask for the private key with a masked prompt. Do not type a key on the command line (for
+Run `npx symqsl@<version>` with no command for the full list (including `resubmit`, `register` and `--to-callsign`).
+
+Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`) ask for the private key with a masked
+prompt. If the environment variable they read (`SENDER_PRIVATE_KEY`, or `COSIGNER_PRIVATE_KEY` for `approve`) is set,
+they use that key without asking and say so, and `create`, `approve` and `claim` show the address of the account that
+will sign: check it is the one you meant. Do not type a key on the command line (for
 example `SENDER_PRIVATE_KEY=... npx ...`): it would be saved in your shell history. If you must use an environment
 variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`.
+
+A card must be approved by the contacted station within about 47 hours, or it expires and the issuer's hash lock
+bond (usually 10 XYM) is forfeited. After sending, `create` prints a request ready to forward to the contacted station
+and when to check on the card; `get` shows the deadline while the card awaits approval.
 
 Every command signs for the SYMBOL testnet unless `--network mainnet` is given (mainnet is experimental and spends
 real XYM). See the [project README](https://github.com/LightSpeed-J/symqsl#readme) for the full description, spending

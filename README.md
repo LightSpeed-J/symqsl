@@ -8,6 +8,8 @@ A QSL card's lifecycle (create → approve → store → reference) maps directl
 
 > **Language note:** the formal project documents under `docs/` are written in Japanese and are the source of truth. English translations currently exist for this README and for the [API specification (external design)](docs/external-design/external-design.en.md); where a translation and the Japanese original disagree, the Japanese original wins.
 
+**Before you start (current limitations and plans):** each card must be approved by the contacted station within about 47 hours of creation. Otherwise it expires and the issuer's bond, usually 10 XYM (test XYM on the default testnet), is forfeited. This limit comes from the SYMBOL network (bonded transactions live at most 48 hours), and symqsl cannot extend it. There is no reject, cancel or extend operation and no notification. The issuer must send the card ID to the contacted station themselves (`create` prints a request ready to send), and that station needs the symqsl CLI and a symqsl server on the same network (see "Asked to approve a card?" below; it can run one on its own computer). Planned, not yet implemented, no date: a log-matching workflow (FR-6) where each station records its own log and the other station confirms it by matching, with no bond and no deadline. It will be added beside the current card, and cards created now stay valid. symqsl confirmations do not earn LoTW/DXCC award credit.
+
 ## Setup
 
 ```bash
@@ -32,6 +34,34 @@ The default configuration connects to the SYMBOL **testnet**. Test XYM can be ob
 - `npm run format` / `npm run format:check` — formatting with Prettier (source code only, not documentation)
 
 The typecheck, lint, format:check, test and build steps above run automatically via [GitHub Actions](.github/workflows/ci.yml) on every push to `main` and on every pull request.
+
+## Asked to approve a card?
+
+If a station you worked asks you to approve a symqsl QSL card, this is how. Approving is free (the issuer paid the fees). It must be done before the deadline (UTC) given in the request.
+
+You need: Node.js (tested on v26) and git, and the private key of the SYMBOL account whose public key you gave the issuer (or that claimed your callsign). The key is only used on your computer to sign; it is never sent anywhere.
+
+**The only genuine repository is `https://github.com/LightSpeed-J/symqsl`.** Don't just follow the link in a request: type the address yourself or check it character by character. A lookalike copy could steal the key you type. Approving needs no XYM. The card is addressed to the public key you gave the issuer (or the account that claimed your callsign), so only that account can approve it: if it holds funds, consider moving them to another account before typing its key. In future, give issuers the public key of an account that holds little or nothing (only what fees such as a callsign claim need). Exchange account keys cannot be used.
+
+```bash
+git clone https://github.com/LightSpeed-J/symqsl.git
+cd symqsl
+npm ci --ignore-scripts
+cp .env.example .env
+npm run dev    # starts a symqsl server on your computer (testnet, http://localhost:3000); leave it running until you have approved
+```
+
+In a second terminal, in the same folder, run the command from the request:
+
+```bash
+npm run client -- approve <card ID from the request>
+```
+
+- The local server can be reached from other devices on your network (it holds no keys). Stop it with Ctrl-C once you have approved.
+- If the command in the request has `--server`, it uses the issuer's server, and you can skip `npm run dev`.
+- If the request is for mainnet (it has `--network mainnet`), your server must point at a mainnet node (`SYMBOL_NODE_URL` in `.env`; mainnet is experimental).
+- `approve` first asks for your private key with a masked prompt (or, if `COSIGNER_PRIVATE_KEY` is set, uses it and says so). It then checks that the card is exactly a QSL card addressed to that key's account, shows the QSO and the issuer's account, and asks whether to approve. Nothing is signed or sent until you answer `y`.
+- If the details are wrong, or you don't recognise the QSO, don't approve; tell the issuer (not approving costs you nothing). If you are sent a new card ID for the same QSO, approve only the new one.
 
 ## CLI client (`client/`)
 
@@ -86,15 +116,22 @@ npm run client -- lookup JA1ABC
 npm run client -- register
 ```
 
-**Standalone CLI package.** The CLI can also be installed on its own: the machine where you type private keys then gets only the CLI and its runtime dependencies, bundled at the exact versions this repository tests (installing it fetches nothing else from the registry and runs no install scripts), and none of the development tools. Until the package is published to npm, build it from a checkout with `npm run build:cli` (ideally on a different machine from the one holding your keys); it produces `dist-cli/symqsl-<version>.tgz`. On the key-holding machine, in an empty directory (`npm init -y`), install that file with `npm install --ignore-scripts <path to the .tgz>` and run it from that directory as `npx --no-install symqsl <command>` (the same commands as above, with `symqsl` in place of `npm run client --`). Always keep `--no-install` until the package is published: a bare `npx symqsl` would download whatever is published under that name on the npm registry, and the name is not registered by this project yet. After publication, use `npx symqsl@<version> <command>` with an explicit version.
+**Standalone CLI package.** The CLI can also be installed on its own: the machine where you type private keys then gets only the CLI and its runtime dependencies, bundled at the exact versions this repository tests (installing it fetches nothing else from the registry and runs no install scripts), and none of the development tools. Until the package is published to npm, build it from a checkout with `npm run build:cli` (ideally on a different machine from the one holding your keys); it produces `dist-cli/symqsl-<version>.tgz`. On the key-holding machine, in an empty directory (`npm init -y`), install that file with `npm install --ignore-scripts <path to the .tgz>` and run it from that directory as `npx --no-install symqsl <command>` (the same commands as above, with `symqsl` in place of `npm run client --`). Always keep `--no-install` until the package is published: a bare `npx symqsl` would download whatever is published under that name on the npm registry. This project has reserved the name, but the only version published so far is a code-free placeholder (`0.0.0`) that holds it. After publication, use `npx symqsl@<version> <command>` with an explicit version.
 
-If you use the CLI from a repository checkout, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools (checked on Node.js 22; not yet checked on Node.js 26, the version the project is tested with).
+If you use the CLI from a repository checkout, `npm ci --ignore-scripts` (instead of `npm install`) is enough and skips the install scripts of the development tools (checked on Node.js 22 and 26).
 
-Commands that sign ask for the private key with a masked prompt (as in the examples above). They also read it from an environment variable if one is set (`SENDER_PRIVATE_KEY` for `create`/`resubmit`/`register`/`claim`, `COSIGNER_PRIVATE_KEY` for `approve`; `--key-env` selects a different name), but do not type the key on the command line, e.g. `SENDER_PRIVATE_KEY=... npm run client -- create`: it would stay in your shell history. To use a variable, set it without echo: `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Never pass a private key as a command-line argument. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
+Commands that sign ask for the private key with a masked prompt (as in the examples above). If an environment variable is set, they use that key without asking and say so (`SENDER_PRIVATE_KEY` for `create`/`resubmit`/`register`/`claim`, `COSIGNER_PRIVATE_KEY` for `approve`; `--key-env` selects a different name). `create`, `approve` and `claim` also show the address of the account that will sign: check it is the one you meant (a variable left over from earlier work signs for a different account). Also, do not type the key on the command line, e.g. `SENDER_PRIVATE_KEY=... npm run client -- create`: it would stay in your shell history. To use a variable, set it without echo: `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Never pass a private key as a command-line argument. The default server is `http://localhost:3000`; change it with `--server`. `--from-callsign` is needed only when the ADIF file has no `STATION_CALLSIGN` (your own callsign).
 
-`create`, `approve` and `claim` sign not only the SYMBOL transactions but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
+`create`, `resubmit`, `approve` and `claim` sign not only the SYMBOL transactions (`resubmit` only re-sends ones already signed) but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
 
-A card can be approved until the `approvalDeadlineUtc` shown in `create`'s output (about 47 hours after creation with standard settings; shorter if the server's hash lock duration is shorter). The `pending` list is best-effort and may miss cards, so the reliable way is still to send the hash to the contacted station and have them run `approve <hash>`. A card not approved by its deadline expires, and the XYM locked by its hash lock is forfeited.
+A card can be approved until the `approvalDeadlineUtc` shown in `create`'s output (about 47 hours after creation with standard settings; shorter if the server's hash lock duration is shorter). The `pending` list is best-effort and may miss cards, so the reliable way is still to send the hash to the contacted station and have them run `approve <hash>`. A card not approved by its deadline expires, and the XYM locked by its hash lock is forfeited (there is no cancel, extend or reject operation). The operating rules in short (in full: §6 of the [end-user guide](docs/user-guide/user-guide.md), in Japanese):
+
+- **Issuer**: send cards to stations that can approve with symqsl (they have the CLI and a symqsl server on the same network) and that you can contact, e.g. by email. Right after `create`, send them the request it prints (ID, deadline, QSO, approve command, and the server if others can reach it), and keep a note of the ID.
+- **Issuer**: at the times `create` prints (about halfway to the deadline, and 3 hours before it), check with `get <ID>`, which also shows the deadline while the card awaits approval; remind the station if it still does.
+- **Issuer**: do not re-create a card for the same QSO before its deadline (if both get approved you have a duplicate and two bonds), unless the contacted station tells you it will not approve the original.
+- **Issuer**: the deadline decides. A card past its deadline can never be confirmed, whatever `get` shows, and `resubmit` cannot rescue it. Re-create only after confirming the station can approve in time. Each card awaiting approval keeps its bond, usually 10 XYM (test XYM on the default testnet), locked.
+- **Contacted station**: when given an ID, approve it right away with `approve <ID>`. Check `pending` at least once every day, without skipping a day (the window is about 47 hours).
+- **Contacted station**: do not approve a card with wrong content or one you do not recognise; tell the issuer you will not approve it (not approving costs you nothing). Once you have asked for a re-created card, do not approve the original; approve only the new ID (the original stays in `pending` until its deadline).
 
 Before signing anything, `approve` fetches the card being approved and recomputes its hash locally to confirm that it is exactly a QSL card addressed to your account, with no other transaction embedded (such as one moving your funds). Only then does it show the issuing account and the QSO and ask for confirmation (`--yes` skips the question but never the verification; `--yes` is accepted by `approve` only). The `fromCallsign` shown is the issuer's own claim; symqsl does not verify it.
 
@@ -120,9 +157,9 @@ Ongoing tasks are tracked separately from the project documents, in [`todo/`](to
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
-## Security notice (MVP scaffold under development)
+## Security notice (MVP under development)
 
-Private keys are never sent to or held by the API server (client-side signing, see above). However, this is currently an MVP for development and verification, and the testnet is the default. Mainnet can be chosen explicitly but is experimental: do not rely on it for real XYM before the end-to-end verification ([TODO-002](todo/TODO.md)) is done, and set `AUTH_MODE=required` and TLS before exposing a server beyond localhost (see the technical guide).
+Private keys are never sent to or held by the API server (client-side signing, see above). However, this is currently an MVP for development and verification, and the testnet is the default. Mainnet can be chosen explicitly but is experimental: the end-to-end run on the testnet ([TODO-002](todo/TODO.md)) is done, but do not rely on mainnet for real XYM before the mainnet run ([TODO-050](todo/TODO.md)) is done, and set `AUTH_MODE=required` and TLS before exposing a server beyond localhost (see the technical guide).
 
 ## License
 

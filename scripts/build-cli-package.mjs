@@ -99,6 +99,7 @@ const EXPECTED_FILES = [
   'README.md',
   'client/adif.js',
   'client/apiClient.js',
+  'client/approvalNotice.js',
   'client/callsignResolution.js',
   'client/cli.js',
   'client/displaySafe.js',

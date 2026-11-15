@@ -31,7 +31,7 @@ flowchart LR
 |---|---|
 | ソースコード一式（サーバー） | 本リポジトリの `src/` 以下（TypeScript製REST API） |
 | ソースコード一式（CLIクライアント） | 本リポジトリの `client/` 以下（TypeScript製、`npm run client`で実行） |
-| CLIクライアントの単独パッケージ | `npm run build:cli`で作るnpmパッケージ`symqsl`（`packaging/cli/`、`scripts/build-cli-package.mjs`）。CLIと、版を固定して同梱した実行時の依存一式だけを含む（インストール時にレジストリから他に何も取得しない）。npmのレジストリには未公開で、公開までは`npx --no-install symqsl`で実行する（技術者向け文書§2.4） |
+| CLIクライアントの単独パッケージ | `npm run build:cli`で作るnpmパッケージ`symqsl`（`packaging/cli/`、`scripts/build-cli-package.mjs`）。CLIと、版を固定して同梱した実行時の依存一式だけを含む（インストール時にレジストリから他に何も取得しない）。npmのレジストリには、利用者が使う版は未公開（名前の確保のための、コードを含まない仮の版`0.0.0`のみ公開）で、公開までは`npx --no-install symqsl`で実行する（技術者向け文書§2.4） |
 | ソースコード一式（閲覧用のWebページ） | 本リポジトリの `web/` 以下（静的なHTML・CSS・JavaScript。サーバーが配信する。3章参照） |
 | コンテナイメージ定義 | リポジトリ直下の `Dockerfile` / `.dockerignore`（サーバーと、サーバーが配信する`web/`が対象。CLIクライアントはイメージに含めない。CLIは、リポジトリを複製して`npm run client`で実行するか、上記の単独パッケージで実行する。クライアントが使う`symbol-sdk`はサーバーの実行には不要なため`devDependencies`に置いており、サーバー用コンテナイメージ（`npm ci --omit=dev`）には含まれない） |
 | プロジェクト文書 | `docs/` 以下の7種文書 |

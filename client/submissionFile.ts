@@ -46,7 +46,11 @@ export function parseSavedSubmission(text: string, fileName: string): SavedSubmi
     typeof submission.signedHashLockPayload !== 'string' ||
     typeof submission.signedAggregatePayload !== 'string' ||
     typeof submission.aggregateTransactionHash !== 'string' ||
-    typeof submission.hashLockTransactionHash !== 'string'
+    typeof submission.hashLockTransactionHash !== 'string' ||
+    // These two also reach printed text (the request the issuer forwards after resubmit).
+    !/^[0-9A-Fa-f]{64}$/.test(submission.aggregateTransactionHash) ||
+    !/^[0-9A-Fa-f]{64}$/.test(submission.hashLockTransactionHash) ||
+    Number.isNaN(Date.parse(saved.approvalDeadlineUtc))
   ) {
     throw invalid();
   }

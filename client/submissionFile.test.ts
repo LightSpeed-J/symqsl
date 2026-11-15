@@ -39,6 +39,18 @@ describe('saved submission files (TODO-036)', () => {
       'a non-string payload',
       JSON.stringify({ ...SAVED, submission: { ...SAVED.submission, signedAggregatePayload: 1 } }),
     ],
+    [
+      'a card ID that is not a hash',
+      JSON.stringify({
+        ...SAVED,
+        submission: { ...SAVED.submission, aggregateTransactionHash: 'B'.repeat(63) + '\n' },
+      }),
+    ],
+    [
+      'a lock ID that is not a hash',
+      JSON.stringify({ ...SAVED, submission: { ...SAVED.submission, hashLockTransactionHash: '$(id)' } }),
+    ],
+    ['a deadline that is not a date', JSON.stringify({ ...SAVED, approvalDeadlineUtc: 'soon' })],
   ])('refuses %s with one clear message', (_name, text) => {
     expect(() => parseSavedSubmission(text, 'f.json')).toThrow('f.json is not a submission file saved by create');
   });

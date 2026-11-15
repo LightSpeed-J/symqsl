@@ -8,7 +8,11 @@
  */
 export function displaySafe(text: string): string {
   return text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
-    const codePoint = char.codePointAt(0) ?? 0;
-    return codePoint > 0xffff ? `\\u{${codePoint.toString(16)}}` : `\\u${codePoint.toString(16).padStart(4, '0')}`;
+    // One \uXXXX per UTF-16 code unit (a surrogate pair for code points above U+FFFF, such as
+    // the tag characters in flag emoji): valid both in JSON and as JavaScript string escapes, so
+    // escaped JSON output still parses.
+    let escaped = '';
+    for (let i = 0; i < char.length; i++) escaped += `\\u${char.charCodeAt(i).toString(16).padStart(4, '0')}`;
+    return escaped;
   });
 }

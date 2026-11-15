@@ -6,6 +6,7 @@ import { NetworkTimestamp } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
+import { approvalNoticeLines, pendingDeadlineUtc, type QsoSummary } from './approvalNotice.js';
 import { displaySafe } from './displaySafe.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import {
@@ -59,10 +60,13 @@ import {
 /**
  * The command prefix the CLI suggests in its hints: `npm run client --` from a repository checkout
  * (npm sets `npm_lifecycle_event`), otherwise `npx --no-install symqsl` for the standalone package.
- * `--no-install` matters: until the npm name `symqsl` is claimed (TODO-052), a bare `npx symqsl`
- * would fetch whatever a third party published under that name, next to the user's private key.
+ * `--no-install` matters: until a real version is published (TODO-052; the name is only reserved by a
+ * code-free 0.0.0), a bare `npx symqsl` would fetch whatever is published under that name.
  */
 const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' : 'npx --no-install symqsl';
+
+/** Where every command goes unless `--server` or `SYMQSL_SERVER_URL` says otherwise. */
+const DEFAULT_SERVER_URL = 'http://localhost:3000';
 
 /** Flags that take no value. */
 const BOOLEAN_FLAGS = new Set(['yes', 'accept-unverified']);
@@ -231,7 +235,7 @@ async function resolveRecipientPublicKey(
 }
 
 async function runCreate(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const network = selectNetwork(flags);
   const qslData = loadQslData(flags);
   const limits = spendingLimitsFromFlags(flags);
@@ -355,10 +359,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   }
   rmSync(submissionFile, { force: true });
   console.log(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2));
-  console.error(
-    `Ask the contacted station to approve before ${approvalDeadlineUtc} (about ${approvalHours}h); after that the card ` +
-      `expires and the hash lock bond is forfeited. They can find it with: ${CLI} pending --public-key <theirs>`,
-  );
+  reportApprovalNotice(aggregate.hash, approvalDeadlineUtc, serverUrl, network, qslData);
   // Only now, with the card sent and reported, does the user's acceptance of a resolved key count
   // (TOFU). A failure here must never look like a failed send — re-running create would lock a
   // second bond for the same QSO.
@@ -392,7 +393,7 @@ function resubmitHint(error: unknown, submissionFile: string): Error {
 
 /** Re-sends a submission `create` saved, after a failed relay (TODO-036). Builds and signs nothing new. */
 async function runResubmit(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const submissionFile = positional[0];
   if (!submissionFile || positional.length !== 1) {
     throw new Error('resubmit requires exactly one <submission file> (as saved by create)');
@@ -423,10 +424,32 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
   }
   rmSync(submissionFile, { force: true });
   console.log(JSON.stringify({ ...result, approvalDeadlineUtc: saved.approvalDeadlineUtc }, null, 2));
+  reportApprovalNotice(submission.aggregateTransactionHash, saved.approvalDeadlineUtc, serverUrl, saved.network);
+}
+
+/** After a card is sent: the request to forward to the contacted station, and when to check (TODO-060). */
+function reportApprovalNotice(
+  aggregateTransactionHash: string,
+  approvalDeadlineUtc: string,
+  serverUrl: string,
+  network: SymbolNetwork,
+  qso?: QsoSummary,
+): void {
+  const lines = approvalNoticeLines({
+    aggregateTransactionHash,
+    approvalDeadlineUtc,
+    serverUrl,
+    defaultServerUrl: DEFAULT_SERVER_URL,
+    network,
+    sentAt: new Date(),
+    cli: CLI,
+    qso,
+  });
+  for (const line of lines) report(line);
 }
 
 async function runApprove(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const aggregateTransactionHash = positional[0];
   if (!aggregateTransactionHash || positional.length !== 1) {
     throw new Error('approve requires exactly one <aggregateTransactionHash> (note: --yes takes no value)');
@@ -503,7 +526,7 @@ async function confirm(prompt: string): Promise<boolean> {
  * them is reported as not approvable rather than shown as a card.
  */
 async function runPending(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const publicKeyHex = flags['public-key'];
   if (!publicKeyHex || !/^[0-9a-fA-F]{64}$/.test(publicKeyHex)) {
     throw new Error(
@@ -560,6 +583,30 @@ async function runPending(flags: Record<string, string>): Promise<void> {
   console.log(displaySafe(JSON.stringify(approvable, null, 2)));
 }
 
+/**
+ * A pending card's approval deadline as ISO 8601 UTC, read from `GET /qsl/:hash/pending`, or why it
+ * can't be (gone from the node's partial cache, a server on another network, a malformed value).
+ * Display only: nothing is signed with it.
+ */
+async function pendingDeadline(
+  serverUrl: string,
+  aggregateTransactionHash: string,
+  network: SymbolNetwork,
+): Promise<{ readonly utc: string } | { readonly reason: string }> {
+  try {
+    const [params, pending] = await Promise.all([
+      getNetworkParams(serverUrl),
+      getPendingQslCard(serverUrl, aggregateTransactionHash),
+    ]);
+    // Inside the try too: the server's JSON is unchecked, and a body such as `null` must not crash get.
+    return pendingDeadlineUtc(params.network, network, pending.deadline, (timestamp) =>
+      networkTimestampToIso(getFacade(network), timestamp),
+    );
+  } catch {
+    return { reason: 'the server did not return it' };
+  }
+}
+
 /** Converts a network timestamp (ms since the network's epoch) to an ISO 8601 UTC string. */
 function networkTimestampToIso(facade: ReturnType<typeof getFacade>, timestamp: bigint): string {
   return facade.network.toDatetime(new NetworkTimestamp(timestamp)).toISOString();
@@ -571,7 +618,7 @@ function networkTimestampToIso(facade: ReturnType<typeof getFacade>, timestamp: 
  * it as unverified until third-party attestation exists.
  */
 async function runClaim(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   if (positional.length !== 1) {
     throw new Error('claim requires exactly one <callsign> (note: --yes takes no value)');
   }
@@ -693,7 +740,7 @@ const CLAIM_WAIT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Lists the accounts claiming a callsign (a `/` designator is reduced to the base callsign first). */
 async function runLookup(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   if (positional.length !== 1) throw new Error('lookup requires exactly one <callsign>');
   const callsign = baseCallsign(positional[0]);
   if (callsign === undefined) {
@@ -718,7 +765,7 @@ async function runLookup(positional: string[], flags: Record<string, string>): P
 }
 
 async function runRegister(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', 'Account private key');
 
   const facade = getFacade(selectNetwork(flags));
@@ -736,7 +783,7 @@ async function runRegister(flags: Record<string, string>): Promise<void> {
 }
 
 async function runGet(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? 'http://localhost:3000';
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const aggregateTransactionHash = positional[0];
   if (!aggregateTransactionHash) {
     throw new Error('get requires <aggregateTransactionHash>');
@@ -745,10 +792,27 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   if (format !== 'json' && format !== 'adif') {
     throw new Error(`--format must be "json" or "adif" (got "${format}")`);
   }
+  const network = selectNetwork(flags);
 
   const card = await getQslCard(serverUrl, aggregateTransactionHash);
   if (format === 'json') {
-    console.log(JSON.stringify(card, null, 2));
+    if (card.state !== 'awaiting_approval') {
+      // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
+      console.log(displaySafe(JSON.stringify(card, null, 2)));
+      return;
+    }
+    // The rule is "the deadline decides" (user guide §6), so show it while the card is pending
+    // (TODO-060). Best-effort and as the server reports it; failing to read it never fails `get`.
+    const deadline = await pendingDeadline(serverUrl, aggregateTransactionHash, network);
+    const shown = 'utc' in deadline ? { ...card, serverReportedApprovalDeadlineUtc: deadline.utc } : card;
+    console.log(displaySafe(JSON.stringify(shown, null, 2)));
+    report(
+      'utc' in deadline
+        ? `Awaiting approval until ${deadline.utc}, as reported by the server (the deadline create printed when it ` +
+            'sent the card is the one to trust). After that it can never be confirmed, whatever this command shows.'
+        : `Awaiting approval; the approval deadline could not be read (${deadline.reason}). It is in the output of ` +
+            'the create that sent the card.',
+    );
     return;
   }
 
@@ -820,6 +884,9 @@ async function main(): Promise<void> {
           `  ${CLI} lookup <callsign> [--server <url>]\n` +
           '\nEvery command signs for testnet unless --network mainnet (or SYMQSL_NETWORK=mainnet) is given;\n' +
           "mainnet spends real XYM. The server's node must be on the same network, or the command stops.\n" +
+          '\nAfter sending, `create` prints a request to forward to the contacted station (card ID, deadline,\n' +
+          'approve command) and when to check on the card. The card expires, and its bond is forfeited, unless\n' +
+          'it is approved before the deadline; `get` shows the deadline while the card awaits approval.\n' +
           '\n`create` saves the signed submission (signatures only, no keys) before sending it and deletes it\n' +
           'on success. If the relay fails after the hash lock was locked, `resubmit <file>` completes the card\n' +
           'without a new bond (until 1h before the approval deadline).\n' +

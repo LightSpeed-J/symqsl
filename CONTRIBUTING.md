@@ -22,7 +22,7 @@ This connects to SYMBOL **testnet** by default — see `README.md` for details, 
 
 ## Before opening a pull request
 
-Run the same checks CI (`.github/workflows/ci.yml`) runs, and make sure they all pass:
+Run the same checks CI (`.github/workflows/ci.yml`) runs, and make sure they all pass. Run them with the default `AUTH_MODE=observation` (as in `.env.example`): some tests currently fail when your local `.env` sets `AUTH_MODE=required` (tracked as TODO-056).
 
 ```bash
 npm run typecheck
