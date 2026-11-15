@@ -12,6 +12,8 @@ Most of this project's development so far has happened through Claude Code pair-
 
 ## Development setup
 
+You need Node.js 22.13 or later (`engines` in `package.json`; the server's account registry uses `node:sqlite`, available without a flag from 22.13). CI runs on Node.js 26.
+
 ```bash
 npm install
 cp .env.example .env

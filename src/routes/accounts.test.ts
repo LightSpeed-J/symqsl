@@ -5,6 +5,7 @@ import express from 'express';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAccountRegistry } from '../auth/accountRegistry.js';
 import { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
+import { registrationChallengeMessage } from '../http/signatureBase.js';
 import { createAccountsRouter } from './accounts.js';
 import { ValidationError } from './validation.js';
 
@@ -71,7 +72,7 @@ describe('accounts router', () => {
     const confirmRes = await fetch(`${baseUrl}/accounts/${challenge.challengeId}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ signature: sign(privateKey, challenge.nonce) }),
+      body: JSON.stringify({ signature: sign(privateKey, registrationChallengeMessage(challenge)) }),
     });
     expect(confirmRes.status).toBe(200);
     expect(await confirmRes.json()).toEqual({ publicKey: publicKeyHex, tier: 'free', status: 'active' });
@@ -92,7 +93,7 @@ describe('accounts router', () => {
     await fetch(`${baseUrl}/accounts/${challenge.challengeId}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ signature: sign(privateKey, challenge.nonce) }),
+      body: JSON.stringify({ signature: sign(privateKey, registrationChallengeMessage(challenge)) }),
     });
 
     const second = await fetch(`${baseUrl}/accounts`, {
@@ -133,7 +134,7 @@ describe('accounts router', () => {
     const confirmRes = await fetch(`${baseUrl}/accounts/${challenge.challengeId}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ signature: sign(wrongPrivateKey, challenge.nonce) }),
+      body: JSON.stringify({ signature: sign(wrongPrivateKey, registrationChallengeMessage(challenge)) }),
     });
     expect(confirmRes.status).toBe(400);
   });

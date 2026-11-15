@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { registrationChallengeMessage } from '../http/signatureBase.js';
 import { verifyEd25519 } from './ed25519.js';
 
 // No CHECK constraints on `tier`/`status`: the documented revoke mechanism for this registry is an
@@ -107,7 +108,11 @@ export function createAccountRegistry(
       const signatureBytes = /^[0-9a-fA-F]{128}$/.test(signatureHex)
         ? Buffer.from(signatureHex, 'hex')
         : Buffer.alloc(0);
-      const signatureValid = verifyEd25519(row.public_key, new TextEncoder().encode(row.nonce), signatureBytes);
+      const signatureValid = verifyEd25519(
+        row.public_key,
+        new TextEncoder().encode(registrationChallengeMessage({ challengeId: row.challenge_id, nonce: row.nonce })),
+        signatureBytes,
+      );
 
       if (row.consumed_at !== null) {
         // Idempotent re-confirmation of an already-active account (external-design.md §3.7): the

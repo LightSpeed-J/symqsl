@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.12.0 (2026-11-14) |
+| Translated from | [`external-design.md`](external-design.md) version 0.13.2 (2026-11-15) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -46,6 +46,13 @@ Signature: sig1=:<base64 signature>:
 4. The `keyid` + `nonce` pair has not been used before (replay protection). The pair is recorded as used only after the signature has verified (after step 3). Recording it earlier would let a third party who can observe `(keyid, nonce)` on the wire burn that nonce first with a forged signature, making the legitimate request fail as an apparent replay (pointed out and fixed in a `security-critic` review).
 
 If verification fails, the server returns `401` (see §4). The response never says why (bad signature, expired, duplicate nonce, etc.); the message is always the same.
+
+**Rate limits on signed requests**: requests to these endpoints spend from two budgets; beyond either, the server returns `429`.
+
+- A per-source-IP budget (`SIGNED_REQUESTS_PER_IP_PER_MINUTE`, default 10 per minute), spent by every request before the verification above (with `AUTH_MODE=required`, a request that gets `401` spends it too). A new signing key costs nothing to make, so a per-signer budget alone does not bound what one source can send; and requests with a bad signature are bounded too, before any verification work.
+- A per-signer budget (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 per minute; per source IP when the signature could not be verified), spent after the verification above (with `AUTH_MODE=required`, only by requests that passed it; with `observation`, by all of them), shared by the three endpoints.
+
+**What "per source IP" means**: every "per source IP" limit in this document is keyed by the client's IPv4 address, or by the first 64 bits (the /64 prefix) of its IPv6 address. IPv4-mapped addresses (`::ffff:a.b.c.d`) count as IPv4. An IPv6 user is often given a whole /64 range, so keying on the full address would let one user gain budget just by changing address. Behind a reverse proxy, the source is the one derived through the `TRUST_PROXY` setting ([technical guide §2.3](../technical-guide/technical-guide.md#23-設定項目), Japanese).
 
 **Scope of the subset**: for now the parser accepts only the fixed format above that symqsl's own CLI client produces, not the full RFC 9421 specification (Structured Field Values, RFC 8941). Replacing it with a general RFC 9421 library is future work ([TODO-025](../../todo/TODO.md)).
 
@@ -132,13 +139,15 @@ Called by the CLI client before it builds and signs the hash lock and aggregate 
 }
 ```
 
+Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.5 and §3.8) or the server-wide per-minute limit checked after it (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.5 and §3.8, so the load on the node stays bounded however many sources callers use), the server returns `429`.
+
 The CLI client does not trust this response unconditionally (to guard against a compromised server or a connection to a fake one; risk R8, TODO-016). In any of the following cases, `create` exits with an error without sending the transactions to the server.
 
 - A field does not match the type/format in the table above (negative numbers, exponent notation, XYM amounts with 7 or more decimal places, etc.).
 - `hashLockAmountXym` exceeds the upper limit (default 10 XYM, changeable with `--max-hash-lock-xym`).
 - `hashLockDurationBlocks` exceeds the upper limit (default 5760 blocks, changeable with `--max-hash-lock-duration-blocks`), or is below the lower limit (default 1440 blocks ≈ 12 hours, changeable with `--min-hash-lock-duration-blocks`). The lower limit exists because a hash lock that is too short expires before the contacted station can approve, and the whole locked XYM is forfeited.
 - The fee computed from `feeMultiplier` (hash lock plus aggregate) exceeds the upper limit (default 1 XYM, changeable with `--max-fee-xym`).
-- `network` does not match the network the user chose (`--network` or the `SYMQSL_NETWORK` environment variable; default `testnet`). A server without `network` is older and is treated as `testnet`. Because mainnet uses XYM with real value, the network is never inferred from the server's response; only the user's explicit choice decides it. `approve`, `pending` and `resubmit` check this too.
+- `network` does not match the network the user chose (`--network` or the `SYMQSL_NETWORK` environment variable; default `testnet`). A server without `network` is older and is treated as `testnet`. Because mainnet uses XYM with real value, the network is never inferred from the server's response; only the user's explicit choice decides it. `approve`, `pending`, `resubmit`, `claim`, `lookup` and `register` check this too.
 - The encoded message of the QSL card data exceeds the smaller of `maxMessageSize` and 1024 (`maxMessageSize` is used only to tighten the limit). An over-limit message is rejected by the node after the hash lock confirms, and the locked XYM is forfeited (TODO-037).
 
 These checks only prevent fees, the hash lock amount, or its duration from being set too high or too low. They cannot prevent a malicious server from never announcing the aggregate after the hash lock confirms. In that case the hash lock expires and the locked XYM is forfeited (at most the hash lock amount limit per `create`).
@@ -162,6 +171,8 @@ The authentication headers of §1.1 are mandatory in the `AUTH_MODE=required` ph
 
 The QSL card's contents ([QslCardData](#2-data-definition-qslcarddata)) are not in this request body: they are already embedded in the message of the transfer transaction inside `signedAggregatePayload`.
 
+Only the `payload` of `signedHashLockPayload` and of `signedAggregatePayload` is relayed to the node (anything else in those objects is not).
+
 **Request example**
 
 ```json
@@ -175,7 +186,12 @@ The QSL card's contents ([QslCardData](#2-data-definition-qslcarddata)) are not 
 
 **Server-side pre-validation**
 
-Before announcing the hash lock, the server checks all 15 items below (risk R7, TODO-015, TODO-037). If any fails, it returns `400` without announcing any transaction. The minimum fee multiplier used by items 9 and 13 is fetched from the Symbol REST Gateway's `/network/fees/transaction` on every request, and the network time used by items 10–12 is fetched from `/node/time` on every request. The hash lock's status is also checked with `/transactionStatus` on every request, to tell whether this is a resubmission (see below). So even a request rejected with `400` causes three read queries to the node (improving their order is tracked in [TODO-035](../../todo/TODO.md)).
+Before announcing the hash lock, the server checks all 15 items below (risk R7, TODO-015, TODO-037). If any fails, it returns `400` without announcing any transaction. The checks run in two stages.
+
+- **Stage 1**: the items that need only network values cached since startup (generation hash seed, currency mosaic ID, message limit, network): items 1–7, the currency-mosaic part of item 8, and items 14 and 15. The Symbol node is not queried.
+- **Stage 2**: only a request that passed stage 1 spends from the server-wide per-minute budget (`QSL_CREATIONS_PER_MINUTE`, default 30; beyond it, `429`). Then the minimum fee multiplier used by items 9 and 13 is fetched from the Symbol REST Gateway's `/network/fees/transaction`, and the network time used by items 10–12 from `/node/time`, both on every request. The hash lock's status is also checked with `/transactionStatus` on every request, to tell whether this is a resubmission (see below). Then the amount and duration of item 8 and items 9–13 are checked.
+
+So a malformed request, or one for another network, is refused without any node query and without spending the server-wide budget. A request that reaches stage 2 causes three read queries to the node even if it is then rejected with `400`.
 
 1. Each `payload` is structurally a valid hex-encoded Symbol transaction (the leading `size` field matches the actual length, etc.). For the aggregate, the Merkle root computed from its embedded transactions matches the signed `transactionsHash`, the reserved fields and padding are zero, and no cosignatures are attached yet (nothing follows the embedded transactions). The embedded transactions are not directly covered by the aggregate's hash and signature, so without this match, contents swapped in after signing could pass items 13–15.
 2. `signedHashLockPayload` is a hash lock transaction and `signedAggregatePayload` is an aggregate bonded transaction.
@@ -197,18 +213,27 @@ Items 13–15 exist to prevent, before anything is announced, the case where the
 
 The network settings used by items 10–12 are fetched from the node's `/network/properties` and cached for 1 hour. If they cannot be fetched, `POST /qsl` fails rather than guessing them. Items 11 and 12 exist to prevent, before anything is announced, the case where the node rejects the aggregate after the hash lock has confirmed and the locked XYM is forfeited. Item 10 avoids wasting a slot and time waiting for a hash lock that will never confirm. A user whose device clock is far off also gets `400` from these checks.
 
-After pre-validation passes, the server limits the number of `POST /qsl` requests waiting for their hash lock to confirm, by the two limits below. If either is reached, it returns `503` with a `Retry-After: 30` header instead of queueing.
+After pre-validation passes, the server limits the number of `POST /qsl` requests waiting for their hash lock to confirm, by the three limits below. If any is reached, it returns `503` with a `Retry-After: 30` header instead of queueing.
 
 - Server-wide limit (`MAX_CONCURRENT_QSL_CREATIONS`, default 10).
 - Per-signer limit (the payloads' signer; `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2). This prevents a single account from occupying every slot and locking other users out.
+- Per-source-IP limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`, default 2), so that one source cannot occupy every slot by switching signers.
 
 In addition, if a request with the same `hashLockTransactionHash` is re-sent while one is still being processed, the server returns `409` instead of waiting for confirmation twice.
 
 **Relaying, and protecting the locked XYM**: if the response to the hash lock announce is a timeout, a `429`, a `5xx` or a dropped connection, the server assumes the hash lock may have reached the node and keeps waiting for it to confirm. While waiting, a `404`, timeout, `429`, `5xx` or dropped connection from the status query is also treated as "not confirmed yet" until the wait's deadline (60 seconds) (TODO-034, TODO-038). After the hash lock confirms, a transient failure of the aggregate announce (timeout, `429`, `5xx` or dropped connection) is retried, up to 3 attempts in all. Every failure after the hash lock announce was accepted (or may have reached the node, after a timeout, `429`, `5xx` or dropped connection) is returned as `502`, whatever the node answered (a `4xx` could make the client believe nothing was announced). If the node refuses the hash lock announce itself with any other `4xx`, nothing was locked and that response is passed through as is. If the node reports the hash lock failed while the server waits, the server checks its status once more and, if it has confirmed after all, goes on to announce the aggregate (in case a re-announce from another server coincided with the confirmation). The message says when resubmitting can complete the card (the hash lock's confirmation could not be seen, or the aggregate announce ended in transient failures) and when it is unlikely to (the node reports the hash lock failed, in which case nothing was locked if it never confirmed; or the node or a proxy in front of it refused the aggregate, in which case resubmitting through another server may still succeed). In every case the client keeps its saved file.
 
-**Resubmission (TODO-036)**: if the aggregate could not be relayed after the hash lock confirmed, the client can send the same signed payloads to this endpoint again. The server checks with `/transactionStatus` that the hash lock has already confirmed, and if so accepts the request regardless of the hash lock's deadline (default 2 hours; item 10). In that case the server neither re-announces the hash lock nor waits for it, and goes straight to announcing the aggregate (re-announcing an expired hash lock could make the node record a failed status for a hash that actually confirmed). Item 11 is still checked on resubmission, so a resubmission is possible only until 1 hour before the approval deadline. The CLI client saves the signed payloads to a file before sending them (never overwriting an existing file) and deletes it only on success. On any failure, whatever the response, it keeps the file, and its `resubmit` command can resend it (also to a different server).
+**Resubmission (TODO-036)**: if the aggregate could not be relayed after the hash lock confirmed, the client can send the same signed payloads to this endpoint again. The server checks with `/transactionStatus` that the hash lock has already confirmed, and if so accepts the request regardless of the hash lock's deadline (default 2 hours; item 10). In that case the server neither re-announces the hash lock nor waits for it, and goes straight to announcing the aggregate (re-announcing an expired hash lock could make the node record a failed status for a hash that actually confirmed). Item 11 is still checked on resubmission, so a resubmission is possible only until 1 hour before the approval deadline. The CLI client saves the signed payloads to a file before sending them (never overwriting an existing file). On any failure, whatever the response, it keeps the file, and its `resubmit` command can resend it (also to a different server). It does not delete the file after a `202` either: a `202` does not prove that the server actually announced the aggregate (a faulty or hostile server could announce the hash lock and drop the aggregate). The file is kept until the card shows as approved through another server or a block explorer, or the approval deadline has passed. For a card the server reports approved, the CLI's `get` says that its saved file (under the default name, in the current directory) may be deleted once that is confirmed through another server or a block explorer. A hostile server could answer "approved" even for a card it dropped, so that server's own answer is no reason to delete the file. The CLI client also warns if the response's `aggregateTransactionHash` differs from the one it signed.
 
-**Residual risk**: an attacker with five accounts with distinct signers can occupy all server-wide slots (at default settings) with two per account. Each account needs enough balance for the node to accept its hash lock (the hash lock amount plus fees). If the hash lock confirms, the fee is paid and the hash lock amount stays locked until the aggregate confirms. On the other hand, a hash lock that satisfies item 9 but does not confirm within 60 seconds (for example under network congestion) can hold a slot for up to 60 seconds without paying any fee. How often this can happen has not been measured on testnet.
+**Residual risk**: an attacker with five accounts with distinct signers and five source IPs can occupy all server-wide slots (at default settings) with two each. Each account needs enough balance for the node to accept its hash lock (the hash lock amount plus fees). If the hash lock confirms, the fee is paid and the hash lock amount stays locked until the aggregate confirms. On the other hand, a hash lock that satisfies item 9 but does not confirm within 60 seconds (for example under network congestion) can hold a slot for up to 60 seconds without paying any fee. How often this can happen has not been measured on testnet.
+
+**Residual risk (the server-wide budgets are first-come)**: every server-wide per-minute budget is spent first-come, first-served. Each is larger than the per-source limit, so a handful of source addresses (IPv4 addresses or IPv6 /64s) can use it up every minute; meanwhile, genuine requests on that server get `429`.
+
+- The cheapest is the unauthenticated read budget `READS_PER_MINUTE` (default 600 per minute): about 10 sources each sending up to the per-source `READS_PER_IP_PER_MINUTE` (default 60 per minute) use it up without any key. Meanwhile `GET /qsl/:hash/pending` and `GET /network/params` also get `429`, so neither `approve` nor `create` can start on that server.
+- The acceptance budgets (`QSL_CREATIONS_PER_MINUTE`, and §3.4's `QSL_APPROVALS_PER_MINUTE`) are spent by requests that pass the first stage (for §3.4, the signature check), and such requests can be made for free with throwaway keys.
+- The same applies to §3.9's `PENDING_LIST_PER_MINUTE` (default 20 per minute; 5 per source), §3.11's `CALLSIGN_LOOKUP_PER_MINUTE` and §3.10's `CALLSIGN_CLAIMS_PER_MINUTE`.
+
+Also, the per-source limits group IPv6 by /64, so someone holding a /56 or /48 prefix gets many per-source budgets (a limit that also groups by /56 or /48 is part of TODO-062). The impact is on availability only (a `429` from a server-wide budget comes before any hash lock is announced). This must be addressed ([TODO-062](../../todo/TODO.md)) before running an internet-facing server (such as the public testnet server, TODO-031 (c)). Until then, an approving station can approve through another server or a server it runs locally (both reach the same chain).
 
 **Response (202 Accepted)**
 
@@ -228,11 +253,11 @@ In addition, if a request with the same `hashLockTransactionHash` is re-sent whi
 
 The contacted station's CLI client builds and signs a detached cosignature over `hash` (`aggregateTransactionHash`) locally and sends it to this endpoint.
 
-A cosignature means consent to **every** transaction embedded in the aggregate. **This endpoint relays the cosignature without checking what it approves, so checking the approval target is the approving client's responsibility. A client conforming to symqsl MUST perform the checks below before building a cosignature.** symqsl's bundled CLI client, before building the cosignature, fetches the approval target with §3.8's `GET /qsl/:hash/pending` and checks it locally (risk R9, TODO-032). From the fetched values and its own public key, the CLI client rebuilds the aggregate in the only shape a QSL card may have: two embedded transfers, the QSL data transfer from the issuing station to the approver, and a zero-value acknowledgement from the approver to the issuing station. Only if the rebuilt aggregate's hash equals `hash` and the issuing station's signature is valid does it show the QSO, ask the user to confirm, and cosign. If the hash does not match (another transaction is embedded, the card is not addressed to the approver, the fetched values were tampered with, etc.), it exits without signing or sending anything. This check trusts neither the symqsl server nor the Symbol node, because the hash is computed locally.
+A cosignature means consent to **every** transaction embedded in the aggregate. **This endpoint checks that the cosignature's signature is valid, but not what it approves (the aggregate's contents), so checking the approval target is the approving client's responsibility. A client conforming to symqsl MUST perform the checks below before building a cosignature.** symqsl's bundled CLI client, before building the cosignature, fetches the approval target with §3.8's `GET /qsl/:hash/pending` and checks it locally (risk R9, TODO-032). From the fetched values and its own public key, the CLI client rebuilds the aggregate in the only shape a QSL card may have: two embedded transfers, the QSL data transfer from the issuing station to the approver, and a zero-value acknowledgement from the approver to the issuing station. Only if the rebuilt aggregate's hash equals `hash` and the issuing station's signature is valid does it show the QSO, ask the user to confirm, and cosign. If the hash does not match (another transaction is embedded, the card is not addressed to the approver, the fetched values were tampered with, etc.), it exits without signing or sending anything. This check trusts neither the symqsl server nor the Symbol node, because the hash is computed locally.
 
 The exact shape of the rebuilt aggregate is as follows (the reference implementation is `createQslAggregate` in `client/transactionBuilder.ts`).
 
-- Type: `aggregate_bonded_transaction_v3`. Network: testnet. Signer: §3.8's `signerPublicKey` (the issuing station). `maxFee`, `deadline` and `signature` are §3.8's values.
+- Type: `aggregate_bonded_transaction_v3`. Network: the network the user chose (the one matching §3.2's `network`). Signer: §3.8's `signerPublicKey` (the issuing station). `maxFee`, `deadline` and `signature` are §3.8's values.
 - Embedded transactions (exactly these two, in this order):
   1. `transfer_transaction_v1`. Signer: the issuing station. Recipient: the approver's own address. Message: exactly the bytes of §3.8's `message`. No mosaics.
   2. `transfer_transaction_v1`. Signer: the approver. Recipient: the issuing station's address. No mosaics, no message.
@@ -259,7 +284,15 @@ The authentication headers of §1.1 are mandatory in the `AUTH_MODE=required` ph
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `cosignature` | object | yes | Detached cosignature built and signed by the client, in `{version, signerPublicKey, signature, parentHash}` form. `parentHash` must equal the `hash` path parameter |
+| `cosignature` | object | yes | Detached cosignature built and signed by the client, in `{version, signerPublicKey, signature, parentHash}` form. `version` is a decimal string. `parentHash` must equal the `hash` path parameter |
+
+**Server-side pre-validation**: before announcing the cosignature, the server checks the following and returns `400` if any fails.
+
+1. Every `cosignature` field is well formed (`version` a decimal string; `signerPublicKey` and `parentHash` 64 hex digits; `signature` 128 hex digits), and `parentHash` equals `hash`.
+2. `signature` is a valid Ed25519 signature by `signerPublicKey` over `parentHash` (32 bytes).
+3. Only when the §1.1 request signature has been verified: `signerPublicKey` equals the request signature's `keyid`.
+
+Only a request that passes these spends from the server-wide per-minute budget (`QSL_APPROVALS_PER_MINUTE`, default 60; beyond it, `429`; for the residual risk of this budget being first-come, see §3.3). Only the four fields above are relayed to the node (anything else in the request is not).
 
 **Response (202 Accepted)**
 
@@ -287,6 +320,8 @@ The authentication headers of §1.1 are mandatory in the `AUTH_MODE=required` ph
 | `data` | [QslCardData](#2-data-definition-qslcarddata) | The card's contents (only when `state` is `approved`) |
 | `issuerPublicKey` | string | Public key of the account that signed (issued) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
 | `approverPublicKey` | string | Public key of the account that cosigned (approved) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
+
+Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.2 and §3.8) or the server-wide per-minute limit (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.2 and §3.8, spent only when `hash` is well-formed), the server returns `429`.
 
 **When `approved` is returned**: the transaction must be confirmed, and the confirmed transaction must have the same structure as the QSL card a conforming client rebuilds in §3.4. That is: (1) it is an aggregate bonded transaction; (2) it has exactly two embedded transactions, both transfer transactions that send no mosaics; (3) the one with a message (the QSL data) is signed by the aggregate's signer (the issuing account) and addressed to the address of the other one's signer (the approving account); and (4) the one without a message (the acknowledgement) is signed by an approving account different from the issuing account and addressed to the issuing account's address. The two are told apart by role, not position. Because the approving account is a signer of an embedded transaction in a confirmed aggregate, SYMBOL consensus guarantees that it cosigned. A confirmed transaction that does not meet these conditions gets `409`, so that a transaction confirmed by a single account is never reported as "approved" (security-review finding on TODO-031). `data` is decoded leniently: content that does not meet the approval-time constraints of §2 (printable ASCII and so on) is still returned as it is on-chain. However, if the message cannot be read as JSON, or does not have the QslCardData type (every required field a string; optional fields a string or omitted), it is treated as not a QSL card and gets `409`.
 
@@ -333,8 +368,8 @@ The first step for a user who needs a higher rate-limit/quota allowance than the
 
 | Field | Type | Description |
 |---|---|---|
-| `challengeId` | string (hex) | Challenge ID used in §3.7 |
-| `nonce` | string (hex) | The value to sign in §3.7 |
+| `challengeId` | string (hex) | Challenge ID used in §3.7 (32 lowercase hex digits) |
+| `nonce` | string (hex) | A value included in what is signed in §3.7 (64 lowercase hex digits) |
 | `expiresAt` | string (ISO 8601) | When the challenge expires (5 minutes after issue) |
 
 ```json
@@ -352,7 +387,7 @@ If the same public key is already registered as an active account, the server re
 
 ### 3.7 POST /accounts/:challengeId/confirm — activate an account
 
-Submits a signature over the `nonce` issued in §3.6 to complete proof of possession and activate the account. What is signed is the UTF-8 bytes of the returned `nonce` string (the hex string itself), not the bytes obtained by decoding it.
+Submits a signature over the challenge issued in §3.6 to complete proof of possession and activate the account. What is signed is the UTF-8 bytes of the string `symqsl-account-registration-v1:<challengeId>:<nonce>` (`<challengeId>` and `<nonce>` exactly as returned in §3.6). The `nonce` alone is not signed because signing server-chosen bytes as they are would let a hostile server send a 32-byte transaction hash as the `nonce` and obtain a cosignature (an Ed25519 signature over a 32-byte hash) for a transaction moving the user's funds. With the fixed prefix and the formats below, what is signed is an ASCII string of at least 128 bytes, which can never be a transaction hash. The CLI client exits without signing if `challengeId` is not 32 lowercase hex digits or `nonce` is not 64 lowercase hex digits. Like the other signing commands, `register` also checks that the server's network (`network` in §3.2) matches the one the user chose.
 
 **Path parameters**
 
@@ -364,7 +399,7 @@ Submits a signature over the `nonce` issued in §3.6 to complete proof of posses
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `signature` | string (hex) | yes | Ed25519 signature over `nonce` |
+| `signature` | string (hex) | yes | Ed25519 signature over what is signed, as above |
 
 **Response (200 OK)**
 
@@ -378,7 +413,7 @@ Submits a signature over the `nonce` issued in §3.6 to complete proof of posses
 { "publicKey": "a1b2... (64 hex digits)", "tier": "free", "status": "active" }
 ```
 
-If the challenge does not exist or has already been used, the server returns `404`; if it has expired, `410`; if the signature does not match `nonce`, `400` (see §4). Re-confirming an already-activated public key with a correct signature returns the same response idempotently (re-confirming with a wrong signature is an invalid access to a used challenge and returns `404`).
+If the challenge does not exist or has already been used, the server returns `404`; if it has expired, `410`; if the signature is not valid, `400` (see §4). Re-confirming an already-activated public key with a correct signature returns the same response idempotently (re-confirming with a wrong signature is an invalid access to a used challenge and returns `404`).
 
 **Unregistered public keys**: registration is optional. Unregistered public keys can call `POST /qsl` and the other endpoints under the default `free`-tier rate limit (see §1.1).
 
@@ -418,7 +453,7 @@ The server checks only that there are two embedded transactions, exactly one of 
 }
 ```
 
-**Errors**: `404` if it does not exist as a pending transaction; `409` if it is not shaped like a QSL card.
+**Errors**: `404` if it does not exist as a pending transaction; `409` if it is not shaped like a QSL card; `429` beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.2 and §3.5) or the server-wide per-minute limit (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.2 and §3.5, spent only when `hash` is well-formed).
 
 ### 3.9 GET /qsl/pending — list pending QSL cards addressed to you
 
@@ -428,8 +463,8 @@ This list is **best-effort**. The node's address filter also matches cards the a
 
 No authentication is required (the partial-transaction pool is public anyway). Because one call queries the Symbol node up to 63 times (cards are fetched 5 at a time in parallel), load is bounded in three ways:
 
-- A per-client-IP rate limit (`RATE_LIMIT_FREE_PER_MINUTE`, a budget separate from other endpoints). When running behind a reverse proxy, all users share a single budget unless `TRUST_PROXY` is set ([technical guide §2.3](../technical-guide/technical-guide.md#23-設定項目)).
-- A server-wide limit on calls per minute (`PENDING_LIST_PER_MINUTE`, default 20), so that node load stays bounded even when callers use many source IPs. This budget is shared by all users and can currently be used up from a single source (requests with a malformed `address`, and requests turned away with `503` by the concurrency limit, also consume it). While it is exhausted, other users get `429`. Improvement is tracked in [TODO-043](../../todo/TODO.md).
+- A per-client-IP rate limit (`PENDING_LIST_PER_IP_PER_MINUTE`, default 5 per minute). When running behind a reverse proxy, all users share a single budget unless `TRUST_PROXY` is set ([technical guide §2.3](../technical-guide/technical-guide.md#23-設定項目)).
+- A server-wide limit on calls per minute (`PENDING_LIST_PER_MINUTE`, default 20), so that node load stays bounded even when callers use many source IPs. It is spent only by a call whose `address` is well formed and that holds a concurrency slot (below); requests with a malformed `address`, and requests turned away with `503`, do not spend it. Because the per-client-IP limit is kept well below it, a single source cannot use it up (many sources still can; while it is exhausted, other users get `429`; TODO-043).
 - A limit on concurrent calls (4 server-wide, 1 per client IP). Beyond it, the server returns `503` with `Retry-After: 10`.
 
 Entries not shaped like a QSL card, and entries that left the pool between listing and fetching, are skipped silently. Entries that failed to fetch for any other reason are skipped without failing the whole list, and `truncated` is set to `true`.
@@ -477,6 +512,8 @@ If the same account already holds a value under that key, the node refuses it (t
 ```json
 { "signedClaimPayload": { "payload": "<signed transaction, hex>" } }
 ```
+
+Only the `payload` of `signedClaimPayload` is relayed to the node (anything else in the object is not).
 
 **Response (202 Accepted)**
 
@@ -529,17 +566,17 @@ On error, every endpoint returns JSON in the following form.
 
 | HTTP status | Example conditions |
 |---|---|
-| 400 | Malformed request (a hash is not 64 hex digits, `signedHashLockPayload`/`signedAggregatePayload` is not of the form `{payload: string}`, `cosignature` is malformed, `cosignature.parentHash` does not match `:hash`, `POST /qsl`'s signed payloads fail §3.3's pre-validation (12 items), `GET /qsl/pending`'s `address` is malformed, a `POST /callsigns/claims` self-claim fails §3.10's checks, `GET /callsigns/:callsign`'s callsign is malformed, in `POST /accounts/:challengeId/confirm` the signature does not match `nonce`, etc.). Detected by symqsl's own validation |
+| 400 | Malformed request (a hash is not 64 hex digits, `signedHashLockPayload`/`signedAggregatePayload` is not of the form `{payload: string}`, `cosignature` is malformed, `cosignature.parentHash` does not match `:hash`, `POST /qsl`'s signed payloads fail §3.3's pre-validation (15 items), in `POST /qsl/:hash/approve` the cosignature's signature is not valid or its signer differs from the request signature's `keyid` (§3.4), `GET /qsl/pending`'s `address` is malformed, a `POST /callsigns/claims` self-claim fails §3.10's checks, `GET /callsigns/:callsign`'s callsign is malformed, in `POST /accounts/:challengeId/confirm` the signature is not valid, etc.). Detected by symqsl's own validation |
 | 4xx (from `SYMBOL REST`) | After passing symqsl's validation, the Symbol REST Gateway judged the signature or contents invalid (e.g. the signature does not match the data, the fee is insufficient) |
 | 404 | The given transaction hash does not exist (for `GET /qsl/:hash/pending`: it does not exist as a pending transaction, including when already approved or expired). Or, in `POST /accounts/:challengeId/confirm`, the challenge does not exist or has already been used (§3.7) |
-| 401 | In the `AUTH_MODE=required` phase, the §1.1 authentication headers are missing or invalid, or the request was judged a replay (expired or duplicate nonce). Does not occur in the default `observation` phase |
+| 401 | In the `AUTH_MODE=required` phase, the §1.1 authentication headers are missing or invalid, or the request was judged a replay (expired or duplicate nonce). Does not occur in the default `observation` phase. A request that gets `401` has still spent the per-source-IP `SIGNED_REQUESTS_PER_IP_PER_MINUTE` budget, which is charged before verification (§1.1) |
 | 409 | In `POST /accounts`, the public key is already registered as an active account (§3.6). Or, in `POST /qsl`, a request with the same `hashLockTransactionHash` is being processed (§3.3). Or, in `GET /qsl/:hash/pending`, the pending transaction is not shaped like a QSL card (two embedded transactions, exactly one with a message) (§3.8). Or, in `GET /qsl/:hash`, the confirmed transaction is not shaped like a QSL card (§3.5) |
 | 410 | In `POST /accounts/:challengeId/confirm`, the challenge has expired (§3.7) |
 | 413 | The request body exceeds the limit (20 KB) |
 | 415 | The JSON request body is compressed (it carries a `Content-Encoding` other than `identity`; see §1), or its charset is not UTF-8 |
-| 429 | A rate limit was exceeded (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 requests per 60 seconds; `GET /qsl/pending` has its own per-client-IP budget plus the server-wide `PENDING_LIST_PER_MINUTE`; `GET /callsigns/:callsign` has its own per-client-IP budget plus the server-wide `CALLSIGN_LOOKUP_PER_MINUTE`; `POST /callsigns/claims` has the per-client-IP `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` plus the server-wide `CALLSIGN_CLAIMS_PER_MINUTE`) |
+| 429 | A rate limit was exceeded (per-source-IP limits are keyed by IPv4 address or IPv6 /64, as in §1.1). Signed requests (`POST /qsl`, `POST /qsl/:hash/approve`, `POST /callsigns/claims`) have the per-source-IP `SIGNED_REQUESTS_PER_IP_PER_MINUTE` (default 10 per minute) and the per-signer `RATE_LIMIT_FREE_PER_MINUTE` (default 30 per minute; §1.1); in addition, `POST /qsl` has the server-wide `QSL_CREATIONS_PER_MINUTE` (default 30 per minute, §3.3) and `POST /qsl/:hash/approve` the server-wide `QSL_APPROVALS_PER_MINUTE` (default 60 per minute, §3.4). `GET /network/params`, `GET /qsl/:hash` and `GET /qsl/:hash/pending` share the per-source-IP `READS_PER_IP_PER_MINUTE` (default 60 per minute) and the server-wide `READS_PER_MINUTE` (default 600 per minute). `POST /accounts` and `POST /accounts/:challengeId/confirm` have a per-source-IP `RATE_LIMIT_FREE_PER_MINUTE` budget of their own. `GET /qsl/pending` has the per-client-IP `PENDING_LIST_PER_IP_PER_MINUTE` (default 5 per minute) plus the server-wide `PENDING_LIST_PER_MINUTE`; `GET /callsigns/:callsign` has its own per-client-IP budget plus the server-wide `CALLSIGN_LOOKUP_PER_MINUTE`; `POST /callsigns/claims` also has the per-client-IP `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` and the server-wide `CALLSIGN_CLAIMS_PER_MINUTE` |
 | 502 | Failure to connect to the Symbol REST Gateway, a timeout, or another unexpected error. In `POST /qsl`, also returned when relaying fails after the hash lock announce. The message is one of the following and says whether resubmitting can help (§3.3): the hash lock's confirmation could not be seen (resubmit once it confirms); the aggregate announce ended in transient failures (resubmit); the node reports the hash lock failed (nothing was locked if it never confirmed); the node or a proxy in front of it refused the aggregate (resubmitting through this server is unlikely to help, another server may succeed) |
-| 503 | In `GET /qsl/pending`, the concurrent-call limit (4 server-wide, 1 per client IP) is reached (`Retry-After: 10`, §3.9). Or, in `POST /qsl`, the number of requests waiting for their hash lock to confirm has reached the server-wide limit (`MAX_CONCURRENT_QSL_CREATIONS`, default 10) or the per-signer limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2); a `Retry-After: 30` header is included (§3.3) |
+| 503 | In `GET /qsl/pending`, the concurrent-call limit (4 server-wide, 1 per client IP) is reached (`Retry-After: 10`, §3.9). Or, in `POST /qsl`, the number of requests waiting for their hash lock to confirm has reached the server-wide limit (`MAX_CONCURRENT_QSL_CREATIONS`, default 10), the per-signer limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`, default 2) or the per-source-IP limit (`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`, default 2); a `Retry-After: 30` header is included (§3.3) |
 
 ## 5. Processing sequence
 
@@ -596,3 +633,6 @@ sequenceDiagram
 | 2026-10-25 | `external-design.md` 0.11.3 | Followed 0.11.3 (`429` on the hash lock announce, scope of the `502` wrapping, the four relay failure messages in §4) |
 | 2026-10-25 | `external-design.md` 0.11.4 | Followed 0.11.4 (items 8 and 9 skipped for a confirmed lock, item 12 uses the lock's own duration, status re-check after a reported lock failure, `502` sentence restructured) |
 | 2026-11-14 | `external-design.md` 0.12.0 | Followed 0.12.0 (§3.10 `POST /callsigns/claims` and §3.11 `GET /callsigns/:callsign` for the callsign directory's first stage, TODO-049; §1.1, the endpoint list in §3 and §4 updated to match) |
+| 2026-11-15 | `external-design.md` 0.13.0 | Followed 0.13.0 (§3.7's signed text `symqsl-account-registration-v1:<challengeId>:<nonce>`, why, and the CLI's format and network checks, with §3.6's table; §1.1 per-source-IP and per-signer limits on signed requests; §3.3 two-stage pre-validation, `QSL_CREATIONS_PER_MINUTE`, per-source-IP concurrency limit, the saved file kept after a `202`; §3.4 cosignature signature/signer/`version` checks, `QSL_APPROVALS_PER_MINUTE`, fields relayed; `READS_PER_IP_PER_MINUTE` in §3.2, §3.5 and §3.8; §3.9 `PENDING_LIST_PER_IP_PER_MINUTE` and when the server-wide budget is spent; §4's 400, 429 and 503, with 15 pre-validation items; §3.4's rebuilt aggregate on the user's chosen network instead of testnet; `claim`, `lookup` and `register` in §3.2's network check) |
+| 2026-11-15 | `external-design.md` 0.13.1 | Followed 0.13.1 (§1.1: the per-source-IP budget of signed requests is spent before verification, so a `401` spends it too, and what "per source IP" means — IPv4 address, IPv6 /64, IPv4-mapped as IPv4; the server-wide `READS_PER_MINUTE` in §3.2, §3.5, §3.8 and §4's 429; only `payload` relayed in §3.3 and §3.10; §3.3's saved file kept until approval shows through another server or a block explorer, or the deadline has passed, and `get`'s advice; §3.3's residual risk of the first-come per-minute budgets, TODO-062, referenced from §3.4; §4's 401) |
+| 2026-11-15 | `external-design.md` 0.13.2 | Followed 0.13.2 (§3.3's residual risk, TODO-062, widened from the acceptance budgets to every server-wide per-minute budget — the cheapest, `READS_PER_MINUTE`, plus `PENDING_LIST_PER_MINUTE`, `CALLSIGN_LOOKUP_PER_MINUTE` and `CALLSIGN_CLAIMS_PER_MINUTE` — with the many per-source budgets of a /56 or /48 IPv6 holder, and that the impact is on availability only) |

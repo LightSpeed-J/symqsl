@@ -1,11 +1,19 @@
 node_modules/
 dist/
 dist-cli/
+coverage/
+*.tgz
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
 *.swp
 # Account registry SQLite file (ACCOUNT_REGISTRY_DB_PATH default, TODO-028) — local runtime state.
 data/
-# Signed submissions `create` saves before sending (deleted on success; signatures only, no keys).
+*.sqlite
+# Signed submissions `create` saves before sending (kept until the card is approved; signatures
+# only, no keys).
 symqsl-submission-*.json
+# Claude Code's personal settings.
+.claude/settings.local.json

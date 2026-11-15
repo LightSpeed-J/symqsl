@@ -2,7 +2,8 @@
 FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# No install scripts: the build needs only tsc (security-critic, G6 review 2026-11-15).
+RUN npm ci --ignore-scripts
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
@@ -11,15 +12,17 @@ FROM node:26-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 COPY --from=build /app/dist ./dist
 # The read-only browser UI (TODO-031), served by the API from <app>/web.
 COPY web ./web
 # The account registry's SQLite file (ACCOUNT_REGISTRY_DB_PATH, default ./data/accounts.sqlite) is
 # the server's first persistent state (TODO-028) — mount a volume here in production so it survives
 # container restarts; accountRegistry.ts also creates this directory itself on first run.
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown node:node /app/data
 VOLUME ["/app/data"]
+# Run as the image's unprivileged user, not root (security-critic, G6 review 2026-11-15).
+USER node
 
 EXPOSE 3000
 CMD ["node", "dist/index.js"]

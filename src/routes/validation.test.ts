@@ -30,6 +30,12 @@ describe('requirePayloadObject', () => {
     expect(requirePayloadObject({ payload: 'ABCD' }, 'signedFoo')).toBe(JSON.stringify({ payload: 'ABCD' }));
   });
 
+  it('keeps only the payload field, so nothing else is relayed to the node', () => {
+    expect(requirePayloadObject({ payload: 'ABCD', extra: 'x' }, 'signedFoo')).toBe(
+      JSON.stringify({ payload: 'ABCD' }),
+    );
+  });
+
   it.each([
     ['missing', undefined],
     ['null', null],
@@ -52,8 +58,13 @@ describe('requireCosignature', () => {
     ['non-hex signerPublicKey', { ...VALID_COSIGNATURE, signerPublicKey: 'z'.repeat(64) }],
     ['too-short signature', { ...VALID_COSIGNATURE, signature: 'b'.repeat(127) }],
     ['non-hex parentHash', { ...VALID_COSIGNATURE, parentHash: 'z'.repeat(64) }],
+    ['non-decimal version', { ...VALID_COSIGNATURE, version: 'x'.repeat(1000) }],
   ])('rejects %s', (_label, value) => {
     expect(() => requireCosignature(value)).toThrow(ValidationError);
+  });
+
+  it('keeps only the four cosignature fields, so nothing else is relayed to the node', () => {
+    expect(requireCosignature({ ...VALID_COSIGNATURE, extra: 'x'.repeat(1000) })).toEqual(VALID_COSIGNATURE);
   });
 });
 

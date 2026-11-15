@@ -1,5 +1,6 @@
 import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { registrationChallengeMessage } from '../http/signatureBase.js';
 import { createAccountRegistry } from './accountRegistry.js';
 
 function generateKeyPair() {
@@ -22,7 +23,7 @@ describe('createAccountRegistry', () => {
     expect(challenge.challengeId).toMatch(/^[0-9a-f]{32}$/);
     expect(challenge.nonce).toMatch(/^[0-9a-f]{64}$/);
 
-    const signature = sign(privateKey, challenge.nonce);
+    const signature = sign(privateKey, registrationChallengeMessage(challenge));
     const result = registry.confirmChallenge(challenge.challengeId, signature);
     expect(result).toEqual({ kind: 'ok', publicKey: publicKeyHex, tier: 'free', status: 'active' });
 
@@ -35,7 +36,7 @@ describe('createAccountRegistry', () => {
 
     const first = registry.createChallenge(publicKeyHex);
     if (first === 'already_active') throw new Error('unexpected');
-    registry.confirmChallenge(first.challengeId, sign(privateKey, first.nonce));
+    registry.confirmChallenge(first.challengeId, sign(privateKey, registrationChallengeMessage(first)));
 
     expect(registry.createChallenge(publicKeyHex)).toBe('already_active');
     registry.close();
@@ -56,7 +57,10 @@ describe('createAccountRegistry', () => {
     if (challenge === 'already_active') throw new Error('unexpected');
 
     currentTime = new Date('2026-01-01T00:05:01.000Z'); // 301s later, past the 300s expiry
-    const result = registry.confirmChallenge(challenge.challengeId, sign(privateKey, challenge.nonce));
+    const result = registry.confirmChallenge(
+      challenge.challengeId,
+      sign(privateKey, registrationChallengeMessage(challenge)),
+    );
     expect(result).toEqual({ kind: 'expired' });
     registry.close();
   });
@@ -69,7 +73,10 @@ describe('createAccountRegistry', () => {
     const challenge = registry.createChallenge(publicKeyHex);
     if (challenge === 'already_active') throw new Error('unexpected');
 
-    const result = registry.confirmChallenge(challenge.challengeId, sign(wrongPrivateKey, challenge.nonce));
+    const result = registry.confirmChallenge(
+      challenge.challengeId,
+      sign(wrongPrivateKey, registrationChallengeMessage(challenge)),
+    );
     expect(result).toEqual({ kind: 'invalid_signature' });
     registry.close();
   });
@@ -80,7 +87,7 @@ describe('createAccountRegistry', () => {
 
     const challenge = registry.createChallenge(publicKeyHex);
     if (challenge === 'already_active') throw new Error('unexpected');
-    const signature = sign(privateKey, challenge.nonce);
+    const signature = sign(privateKey, registrationChallengeMessage(challenge));
 
     const first = registry.confirmChallenge(challenge.challengeId, signature);
     const second = registry.confirmChallenge(challenge.challengeId, signature);
@@ -104,14 +111,20 @@ describe('createAccountRegistry', () => {
 
     currentTime = new Date('2026-01-01T00:05:01.000Z'); // past the 300s expiry
     expect(
-      registry.confirmChallenge(expiredChallenge.challengeId, sign(firstPrivateKey, expiredChallenge.nonce)),
+      registry.confirmChallenge(
+        expiredChallenge.challengeId,
+        sign(firstPrivateKey, registrationChallengeMessage(expiredChallenge)),
+      ),
     ).toEqual({
       kind: 'expired',
     }); // row still present at this point
 
     registry.createChallenge(secondKey); // triggers the sweep as a side effect
     expect(
-      registry.confirmChallenge(expiredChallenge.challengeId, sign(firstPrivateKey, expiredChallenge.nonce)),
+      registry.confirmChallenge(
+        expiredChallenge.challengeId,
+        sign(firstPrivateKey, registrationChallengeMessage(expiredChallenge)),
+      ),
     ).toEqual({
       kind: 'not_found',
     }); // row is now gone, not just expired
@@ -126,9 +139,12 @@ describe('createAccountRegistry', () => {
 
     const challenge = registry.createChallenge(publicKeyHex);
     if (challenge === 'already_active') throw new Error('unexpected');
-    registry.confirmChallenge(challenge.challengeId, sign(privateKey, challenge.nonce));
+    registry.confirmChallenge(challenge.challengeId, sign(privateKey, registrationChallengeMessage(challenge)));
 
-    const result = registry.confirmChallenge(challenge.challengeId, sign(wrongPrivateKey, challenge.nonce));
+    const result = registry.confirmChallenge(
+      challenge.challengeId,
+      sign(wrongPrivateKey, registrationChallengeMessage(challenge)),
+    );
     expect(result).toEqual({ kind: 'not_found' });
     registry.close();
   });

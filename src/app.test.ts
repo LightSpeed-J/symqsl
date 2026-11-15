@@ -1,5 +1,5 @@
 import { gzipSync } from 'node:zlib';
-import { generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -449,6 +449,130 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
 
     release();
     expect((await holding).status).toBe(202);
+  });
+});
+
+/** A genuine detached cosignature over `parentHash` (an Ed25519 signature over its 32 bytes). */
+function buildCosignature(parentHash: string, privateKey = generateKeyPairSync('ed25519').privateKey) {
+  const publicKey = createPublicKey(privateKey);
+  return {
+    version: '0',
+    signerPublicKey: publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex'),
+    signature: cryptoSign(null, Buffer.from(parentHash, 'hex'), privateKey).toString('hex'),
+    parentHash,
+  };
+}
+
+describe('createApp limits that a free new signing key cannot escape (G6 review 2026-11-15)', () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    if (server) {
+      await stopServer(server);
+      server = undefined;
+    }
+  });
+
+  async function start(overrides: CreateAppOverrides) {
+    const started = await startServer(overrides);
+    server = started.server;
+    return started.baseUrl;
+  }
+
+  function postJson(url: string, body: unknown, headers: Record<string, string> = {}) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('limits signed requests per source IP, even when each is signed with a new key', async () => {
+    const baseUrl = await start({ authMode: 'required', rateLimitPerMinute: 100, signedRequestsPerIpPerMinute: 2 });
+    const statuses = [];
+    for (let i = 0; i < 3; i += 1) {
+      const raw = JSON.stringify({});
+      const res = await fetch(`${baseUrl}/qsl`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...buildValidSignatureHeaders('POST', '/qsl', raw) },
+        body: raw,
+      });
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([400, 400, 429]);
+  });
+
+  it('charges the per-IP budget before checking the signature, so junk signatures are limited too', async () => {
+    const baseUrl = await start({ authMode: 'required', signedRequestsPerIpPerMinute: 2 });
+    const statuses = [];
+    for (let i = 0; i < 3; i += 1) {
+      statuses.push((await postJson(`${baseUrl}/qsl`, {}, { Signature: 'sig1=:AAAA:' })).status);
+    }
+    expect(statuses).toEqual([401, 401, 429]);
+  });
+
+  it('spends the process-wide POST /qsl budget only on submissions that pass the cached-value checks', async () => {
+    const first = buildQslSubmission();
+    const second = buildQslSubmission('1'.repeat(64), '2026-09-12T11:00:00Z');
+    let freshContextFetches = 0;
+    const baseUrl = await start({
+      qslCreationsPerMinute: 1,
+      submissionContextProvider: (input) => {
+        freshContextFetches += 1;
+        return first.submissionContextProvider(input);
+      },
+      relayQslCard: (input) =>
+        Promise.resolve({
+          aggregateTransactionHash: input.aggregateTransactionHash,
+          hashLockTransactionHash: input.hashLockTransactionHash,
+        }),
+    });
+    const junk = { ...first.body, aggregateTransactionHash: 'A'.repeat(64) };
+    expect((await postJson(`${baseUrl}/qsl`, junk)).status).toBe(400);
+    expect((await postJson(`${baseUrl}/qsl`, junk)).status).toBe(400);
+    expect((await postJson(`${baseUrl}/qsl`, first.body)).status).toBe(202);
+    const fetchesBefore = freshContextFetches;
+    expect((await postJson(`${baseUrl}/qsl`, second.body)).status).toBe(429);
+    // The refused one fetched only the cached part (the test provider stands in for both parts).
+    expect(freshContextFetches - fetchesBefore).toBe(1);
+  });
+
+  it('answers 503 once one source IP holds its share of relays, even for a different signer', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const first = buildQslSubmission();
+    const other = buildQslSubmission('3'.repeat(64));
+    const baseUrl = await start({
+      maxConcurrentQslCreationsPerIp: 1,
+      submissionContextProvider: first.submissionContextProvider,
+      relayQslCard: async (input) => {
+        await held;
+        return {
+          aggregateTransactionHash: input.aggregateTransactionHash,
+          hashLockTransactionHash: input.hashLockTransactionHash,
+        };
+      },
+    });
+    const holding = postJson(`${baseUrl}/qsl`, first.body);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const blocked = await postJson(`${baseUrl}/qsl`, other.body);
+    expect(blocked.status).toBe(503);
+    release();
+    expect((await holding).status).toBe(202);
+  });
+
+  it('refuses an approval signed by someone other than the authenticated request signer', async () => {
+    const hash = 'D'.repeat(64);
+    const baseUrl = await start({ authMode: 'required', qslApprovalsPerMinute: 0 });
+    const body = JSON.stringify({ cosignature: buildCosignature(hash) });
+    const path = `/qsl/${hash}/approve`;
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...buildValidSignatureHeaders('POST', path, body) },
+      body,
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain('authenticated request signer');
   });
 });
 

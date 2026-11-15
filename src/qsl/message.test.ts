@@ -152,7 +152,7 @@ describe('assertApprovableQslCardData (issuer-side counterpart of the strict dec
   });
 
   it('refuses realistic hand-written mistakes an approver would reject', () => {
-    expect(() => assertApprovableQslCardData({ ...valid, name: '木下' })).toThrow('unknown field');
+    expect(() => assertApprovableQslCardData({ ...valid, name: 'Taro' })).toThrow('unknown field');
     expect(() => assertApprovableQslCardData({ ...valid, frequencyMhz: 14.195 })).toThrow('non-string');
     expect(() => assertApprovableQslCardData({ ...valid, mode: 'ＣＷ' })).toThrow('printable ASCII');
   });

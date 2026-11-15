@@ -39,7 +39,7 @@ The typecheck, lint, format:check, test and build steps above run automatically 
 
 If a station you worked asks you to approve a symqsl QSL card, this is how. Approving is free (the issuer paid the fees). It must be done before the deadline (UTC) given in the request.
 
-You need: Node.js (tested on v26) and git, and the private key of the SYMBOL account whose public key you gave the issuer (or that claimed your callsign). The key is only used on your computer to sign; it is never sent anywhere.
+You need: Node.js 22.13 or later (tested on v26) and git, and the private key of the SYMBOL account whose public key you gave the issuer (or that claimed your callsign). The key is only used on your computer to sign; it is never sent anywhere.
 
 **The only genuine repository is `https://github.com/LightSpeed-J/symqsl`.** Don't just follow the link in a request: type the address yourself or check it character by character. A lookalike copy could steal the key you type. Approving needs no XYM. The card is addressed to the public key you gave the issuer (or the account that claimed your callsign), so only that account can approve it: if it holds funds, consider moving them to another account before typing its key. In future, give issuers the public key of an account that holds little or nothing (only what fees such as a callsign claim need). Exchange account keys cannot be used.
 
@@ -81,7 +81,8 @@ npm run client -- create \
 npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
 
 # Issuing station: you can also create one from an ADIF file exported by your logging software
-# (one record only)
+# (one record only). The file (and a --qsl-data file) must be UTF-8: any other encoding is refused
+# (convert e.g. Shift_JIS first)
 npm run client -- create \
   --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <contacted station's public key>
 
@@ -101,7 +102,8 @@ npm run client -- approve <aggregateTransactionHash>
 npm run client -- get <aggregateTransactionHash>
 
 # Anyone: export an approved QSL card as ADIF (for importing into your own logging software;
-# it does not earn LoTW or other award credit)
+# it does not earn LoTW or other award credit). ADIF (.adi) fields hold printable ASCII only, so a
+# field such as a Japanese comment is left out, with a warning
 npm run client -- get <aggregateTransactionHash> --format adif
 
 # Any station: publish your callsign on your own account so others can use --to-callsign
@@ -135,7 +137,7 @@ A card can be approved until the `approvalDeadlineUtc` shown in `create`'s outpu
 
 Before signing anything, `approve` fetches the card being approved and recomputes its hash locally to confirm that it is exactly a QSL card addressed to your account, with no other transaction embedded (such as one moving your funds). Only then does it show the issuing account and the QSO and ask for confirmation (`--yes` skips the question but never the verification; `--yes` is accepted by `approve` only). The `fromCallsign` shown is the issuer's own claim; symqsl does not verify it.
 
-`create` refuses a card addressed to your own key and a card whose encoded data exceeds the network's message limit (1024 bytes; roughly 300 Japanese characters of `comment`), since the node would reject either only after the bond is locked. Before sending, it saves the signed submission (signatures only, no keys) to `symqsl-submission-<id>.json` (change with `--submission-file`) and deletes it only on success (it is kept on any failure, and never overwrites an existing file). If sending fails after the hash lock may have been locked, run `npm run client -- resubmit <file>`: it completes the card without a new bond, until 1 hour before the approval deadline.
+`create` refuses a card addressed to your own key and a card whose encoded data exceeds the network's message limit (1024 bytes; roughly 300 Japanese characters of `comment`), since the node would reject either only after the bond is locked. Before sending, it saves the signed submission (signatures only, no keys) to `symqsl-submission-<id>.json` (change with `--submission-file`; it never overwrites an existing file). The file is not deleted when the server accepts the card: keep it until the card shows as approved through another server or a block explorer, or its approval deadline has passed (for a card the server reports approved, `get` run in the folder holding the file under its default name says it may be deleted once that is confirmed through another server or a block explorer, since a hostile server could falsely answer "approved"). If sending fails after the hash lock may have been locked, or `get` cannot find the card, run `npm run client -- resubmit <file>`: it completes the card without a new bond, until 1 hour before the approval deadline.
 
 `create` does not blindly use the fee multiplier, hash lock amount, or hash lock duration it receives from the server. If they exceed the upper limits (defaults: 1 XYM total fees, 10 XYM hash lock, 5760-block duration) or the duration is below the lower limit (default 1440 blocks, about 12 hours), it exits with an error without sending anything. Only for a server you trust, you can change these with `--max-fee-xym`, `--max-hash-lock-xym`, `--max-hash-lock-duration-blocks` and `--min-hash-lock-duration-blocks`.
 

@@ -8,6 +8,23 @@ export type AdifRecord = Record<string, string>;
 const TAG_PATTERN = /<([A-Za-z_][A-Za-z0-9_]*)(?::(\d+)(?::[A-Za-z]+)?)?>/y;
 
 /**
+ * Decodes a file the user gave `create` (`--adif-file` or `--qsl-data`) as UTF-8, refusing anything
+ * that is not valid UTF-8 instead of silently replacing it with U+FFFD. Logging programs often
+ * write ADIF in Shift_JIS; read leniently, a Japanese `COMMENT` would be garbled and signed into
+ * a permanent record, and a garbled byte count would shift the following fields (qa-critic, G4
+ * review 2026-11-15, High). A leading UTF-8 BOM is dropped.
+ */
+export function decodeUtf8Input(bytes: Uint8Array, what: string): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(
+      `${what} is not valid UTF-8 (Shift_JIS or another encoding?). Convert it to UTF-8 first, e.g. with your logging program's export settings or "iconv -f SHIFT_JIS -t UTF-8".`,
+    );
+  }
+}
+
+/**
  * Parses ADIF text into records. ADIF fields are `<NAME:LENGTH>VALUE` where `LENGTH` is a **byte**
  * count (per the ADIF spec), not a JS string length — those differ for any non-ASCII value (e.g. a
  * Japanese `COMMENT`), since JS strings are UTF-16. Slicing by character count in that case would
@@ -238,11 +255,40 @@ export function adifBandForFrequency(frequencyMhz: unknown): string | undefined 
 /**
  * The reverse of {@link qslCardDataFromAdifRecord}: renders one ADIF record (no file header).
  * `BAND` is converted to ADIF's band enumeration by {@link adifBandFor}, and left out when it
- * cannot be told (the caller should warn); every other field is written as-is.
+ * cannot be told (the caller should warn). A value that is not printable ASCII is left out too
+ * ({@link adifFieldsLeftOut}, the caller should warn); every other field is written as-is.
  */
 export function qslCardDataToAdifRecord(data: QslCardData): string {
+  const tags = adifFields(data)
+    .filter((entry): entry is [string, string] => isAdifString(entry[1]) && entry[1] !== '')
+    // LENGTH is a byte count per the ADIF spec, not a JS string length (see parseAdifRecords). Every
+    // value written is ASCII (isAdifString), so the two agree; byteLength keeps it right regardless.
+    .map(([name, value]) => `<${name}:${Buffer.byteLength(value, 'utf8')}>${value}`)
+    .join('');
+  return `${tags}<EOR>\n`;
+}
+
+/**
+ * The fields {@link qslCardDataToAdifRecord} leaves out because their value is not an ADIF String
+ * (ASCII 32–126): for example a Japanese comment, which the .adi format cannot carry (`COMMENT_INTL`
+ * is not allowed in .adi files), or control characters from a card that did not go through
+ * symqsl's CLI, which must not reach a terminal (qa-critic / security-critic, 2026-11-15).
+ */
+export function adifFieldsLeftOut(data: QslCardData): string[] {
+  return adifFields(data)
+    .filter(([, value]) => value !== undefined && value !== '' && !isAdifString(value))
+    .map(([name]) => name);
+}
+
+// The read path decodes leniently, so a card made by another client may hold numbers, arrays or
+// objects where a string belongs: those are left out too, never coerced (qa-critic, G4 round 2).
+function isAdifString(value: unknown): value is string {
+  return typeof value === 'string' && /^[\x20-\x7E]*$/.test(value);
+}
+
+function adifFields(data: QslCardData): [string, unknown][] {
   const { qsoDate, timeOn } = isoToAdifDateTime(data.qsoDateTimeUtc);
-  const fields: [string, string | undefined][] = [
+  return [
     ['STATION_CALLSIGN', data.fromCallsign],
     ['CALL', data.toCallsign],
     ['QSO_DATE', qsoDate],
@@ -258,13 +304,4 @@ export function qslCardDataToAdifRecord(data: QslCardData): string {
     ['MY_CQ_ZONE', data.cqZone],
     ['MY_ITU_ZONE', data.ituZone],
   ];
-
-  const tags = fields
-    .filter((entry): entry is [string, string] => Boolean(entry[1]))
-    // LENGTH is a byte count per the ADIF spec, not a JS string length (see parseAdifRecords) —
-    // using value.length here would under-declare the length of any non-ASCII value, since the
-    // string will actually be written out as UTF-8 bytes by whatever writes this to stdout/a file.
-    .map(([name, value]) => `<${name}:${Buffer.byteLength(value, 'utf8')}>${value}`)
-    .join('');
-  return `${tags}<EOR>\n`;
 }

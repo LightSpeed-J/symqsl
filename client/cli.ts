@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
 import { NetworkTimestamp } from 'symbol-sdk/symbol';
@@ -8,10 +8,13 @@ import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { approvalNoticeLines, pendingDeadlineUtc, type QsoSummary } from './approvalNotice.js';
 import { displaySafe } from './displaySafe.js';
+import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import {
   adifBandFor,
   adifBandForFrequency,
+  adifFieldsLeftOut,
+  decodeUtf8Input,
   parseAdifRecords,
   qslCardDataFromAdifRecord,
   qslCardDataToAdifRecord,
@@ -113,10 +116,10 @@ function loadQslData(flags: Record<string, string>): QslCardData {
   }
 
   if (qslDataPath) {
-    return checkedForApproval(JSON.parse(readFileSync(qslDataPath, 'utf8')));
+    return checkedForApproval(JSON.parse(decodeUtf8Input(readFileSync(qslDataPath), '--qsl-data file')));
   }
 
-  const records = parseAdifRecords(readFileSync(adifFilePath, 'utf8'));
+  const records = parseAdifRecords(decodeUtf8Input(readFileSync(adifFilePath), '--adif-file file'));
   if (records.length !== 1) {
     throw new Error(
       `--adif-file must contain exactly one QSO record (found ${records.length}); symqsl does not support batch creation`,
@@ -311,7 +314,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   };
   // Saved before anything is sent: once the hash lock is announced the bond is committed, and if
   // the aggregate's relay then fails, only these exact signed payloads can complete the card without
-  // a new bond (TODO-036). They hold signatures, not keys. Removed again once the relay succeeds.
+  // a new bond (TODO-036). They hold signatures, not keys. Kept after the relay too (see reportSent).
   const submissionFile = flags['submission-file'] ?? defaultSubmissionFileName(aggregate.hash);
   try {
     // 'wx': never overwrite (or follow a symlink to) an existing file, which may be another card's
@@ -357,8 +360,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   } finally {
     process.removeListener('SIGINT', onInterrupt);
   }
-  rmSync(submissionFile, { force: true });
-  console.log(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2));
+  reportSent(result, aggregate.hash, approvalDeadlineUtc, submissionFile);
   reportApprovalNotice(aggregate.hash, approvalDeadlineUtc, serverUrl, network, qslData);
   // Only now, with the card sent and reported, does the user's acceptance of a resolved key count
   // (TOFU). A failure here must never look like a failed send — re-running create would lock a
@@ -422,9 +424,37 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
     }
     throw error;
   }
-  rmSync(submissionFile, { force: true });
-  console.log(JSON.stringify({ ...result, approvalDeadlineUtc: saved.approvalDeadlineUtc }, null, 2));
+  reportSent(result, submission.aggregateTransactionHash, saved.approvalDeadlineUtc, submissionFile);
   reportApprovalNotice(submission.aggregateTransactionHash, saved.approvalDeadlineUtc, serverUrl, saved.network);
+}
+
+/**
+ * Prints the server's answer to a sent card (escaped: it is the server's text) and keeps the signed
+ * submission. A 202 proves nothing: a faulty or hostile server could announce the hash lock and
+ * drop the aggregate, and with the file deleted the bond could no longer be saved through another
+ * server (security-critic, G6 review 2026-11-15, Medium). So the file stays until `get` shows the
+ * card approved (it then says the file may go) or the approval deadline has passed.
+ */
+function reportSent(
+  result: { aggregateTransactionHash?: unknown },
+  aggregateTransactionHash: string,
+  approvalDeadlineUtc: string,
+  submissionFile: string,
+): void {
+  console.log(displaySafe(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2)));
+  const reported = result.aggregateTransactionHash;
+  if (typeof reported !== 'string' || reported.toUpperCase() !== aggregateTransactionHash.toUpperCase()) {
+    report(
+      `WARNING: the server reported a different card ID than the one signed here (${aggregateTransactionHash}). ` +
+        'Use the ID signed here, and check it with get, if possible through another server.',
+    );
+  }
+  report(
+    `The signed submission stays saved in ${submissionFile} (signatures only, no keys). Keep it until the card ` +
+      `shows as approved through another server or a block explorer, or its approval deadline has passed. If the ` +
+      `card is unknown, finish it ` +
+      `without a new bond with: ${CLI} resubmit ${submissionFile}`,
+  );
 }
 
 /** After a card is sent: the request to forward to the contacted station, and when to check (TODO-060). */
@@ -768,12 +798,16 @@ async function runRegister(flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', 'Account private key');
 
-  const facade = getFacade(selectNetwork(flags));
+  const network = selectNetwork(flags);
+  const facade = getFacade(network);
   const account = accountFromPrivateKey(facade, privateKey);
   const publicKeyHex = account.keyPair.publicKey.toString();
 
+  assertServerNetwork(await getNetworkParams(serverUrl), network);
   const challenge = await registerAccountChallenge(serverUrl, publicKeyHex);
-  const signature = account.keyPair.sign(new TextEncoder().encode(challenge.nonce));
+  // Never sign the server's bytes as they are: see registrationChallengeMessage (it also refuses a
+  // malformed challengeId before it goes into the URL path).
+  const signature = account.keyPair.sign(new TextEncoder().encode(registrationChallengeMessage(challenge)));
   const result = await confirmAccountChallenge(
     serverUrl,
     challenge.challengeId,
@@ -795,6 +829,15 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   const network = selectNetwork(flags);
 
   const card = await getQslCard(serverUrl, aggregateTransactionHash);
+  // create names the file after the uppercase hash (symbol-sdk's Hash256.toString()).
+  const savedSubmission = defaultSubmissionFileName(aggregateTransactionHash.toUpperCase());
+  if (card.state === 'approved' && /^[0-9A-Fa-f]{64}$/.test(aggregateTransactionHash) && existsSync(savedSubmission)) {
+    // Only the server says so: a hostile one could answer "approved" for a card it dropped (G6 round 2).
+    report(
+      `This server reports the card approved. Once that is confirmed through another server or a block explorer, ` +
+        `${savedSubmission} is no longer needed and may be deleted.`,
+    );
+  }
   if (format === 'json') {
     if (card.state !== 'awaiting_approval') {
       // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
@@ -835,6 +878,13 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
           `${frequencyBand}) disagree; your logging software may flag the record.`,
       );
     }
+  }
+  const leftOut = adifFieldsLeftOut(card.data);
+  if (leftOut.length > 0) {
+    report(
+      `WARNING: ${leftOut.join(', ')} ${leftOut.length === 1 ? 'is' : 'are'} left out: ADIF (.adi) fields can only ` +
+        'hold printable ASCII. The full card is in the JSON output (get without --format adif).',
+    );
   }
   process.stdout.write(qslCardDataToAdifRecord(card.data));
 }
@@ -887,9 +937,11 @@ async function main(): Promise<void> {
           '\nAfter sending, `create` prints a request to forward to the contacted station (card ID, deadline,\n' +
           'approve command) and when to check on the card. The card expires, and its bond is forfeited, unless\n' +
           'it is approved before the deadline; `get` shows the deadline while the card awaits approval.\n' +
-          '\n`create` saves the signed submission (signatures only, no keys) before sending it and deletes it\n' +
-          'on success. If the relay fails after the hash lock was locked, `resubmit <file>` completes the card\n' +
-          'without a new bond (until 1h before the approval deadline).\n' +
+          '\n`create` saves the signed submission (signatures only, no keys) before sending it and keeps it:\n' +
+          'a reply from the server proves nothing. If the card is not on the chain (the relay failed after the\n' +
+          'hash lock was locked), `resubmit <file>` completes it without a new bond (until 1h before the\n' +
+          'approval deadline). Delete the file only after the deadline, or once the card shows as approved\n' +
+          'through another server or a block explorer.\n' +
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +

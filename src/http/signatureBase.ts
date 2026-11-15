@@ -48,3 +48,26 @@ export function buildSignatureBase(input: {
     `"@signature-params": ${formatSignatureInputValue(params)}`,
   ].join('\n');
 }
+
+/** Prefix of what `register` signs to prove key possession (`POST /accounts/:challengeId/confirm`). */
+export const REGISTRATION_CHALLENGE_PREFIX = 'symqsl-account-registration-v1:';
+
+/**
+ * The exact text `register` signs (client) and `confirmChallenge` verifies (server):
+ * `symqsl-account-registration-v1:<challengeId>:<nonce>`. The challenge comes from a server the
+ * client does not trust, so the client must never sign server-chosen bytes as they are: a SYMBOL
+ * cosignature is an Ed25519 signature over a raw 32-byte transaction hash, and a hostile server
+ * could send such a hash as the "nonce" and get a cosignature that moves the user's funds
+ * (security-critic, G6 review 2026-11-15, Critical). The fixed ASCII prefix and the strict formats
+ * (32 and 64 lowercase hex characters) make the signed message at least 128 bytes of ASCII, which
+ * can never be a 32-byte transaction hash. Throws if either value is malformed.
+ */
+export function registrationChallengeMessage(challenge: { challengeId: string; nonce: string }): string {
+  if (!/^[0-9a-f]{32}$/.test(challenge.challengeId)) {
+    throw new Error('registration challenge: challengeId must be 32 lowercase hex characters');
+  }
+  if (!/^[0-9a-f]{64}$/.test(challenge.nonce)) {
+    throw new Error('registration challenge: nonce must be 64 lowercase hex characters');
+  }
+  return `${REGISTRATION_CHALLENGE_PREFIX}${challenge.challengeId}:${challenge.nonce}`;
+}

@@ -40,7 +40,8 @@ export function requirePayloadObject(value: unknown, fieldName: string): string 
   if (typeof value !== 'object' || value === null || typeof (value as { payload?: unknown }).payload !== 'string') {
     throw new ValidationError(`${fieldName} must be an object with a string "payload" field`);
   }
-  return JSON.stringify(value);
+  // Rebuilt from the one field: nothing else the caller sent is relayed to the node.
+  return JSON.stringify({ payload: (value as { payload: string }).payload });
 }
 
 /** Validates the shape of a client-built detached cosignature (`buildQslApprovalCosignature(...).toJson()`). */
@@ -49,13 +50,16 @@ export function requireCosignature(value: unknown): CosignatureJson {
     throw new ValidationError('cosignature is required');
   }
   const data = value as Record<string, unknown>;
-  if (typeof data.version !== 'string') {
-    throw new ValidationError('cosignature.version must be a string');
+  if (typeof data.version !== 'string' || !/^[0-9]{1,20}$/.test(data.version)) {
+    throw new ValidationError('cosignature.version must be a decimal string');
   }
-  requireHexKey(data.signerPublicKey, 'cosignature.signerPublicKey');
-  requireHexSignatureField(data.signature, 'cosignature.signature');
-  requireHexKey(data.parentHash, 'cosignature.parentHash');
-  return data as unknown as CosignatureJson;
+  // Rebuilt from the four fields only: nothing else the caller sent is relayed to the node.
+  return {
+    version: data.version,
+    signerPublicKey: requireHexKey(data.signerPublicKey, 'cosignature.signerPublicKey'),
+    signature: requireHexSignatureField(data.signature, 'cosignature.signature'),
+    parentHash: requireHexKey(data.parentHash, 'cosignature.parentHash'),
+  };
 }
 
 // A Symbol address in its usual text form: 39 base32 characters (e.g. "TB...") for both networks.

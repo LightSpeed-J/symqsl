@@ -198,6 +198,22 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
     }
   });
 
+  it('spends the process-wide budget only on well-formed addresses (TODO-043)', async () => {
+    vi.mocked(listPartialTransactions).mockResolvedValue({ data: [] });
+    const server = createApp({ accountRegistryDbPath: ':memory:', pendingListPerMinute: 1 }).listen(0);
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const base = `http://127.0.0.1:${port}/qsl/pending?address=`;
+      expect((await fetch(`${base}nope`)).status).toBe(400);
+      expect((await fetch(`${base}nope`)).status).toBe(400);
+      expect((await fetch(`${base}${ADDRESS}`)).status).toBe(200);
+      expect((await fetch(`${base}${ADDRESS}`)).status).toBe(429);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('answers 400 for a malformed address without asking the node', async () => {
     const [res] = await get('/qsl/pending?address=nope');
     expect(res.status).toBe(400);
@@ -206,7 +222,9 @@ describe('listPendingQslCards / GET /qsl/pending (TODO-040)', () => {
 
   it('is not captured by GET /qsl/:hash, and is rate-limited per IP', async () => {
     vi.mocked(listPartialTransactions).mockResolvedValue({ data: [] });
-    const [first, second] = await get(`/qsl/pending?address=${ADDRESS.toLowerCase()}`, { rateLimitPerMinute: 1 });
+    const [first, second] = await get(`/qsl/pending?address=${ADDRESS.toLowerCase()}`, {
+      pendingListPerIpPerMinute: 1,
+    });
     // (the process-wide budget is exercised separately below)
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ cards: [], truncated: false });

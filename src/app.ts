@@ -1,6 +1,8 @@
 import { fileURLToPath } from 'node:url';
+import { clientKey } from './auth/clientKey.js';
 import express, { type ErrorRequestHandler } from 'express';
 import { createAccountRegistry } from './auth/accountRegistry.js';
+import { RateLimitError } from './auth/errors.js';
 import { createRequireSignedRequest, type AuthMode } from './auth/middleware.js';
 import { NonceCache } from './auth/nonceCache.js';
 import { FixedWindowRateLimiter } from './auth/rateLimiter.js';
@@ -33,6 +35,13 @@ export interface CreateAppOverrides {
   authChallengeExpirySeconds?: number;
   maxConcurrentQslCreations?: number;
   maxConcurrentQslCreationsPerSigner?: number;
+  maxConcurrentQslCreationsPerIp?: number;
+  signedRequestsPerIpPerMinute?: number;
+  qslCreationsPerMinute?: number;
+  qslApprovalsPerMinute?: number;
+  readsPerIpPerMinute?: number;
+  readsPerMinute?: number;
+  pendingListPerIpPerMinute?: number;
   /** Tests only: supplies the POST /qsl validation context instead of fetching it from the Symbol node. */
   submissionContextProvider?: () => Promise<SubmissionContext>;
   /** Tests only: replaces the Symbol-node relay step of POST /qsl. */
@@ -68,7 +77,18 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     overrides.accountRegistryDbPath ?? config.accountRegistryDbPath,
     overrides.authChallengeExpirySeconds ?? config.authChallengeExpirySeconds,
   );
-  const requireSignedRequest = createRequireSignedRequest({ authMode, nonceCache, rateLimiter, replayWindowSeconds });
+  const requireSignedRequest = createRequireSignedRequest({
+    authMode,
+    nonceCache,
+    rateLimiter,
+    ipRateLimiter: new FixedWindowRateLimiter(
+      overrides.signedRequestsPerIpPerMinute ?? config.signedRequestsPerIpPerMinute,
+    ),
+    replayWindowSeconds,
+  });
+  // One per-IP budget for the unauthenticated single reads, each one Symbol node request.
+  const readRateLimiter = new FixedWindowRateLimiter(overrides.readsPerIpPerMinute ?? config.readsPerIpPerMinute);
+  const readGlobalRateLimiter = new FixedWindowRateLimiter(overrides.readsPerMinute ?? config.readsPerMinute);
 
   const app = express();
   // On every response, not just the web page's: a JSON error echoing issuer- or caller-supplied text
@@ -106,8 +126,10 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   );
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
-  app.get('/network/params', async (_req, res, next) => {
+  app.get('/network/params', async (req, res, next) => {
     try {
+      if (!readRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
+      if (!readGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
       res.json(await getNetworkParams());
     } catch (error) {
       next(error);
@@ -122,10 +144,24 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     createQslRouter({
       requireSignedRequest,
       qslCreationLimiter,
+      qslCreationIpLimiter: new ConcurrencyLimiter(
+        overrides.maxConcurrentQslCreations ?? config.maxConcurrentQslCreations,
+        overrides.maxConcurrentQslCreationsPerIp ?? config.maxConcurrentQslCreationsPerIp,
+      ),
+      qslCreationGlobalRateLimiter: new FixedWindowRateLimiter(
+        overrides.qslCreationsPerMinute ?? config.qslCreationsPerMinute,
+      ),
+      qslApprovalGlobalRateLimiter: new FixedWindowRateLimiter(
+        overrides.qslApprovalsPerMinute ?? config.qslApprovalsPerMinute,
+      ),
+      readRateLimiter,
+      readGlobalRateLimiter,
       submissionContextProvider: overrides.submissionContextProvider,
       relay: overrides.relayQslCard,
       // Its own budget, like `/accounts`: one call fans out to many node requests (TODO-040).
-      pendingListRateLimiter: new FixedWindowRateLimiter(rateLimitPerMinute),
+      pendingListRateLimiter: new FixedWindowRateLimiter(
+        overrides.pendingListPerIpPerMinute ?? config.pendingListPerIpPerMinute,
+      ),
       pendingListGlobalRateLimiter: new FixedWindowRateLimiter(
         overrides.pendingListPerMinute ?? config.pendingListPerMinute,
       ),

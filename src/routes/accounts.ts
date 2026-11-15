@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { clientKey } from '../auth/clientKey.js';
 import type { AccountRegistry } from '../auth/accountRegistry.js';
 import { RateLimitError } from '../auth/errors.js';
 import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
@@ -13,7 +14,7 @@ export function createAccountsRouter(deps: {
 
   router.post('/', (req, res, next) => {
     try {
-      if (!deps.rateLimiter.checkAndConsume(req.ip ?? 'unknown')) throw new RateLimitError();
+      if (!deps.rateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const publicKey = requireHexKey(requestBody(req.body).publicKey, 'publicKey').toLowerCase();
       const result = deps.accountRegistry.createChallenge(publicKey);
       if (result === 'already_active') {
@@ -32,7 +33,7 @@ export function createAccountsRouter(deps: {
       // is reachable by construction without any established identity — omitting a rate limit here
       // reopened the unauthenticated-resource-exhaustion risk (R7/TODO-015) on a brand-new endpoint
       // (security-critic finding, TODO-028 round 1, High).
-      if (!deps.rateLimiter.checkAndConsume(req.ip ?? 'unknown')) throw new RateLimitError();
+      if (!deps.rateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const signature = requireHexSignatureField(requestBody(req.body).signature, 'signature');
       const result = deps.accountRegistry.confirmChallenge(req.params.challengeId, signature);
       switch (result.kind) {

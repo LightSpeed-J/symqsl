@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   adifBandFor,
+  adifFieldsLeftOut,
+  decodeUtf8Input,
   adifBandForFrequency,
   parseAdifRecords,
   qslCardDataFromAdifRecord,
@@ -191,7 +193,7 @@ describe('qslCardDataToAdifRecord', () => {
     expect(qslCardDataFromAdifRecord(record)).toEqual(data);
   });
 
-  it('round-trips a non-ASCII (Japanese) comment correctly (byte-length, not char-length)', () => {
+  it('leaves out a non-ASCII (Japanese) comment, which an .adi COMMENT cannot hold, and says so', () => {
     const data: QslCardData = {
       fromCallsign: 'JA1ZZZ',
       toCallsign: 'JA2YYY',
@@ -204,9 +206,26 @@ describe('qslCardDataToAdifRecord', () => {
     };
 
     const adifText = qslCardDataToAdifRecord(data);
-    const [record] = parseAdifRecords(adifText);
+    expect(adifText).not.toContain('COMMENT');
+    expect(adifFieldsLeftOut(data)).toEqual(['COMMENT']);
+    const { comment: _comment, ...rest } = data;
+    expect(qslCardDataFromAdifRecord(parseAdifRecords(adifText)[0])).toEqual(rest);
+  });
 
-    expect(qslCardDataFromAdifRecord(record)).toEqual(data);
+  it('never writes control characters (from a card made outside the CLI) into the record', () => {
+    const data: QslCardData = {
+      fromCallsign: 'JA1ZZZ',
+      toCallsign: 'JA2YYY\u001b]52;c;x\u0007',
+      qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+      band: '40m',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+      comment: 'ok\r\u001b[2J',
+    };
+    const adifText = qslCardDataToAdifRecord(data);
+    expect(adifText.slice(0, -1)).not.toMatch(/[^\x20-\x7E]/);
+    expect(adifFieldsLeftOut(data)).toEqual(['CALL', 'COMMENT']);
   });
 
   it('round-trips DXpedition-relevant fields (frequencyMhz, dxccEntity, cqZone, ituZone)', () => {
@@ -321,5 +340,39 @@ describe('adifBandForFrequency', () => {
     expect(adifBandForFrequency('6.5')).toBeUndefined();
     expect(adifBandForFrequency(undefined)).toBeUndefined();
     expect(adifBandForFrequency(14.1)).toBeUndefined();
+  });
+});
+
+describe('decodeUtf8Input', () => {
+  it('decodes UTF-8, dropping a leading BOM', () => {
+    expect(decodeUtf8Input(Buffer.from('\ufeff<CALL:3>AAA<EOR>', 'utf8'), 'file')).toBe('<CALL:3>AAA<EOR>');
+  });
+
+  it('refuses Shift_JIS bytes instead of turning them into U+FFFD', () => {
+    // "テスト" in Shift_JIS
+    const sjis = Buffer.from([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
+    const bytes = Buffer.concat([Buffer.from('<COMMENT:6>'), sjis, Buffer.from('<EOR>')]);
+    expect(() => decodeUtf8Input(bytes, '--adif-file file')).toThrow(/--adif-file file is not valid UTF-8/);
+  });
+});
+
+describe('qslCardDataToAdifRecord with a card from another client', () => {
+  it('leaves out numbers, arrays and objects instead of crashing', () => {
+    const data = {
+      fromCallsign: 'JA1ZZZ',
+      toCallsign: 'JA2YYY',
+      qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+      band: '40m',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+      cqZone: 25,
+      frequencyMhz: 14.195,
+      comment: { toString: 1 },
+      gridLocator: ['PM95'],
+    } as unknown as QslCardData;
+    expect(() => qslCardDataToAdifRecord(data)).not.toThrow();
+    expect(qslCardDataToAdifRecord(data)).not.toMatch(/MY_CQ_ZONE|FREQ|COMMENT|MY_GRIDSQUARE/);
+    expect(adifFieldsLeftOut(data).sort()).toEqual(['COMMENT', 'FREQ', 'MY_CQ_ZONE', 'MY_GRIDSQUARE']);
   });
 });

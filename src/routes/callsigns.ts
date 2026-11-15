@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { clientKey } from '../auth/clientKey.js';
 import { Router } from 'express';
 import { RateLimitError } from '../auth/errors.js';
 import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
@@ -50,7 +51,7 @@ export function createCallsignsRouter(deps: {
 
   router.post('/claims', deps.requireSignedRequest, async (req, res, next) => {
     try {
-      if (!deps.claimRateLimiter.checkAndConsume(req.ip ?? 'unknown')) throw new RateLimitError();
+      if (!deps.claimRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const payloadJson = requirePayloadObject(requestBody(req.body).signedClaimPayload, 'signedClaimPayload');
       // Shape first, against cached network values only: a malformed or foreign submission costs
       // no node request and no share of the global budget.
@@ -67,7 +68,7 @@ export function createCallsignsRouter(deps: {
   // Unauthenticated, like the other GET routes: account metadata is public on the node.
   router.get('/:callsign', async (req, res, next) => {
     try {
-      const callerKey = req.ip ?? 'unknown';
+      const callerKey = clientKey(req);
       if (!deps.lookupRateLimiter.checkAndConsume(callerKey)) throw new RateLimitError();
       const callsign = req.params.callsign;
       // Canonical form only: a callsign with "/" designators must be reduced to its base by the

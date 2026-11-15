@@ -146,6 +146,22 @@ export interface SubmissionContext {
   hashLockConfirmed: boolean;
 }
 
+/** The part of {@link SubmissionContext} that is cached for the process lifetime (no node request per call). */
+export type QslNetworkContext = Pick<
+  SubmissionContext,
+  'generationHashSeed' | 'currencyMosaicId' | 'maxMessageSize' | 'network'
+>;
+
+export async function currentQslNetworkContext(): Promise<QslNetworkContext> {
+  const [generationHashSeed, currencyMosaicId, maxMessageSize, network] = await Promise.all([
+    getGenerationHashSeed(),
+    getCurrencyMosaicId(),
+    getMaxMessageSize(),
+    getNetworkIdentifier(),
+  ]);
+  return { generationHashSeed, currencyMosaicId, maxMessageSize, network };
+}
+
 export async function currentSubmissionContext(input: CreateQslCardInput): Promise<SubmissionContext> {
   const [
     generationHashSeed,
@@ -311,6 +327,53 @@ export function assertConsistentQslSubmission(
   context: SubmissionContext,
   expectedSignerPublicKey?: string,
 ): string {
+  return assertFreshSubmissionChecks(assertQslSubmissionShape(input, context, expectedSignerPublicKey), context);
+}
+
+/** The rest of {@link assertConsistentQslSubmission}: what needs the fresh node values. Returns the signer. */
+function assertFreshSubmissionChecks(
+  { hashLock, aggregate, lock }: ReturnType<typeof assertQslSubmissionShape>,
+  context: SubmissionContext,
+): string {
+  // A lock already on-chain (a resubmission, possibly via another server) can no longer change, and
+  // its fee no longer matters: refusing it over this server's config or today's minimum fee would
+  // only block recovery of the bond (security-critic finding, round 3).
+  if (
+    !context.hashLockConfirmed &&
+    (lock.amount !== context.hashLockAmountMicroXym || lock.durationBlocks !== context.hashLockDurationBlocks)
+  ) {
+    throw new InvalidQslSubmissionError(
+      'signedHashLockPayload amount/duration do not match the hash lock parameters from GET /network/params',
+    );
+  }
+  if (!context.hashLockConfirmed && hashLock.fee < BigInt(hashLock.bytes.length) * context.minFeeMultiplier) {
+    throw new InvalidQslSubmissionError('signedHashLockPayload fee is below the network minimum for its size');
+  }
+  // Everything the node would only judge after the lock confirmed — and so forfeit the bond over —
+  // must be caught here (TODO-037).
+  // The node judges the aggregate's fee by its size including the approver's cosignature, which is
+  // only attached later (TODO-033, security-critic finding).
+  const sizeWithCosignature = BigInt(aggregate.bytes.length + COSIGNATURE_SIZE * QSL_REQUIRED_COSIGNATURES);
+  if (aggregate.fee < sizeWithCosignature * context.minFeeMultiplier) {
+    throw new InvalidQslSubmissionError(
+      "signedAggregatePayload fee is below the network minimum for its size including the approver's cosignature",
+    );
+  }
+  assertDeadlinesWorkable(hashLock, aggregate, lock.durationBlocks, context);
+  return aggregate.signerPublicKey;
+}
+
+/**
+ * The part of {@link assertConsistentQslSubmission} that needs only cached network values: hashes,
+ * signatures, the lock's binding and mosaic, the card's shape and the signers. Run before any
+ * per-request node query and before the process-wide budget is spent, so a malformed or foreign
+ * submission costs neither (security-critic, G6 review 2026-11-15, High; TODO-035 (1)/(8)).
+ */
+export function assertQslSubmissionShape(
+  input: CreateQslCardInput,
+  context: QslNetworkContext,
+  expectedSignerPublicKey?: string,
+): { hashLock: ParsedTransactionPayload; aggregate: ParsedTransactionPayload; lock: HashLockDetails } {
   const { generationHashSeed } = context;
   const hashLock = parseSignedPayload(input.signedHashLockPayload, 'signedHashLockPayload');
   const aggregate = parseSignedPayload(input.signedAggregatePayload, 'signedAggregatePayload');
@@ -348,39 +411,14 @@ export function assertConsistentQslSubmission(
   if (lock.mosaicId !== context.currencyMosaicId) {
     throw new InvalidQslSubmissionError('signedHashLockPayload does not lock the network currency mosaic');
   }
-  // A lock already on-chain (a resubmission, possibly via another server) can no longer change, and
-  // its fee no longer matters: refusing it over this server's config or today's minimum fee would
-  // only block recovery of the bond (security-critic finding, round 3).
-  if (
-    !context.hashLockConfirmed &&
-    (lock.amount !== context.hashLockAmountMicroXym || lock.durationBlocks !== context.hashLockDurationBlocks)
-  ) {
-    throw new InvalidQslSubmissionError(
-      'signedHashLockPayload amount/duration do not match the hash lock parameters from GET /network/params',
-    );
-  }
-  if (!context.hashLockConfirmed && hashLock.fee < BigInt(hashLock.bytes.length) * context.minFeeMultiplier) {
-    throw new InvalidQslSubmissionError('signedHashLockPayload fee is below the network minimum for its size');
-  }
-  // Everything the node would only judge after the lock confirmed — and so forfeit the bond over —
-  // must be caught here (TODO-037).
-  // The node judges the aggregate's fee by its size including the approver's cosignature, which is
-  // only attached later (TODO-033, security-critic finding).
-  const sizeWithCosignature = BigInt(aggregate.bytes.length + COSIGNATURE_SIZE * QSL_REQUIRED_COSIGNATURES);
-  if (aggregate.fee < sizeWithCosignature * context.minFeeMultiplier) {
-    throw new InvalidQslSubmissionError(
-      "signedAggregatePayload fee is below the network minimum for its size including the approver's cosignature",
-    );
-  }
   assertQslAggregateShape(aggregate, context.maxMessageSize, context.network);
-  assertDeadlinesWorkable(hashLock, aggregate, lock.durationBlocks, context);
   if (hashLock.signerPublicKey !== aggregate.signerPublicKey) {
     throw new InvalidQslSubmissionError('signedHashLockPayload and signedAggregatePayload have different signers');
   }
   if (expectedSignerPublicKey !== undefined && aggregate.signerPublicKey !== expectedSignerPublicKey.toUpperCase()) {
     throw new InvalidQslSubmissionError('signed payloads were not signed by the authenticated request signer');
   }
-  return aggregate.signerPublicKey;
+  return { hashLock, aggregate, lock };
 }
 
 /**
@@ -392,15 +430,26 @@ export async function validateQslSubmission(
   input: CreateQslCardInput,
   {
     expectedSignerPublicKey,
-    submissionContextProvider = currentSubmissionContext,
+    submissionContextProvider,
+    beforeNodeQueries,
   }: {
     expectedSignerPublicKey?: string;
+    /** Tests: supplies the whole context (both the cached and the fresh part). */
     submissionContextProvider?: (input: CreateQslCardInput) => Promise<SubmissionContext>;
+    /** Runs after the cached-value checks passed and before the fresh node queries (spends a budget; may throw). */
+    beforeNodeQueries?: () => void;
   } = {},
 ): Promise<{ signerPublicKey: string; hashLockConfirmed: boolean }> {
-  const context = await submissionContextProvider(input);
+  const shape = assertQslSubmissionShape(
+    input,
+    submissionContextProvider ? await submissionContextProvider(input) : await currentQslNetworkContext(),
+    expectedSignerPublicKey,
+  );
+  beforeNodeQueries?.();
+  const context = await (submissionContextProvider ?? currentSubmissionContext)(input);
+  // The shape was checked against the cached values, which the fresh context repeats unchanged.
   return {
-    signerPublicKey: assertConsistentQslSubmission(input, context, expectedSignerPublicKey),
+    signerPublicKey: assertFreshSubmissionChecks(shape, context),
     hashLockConfirmed: context.hashLockConfirmed,
   };
 }
