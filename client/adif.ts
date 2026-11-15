@@ -97,8 +97,9 @@ function isoToAdifDateTime(qsoDateTimeUtc: string): { qsoDate: string; timeOn: s
  * not ADIF's `GRIDSQUARE` (which is the contacted station's grid).
  *
  * `band`/`mode`/`rstSent`/`rstReceived`/`frequencyMhz` are passed through as-is: `QslCardData`
- * treats them as free-form strings with no validation, so no attempt is made to normalize ADIF's
- * band names (e.g. "40m") against this project's own example format (e.g. "7MHz"). `dxccEntity`/
+ * treats them as free-form strings with no validation, so an ADIF band name (e.g. "40m") is kept
+ * as such rather than rewritten into this project's example format (e.g. "7MHz"); export accepts
+ * both (see {@link adifBandFor}). `dxccEntity`/
  * `cqZone`/`ituZone` are likewise taken as-is, and — like `gridLocator`/`MY_GRIDSQUARE` above —
  * come from ADIF's `MY_`-prefixed (own-station) fields, not the unprefixed ones (which describe
  * the *contacted* station, paired with `CALL`): `MY_DXCC`, `MY_CQ_ZONE`, `MY_ITU_ZONE`. No attempt
@@ -137,7 +138,108 @@ export function qslCardDataFromAdifRecord(record: AdifRecord, options: { fromCal
   return data;
 }
 
-/** The reverse of {@link qslCardDataFromAdifRecord}: renders one ADIF record (no file header). */
+/**
+ * ADIF's Band enumeration (ADIF 3.1.4): each band's name with its lower and upper edge in MHz.
+ * `BAND` must be one of these names; a value like "7MHz" is not valid ADIF and logging software
+ * may refuse the record or drop the band (found in the TODO-002 run, TODO-055).
+ */
+const ADIF_BANDS: readonly (readonly [name: string, lowerMhz: number, upperMhz: number])[] = [
+  ['2190m', 0.1357, 0.1378],
+  ['630m', 0.472, 0.479],
+  ['560m', 0.501, 0.504],
+  ['160m', 1.8, 2.0],
+  ['80m', 3.5, 4.0],
+  ['60m', 5.06, 5.45],
+  ['40m', 7.0, 7.3],
+  ['30m', 10.1, 10.15],
+  ['20m', 14.0, 14.35],
+  ['17m', 18.068, 18.168],
+  ['15m', 21.0, 21.45],
+  ['12m', 24.89, 24.99],
+  ['10m', 28.0, 29.7],
+  ['8m', 40, 45],
+  ['6m', 50, 54],
+  ['5m', 54.000001, 69.9],
+  ['4m', 70, 71],
+  ['2m', 144, 148],
+  ['1.25m', 222, 225],
+  ['70cm', 420, 450],
+  ['33cm', 902, 928],
+  ['23cm', 1240, 1300],
+  ['13cm', 2300, 2450],
+  ['9cm', 3300, 3500],
+  ['6cm', 5650, 5925],
+  ['3cm', 10000, 10500],
+  ['1.25cm', 24000, 24250],
+  ['6mm', 47000, 47200],
+  ['4mm', 75500, 81000],
+  ['2.5mm', 119980, 123000],
+  ['2mm', 134000, 149000],
+  ['1mm', 241000, 250000],
+  ['submm', 300000, 7500000],
+];
+
+/**
+ * Customary band names given as a frequency outside the band's own edges (e.g. "10MHz" for the
+ * 10.1-10.15 MHz band, "1200MHz" for 1240-1300 MHz), keyed by that frequency in MHz.
+ */
+const NOMINAL_BANDS: ReadonlyMap<number, string> = new Map([
+  [0.135, '2190m'],
+  [0.136, '2190m'],
+  [0.5, '560m'],
+  [5, '60m'],
+  [10, '30m'],
+  [18, '17m'],
+  [24, '12m'],
+  [220, '1.25m'],
+  [900, '33cm'],
+  [1200, '23cm'],
+  [5600, '6cm'],
+]);
+
+const UNIT_TO_MHZ: Readonly<Record<string, number>> = { khz: 0.001, mhz: 1, ghz: 1000 };
+
+function bandForFrequency(mhz: number): string | undefined {
+  return ADIF_BANDS.find(([, lower, upper]) => mhz >= lower && mhz <= upper)?.[0];
+}
+
+/**
+ * The ADIF `BAND` for a card, or `undefined` when none can be told. `band` may already be an ADIF
+ * band name (any case, as imported from ADIF) or a frequency with a unit, as this project's
+ * examples write it ("7MHz", "430MHz", "135kHz", "10GHz"): that frequency is matched against the
+ * band edges, then against the customary names. Failing that, `frequencyMhz` (the exact operating
+ * frequency) is matched against the band edges.
+ */
+export function adifBandFor(data: Pick<QslCardData, 'band' | 'frequencyMhz'>): string | undefined {
+  // The read path decodes on-chain data leniently, so a field may not be a string at all.
+  const band: unknown = data.band;
+  if (typeof band === 'string') {
+    const compact = band.replace(/\s+/g, '').toLowerCase();
+    const named = ADIF_BANDS.find(([name]) => name === compact);
+    if (named) return named[0];
+    const withUnit = /^(\d+(?:\.\d+)?)(khz|mhz|ghz)$/.exec(compact);
+    if (withUnit) {
+      // Rounded so that e.g. "1.2GHz" and "135kHz" compare equal to the table's 1200 and 0.135.
+      const mhz = Number((Number(withUnit[1]) * UNIT_TO_MHZ[withUnit[2]]).toFixed(6));
+      const found = bandForFrequency(mhz) ?? NOMINAL_BANDS.get(mhz);
+      if (found) return found;
+    }
+  }
+  return adifBandForFrequency(data.frequencyMhz);
+}
+
+/** The ADIF band an exact frequency in MHz (as `frequencyMhz` holds it) falls in, if any. */
+export function adifBandForFrequency(frequencyMhz: unknown): string | undefined {
+  if (typeof frequencyMhz !== 'string') return undefined;
+  const frequency = frequencyMhz.trim();
+  return /^\d+(?:\.\d+)?$/.test(frequency) ? bandForFrequency(Number(frequency)) : undefined;
+}
+
+/**
+ * The reverse of {@link qslCardDataFromAdifRecord}: renders one ADIF record (no file header).
+ * `BAND` is converted to ADIF's band enumeration by {@link adifBandFor}, and left out when it
+ * cannot be told (the caller should warn); every other field is written as-is.
+ */
 export function qslCardDataToAdifRecord(data: QslCardData): string {
   const { qsoDate, timeOn } = isoToAdifDateTime(data.qsoDateTimeUtc);
   const fields: [string, string | undefined][] = [
@@ -145,7 +247,7 @@ export function qslCardDataToAdifRecord(data: QslCardData): string {
     ['CALL', data.toCallsign],
     ['QSO_DATE', qsoDate],
     ['TIME_ON', timeOn],
-    ['BAND', data.band],
+    ['BAND', adifBandFor(data)],
     ['MODE', data.mode],
     ['RST_SENT', data.rstSent],
     ['RST_RCVD', data.rstReceived],

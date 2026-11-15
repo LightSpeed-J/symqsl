@@ -106,6 +106,7 @@ const EXPECTED_FILES = [
   'client/httpSignature.js',
   'client/keyInput.js',
   'client/knownCallsigns.js',
+  'client/pollUntil.js',
   'client/spendingLimits.js',
   'client/submissionFile.js',
   'client/transactionBuilder.js',

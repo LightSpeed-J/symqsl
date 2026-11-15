@@ -161,8 +161,8 @@ export interface CallsignLookupResult {
 }
 
 /** Lists the self-claims for a canonical callsign (TODO-049). Unsigned: claims are public. */
-export function lookupCallsign(baseUrl: string, callsign: string): Promise<CallsignLookupResult> {
-  return apiRequest(baseUrl, `/callsigns/${encodeURIComponent(callsign)}`);
+export function lookupCallsign(baseUrl: string, callsign: string, signal?: AbortSignal): Promise<CallsignLookupResult> {
+  return apiRequest(baseUrl, `/callsigns/${encodeURIComponent(callsign)}`, signal ? { signal } : undefined);
 }
 
 export interface SubmitCallsignClaimResult {

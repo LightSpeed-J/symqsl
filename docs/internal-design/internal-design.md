@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.14.0 |
-| 最終更新日 | 2026-11-14 |
+| バージョン | 0.15.0 |
+| 最終更新日 | 2026-11-15 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -59,7 +59,8 @@ client/
   callsignResolution.ts    コールサインの自己申告の一覧の確かめ直しと、宛先の解決（§6.8参照）
   knownCallsigns.ts        過去に受け入れたコールサインごとの公開鍵の記録（§6.8参照）
   httpSignature.ts          HTTPリクエスト署名ヘッダーの構築（§7参照）
-  keyInput.ts             秘密鍵の読み取り（環境変数優先、無ければマスク入力プロンプト）
+  keyInput.ts             秘密鍵の読み取り（環境変数優先で、使ったことを表示する。無ければrawモードで読む伏せ字の入力欄。キー処理は純粋関数`applyMaskedInput`）
+  pollUntil.ts            条件が満たされるまで一定間隔で問い合わせる（`claim`の確定待ち）
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック、ネットワークの一致確認（§6.5参照）
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
@@ -136,12 +137,12 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 - `qslCardDataFromAdifRecord(record, options?)` — ADIFの標準フィールド名から`QslCardData`への対応:
   - `CALL`→`toCallsign`、`STATION_CALLSIGN`（無ければ`options.fromCallsign`、両方無ければエラー）→`fromCallsign`。`CALL`は相手局、`STATION_CALLSIGN`は自局なので取り違えないこと。
   - `QSO_DATE`（YYYYMMDD）＋`TIME_ON`（HHMMまたはHHMMSS、ADIFの日時は仕様上UTC）→`qsoDateTimeUtc`（ISO 8601）。
-  - `BAND`・`MODE`・`RST_SENT`・`RST_RCVD`→`band`・`mode`・`rstSent`・`rstReceived`。`QslCardData`側は自由文字列でバリデーションを持たないため、ADIF標準のバンド表記（例: `"40m"`）と本プロジェクトの既存サンプル表記（例: `"7MHz"`）の変換は行わない。
+  - `BAND`・`MODE`・`RST_SENT`・`RST_RCVD`→`band`・`mode`・`rstSent`・`rstReceived`。`QslCardData`側は自由文字列でバリデーションを持たないため、取り込み時はADIF標準のバンド表記（例: `"40m"`）をそのまま保持し、本プロジェクトのサンプル表記（例: `"7MHz"`）には変換しない。
   - `MY_GRIDSQUARE`（自局のグリッドロケータ）→`gridLocator`。ADIFの`GRIDSQUARE`（相手局のグリッドロケータ）ではないことに注意（`gridLocator`のドキュメンテーションコメントが「発行局＝自局」を指すため）。
   - `COMMENT`または`NOTES`→`comment`。
   - `FREQ`→`frequencyMhz`（`FREQ`はADIF上、送信局・受信局の区別を持たない項目）。
   - `MY_DXCC`・`MY_CQ_ZONE`・`MY_ITU_ZONE`→`dxccEntity`・`cqZone`・`ituZone`（いずれも任意項目）。`MY_GRIDSQUARE`と同様、ADIFの`MY_`接頭辞付き項目（自局側）を使う——接頭辞無しの`DXCC`・`CQZ`・`ITUZ`は`CALL`と対になる**相手局側**の項目であり、取り違えると実際のDXペディション局が自局のADIFをエクスポートした際に相手局側のエンティティ・ゾーンが自局のものとして記録されてしまう（2026-09-22、`qa-critic`のCritical指摘で発覚・是正）。DXペディション運用でDXCC/ゾーン別の賞への申請時にコールサインからの自動判定では曖昧になりうる（特別記念局・抹消エンティティ・係争地域等）ため、コールサインからの導出は行わず、ADIF側の値をそのまま透過する。通常のQSOでは省略してよい
-- `qslCardDataToAdifRecord(data)` — 上記の逆変換。ADIF仕様上ヘッダーは省略可（ファイル先頭が`<`ならヘッダー無しと解釈される）なので、単一レコードのエクスポートにヘッダーは付与しない。
+- `qslCardDataToAdifRecord(data)` — 上記の逆変換。ADIF仕様上ヘッダーは省略可（ファイル先頭が`<`ならヘッダー無しと解釈される）なので、単一レコードのエクスポートにヘッダーは付与しない。`BAND`だけは`adifBandFor`でADIFのBand列挙値に変換する（TODO-055。`"7MHz"`のような値は規格外で、ロギングソフトが取り込みを拒むかバンドを失うため。TODO-002の実証で発見）。規則: (1) `band`がADIFのバンド名（大文字小文字を問わない）ならそれ。(2) `band`が単位付きの周波数（`kHz`・`MHz`・`GHz`）なら、ADIF 3.1.4のバンドの下限・上限に入るバンド、無ければ慣用の呼び方の表（`"10MHz"`→`30m`、`"18MHz"`→`17m`、`"24MHz"`→`12m`、`"5MHz"`→`60m`、`"1200MHz"`→`23cm`、`"5600MHz"`→`6cm`、`"135kHz"`→`2190m`）。(3) それでも決まらなければ`frequencyMhz`がバンドの範囲に入るバンド。(4) 決まらなければ`BAND`を出力せず、`get --format adif`が警告する。バンド名の中の空白は無視する（`"70 cm"`）。慣用の呼び方の表には、`"500kHz"`→`560m`、`"220MHz"`→`1.25m`、`"900MHz"`→`33cm`も含む。読み取りの経路はチェーン上のデータを緩く復号するため、文字列でない`band`・`frequencyMhz`は「決まらない」として扱う。`band`と`frequencyMhz`のバンドが食い違う場合も、`get`が警告する（`adifBandForFrequency`）。
 
 `client/cli.ts`は`create`コマンドで`--qsl-data`の代替として`--adif-file`（＋任意の`--from-callsign`）を受け付け、パース結果が1件でない場合はエラーにする（現行のQSLカードの動作。複数件の記録と照合による確認は、要求仕様書FR-6〔未実装、[TODO-048](../../todo/TODO.md)〕で扱う）。`get`コマンドは`--format adif`で承認済みカードをADIF出力する（未承認の場合はエラー）。
 
@@ -217,7 +218,7 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - **`client/transactionBuilder.ts`の`buildCallsignClaimTransaction`**: 署名者1者のアグリゲートコンプリート（期限2時間）に、自局のアドレスを記録先とする新規のアカウントメタデータ1本を入れて署名する。
 - **`client/callsignResolution.ts`**: `checkedClaims`がサーバーの応答の各要素を手元で確かめ直す（公開鍵の形式、公開鍵から導出したアドレスとの一致、値の厳格な復号、コールサインとネットワークの一致。重複する公開鍵は1つにまとめ、通らなかった件数を返す）。`resolveFromClaims`は、申告がちょうど1件で一覧が不完全でない場合だけ`unverified`、0件なら`none`、それ以外は`ambiguous`とする。
 - **`client/knownCallsigns.ts`**: 利用者が過去に受け入れた、コールサインごとの公開鍵の記録（初回の利用時に信用する方式）。既定の場所は`$XDG_CONFIG_HOME/symqsl/known-callsigns-<network>.json`（未設定なら`~/.config/symqsl/`）で、`SYMQSL_KNOWN_CALLSIGNS_FILE`を設定した場合は、その値の末尾に`.<network>`を付けたファイルを使う（ネットワークごとに別のファイル）。シンボリックリンク、所有者が本人でないファイル、グループ・他人が書き込めるファイル、そのようなフォルダにあるファイルは読まずに拒否する（フォルダの確認は、ファイルがまだ無いときにも行い、1回目だけ通って2回目から拒否される事態を避ける。開いたファイル記述子で確かめ、確認と読み込みの間の置き換えを防ぐ。Windowsでは権限の表示が当てにならないため、所有者と権限の確認は行わず、シンボリックリンクの拒否だけになる）。公開の情報だけを持ち、所有者だけが読み書きできる権限（`0600`）で、一時ファイルからの置き換えにより書く。
-- **`client/cli.ts`**: `claim <callsign>`は、自局の申告が既にあれば何もせず、他のアカウントの申告があれば知らせ、手数料の上限（`--max-fee-xym`）を確かめ、確認（`--yes`で省略）を経て送る。`lookup <callsign>`は、`baseCallsign`で基本のコールサインにしてから一覧を表示する。`create --to-callsign <callsign>`は、カードの`toCallsign`の基本のコールサインと一致することを確かめ、秘密鍵を読む前に解決する。`unverified`の場合は、アドレスと公開鍵、未検証であること、過去に受け入れた鍵と同じかどうかを表示し、対話での同意か`--accept-unverified`を要する（`--yes`はこの確認を省略しない。`create`は`--yes`を受け付けない）。過去に受け入れた鍵と異なる鍵に解決した場合は、`--accept-unverified`があっても拒否し、相手局に確かめたうえで`--recipient-public-key`で指定するよう求める。メインネットでは、`--accept-unverified`は過去に受け入れた鍵の再利用にだけ効き、初めての鍵には対話での同意を求める（端末が無ければ拒否）。`--recipient-public-key`で指定した鍵が申告の中にある場合も記録の対象とする（鍵が正当に変わった場合の受け入れ直し）。記録は、カードの送信が成功し、結果を表示した後にだけ行う。記録に失敗しても、送信は成功したと警告するだけにする（失敗に見えると、利用者が`create`をやり直し、同じ交信に2つ目のハッシュロックを預けてしまうため）。判断の部分は純粋関数`decideRecipient`（`callsignResolution.ts`）にあり、テストで各分岐を確かめる。ネットワークの設定の確認は、解決より前に行う。`--recipient-public-key`と併用した場合は、指定した鍵を使い、申告の中に無ければ警告する。サーバー・申告者が制御できる文字列は`displaySafe`を通して表示する。
+- **`client/cli.ts`**: `claim <callsign>`は、自局の申告が既にあれば何もせず、他のアカウントの申告があれば知らせ、手数料の上限（`--max-fee-xym`）を確かめ、確認（`--yes`で省略）を経て送る。`lookup <callsign>`は、`baseCallsign`で基本のコールサインにしてから一覧を表示する。`create --to-callsign <callsign>`は、カードの`toCallsign`の基本のコールサインと一致することを確かめて解決する。秘密鍵は解決より前に読む（`claim`・`approve`と同じく、鍵の入力欄→y/Nの確認の順にそろえる。TODO-054。逆の順序だと、利用者がy/Nの確認〔入力が表示される〕で鍵の入力欄を待って迷い、鍵を貼るおそれがあった。TODO-002の実証で発見）。宛先の指定の誤り（`recipientFlagsError`）とコールサインの形式は、鍵を読む前に確かめる。`claim`は、アナウンスの後、`lookup`の一覧に自局の申告が現れるまで20秒ごとに最大2分待つ（`pollUntil`。アナウンスは確定ではなく、残高不足などでノードが拒否しても`announced`としか分からなかったため。TODO-054）。問い合わせはサーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`の枠を使うため間隔を空け、429を受けたらすぐ待つのをやめる（「サーバーが混んでいる」と表示）。1回の問い合わせは15秒で打ち切る。現れなければ、残高不足の可能性（一覧が不完全なら、そのことも）を示して終了コード1で終わる。一覧はサーバーが返すものであり、確定の証明ではない（表示もそう述べる）。拒否の理由まで示すには、申告のトランザクションの状態を返すAPIが要る（TODO-058）。`create`・`approve`・`claim`は、署名に使うアカウントのアドレスを表示する。`create`は、送信中に中断（SIGINT）されると、サーバーが処理を続けハッシュロックが既に預けられている可能性があるため、`create`をやり直さず`get`で状態を確かめ、必要なら`resubmit`で送り直すよう案内し、終了コード130で終わる。`unverified`の場合は、アドレスと公開鍵、未検証であること、過去に受け入れた鍵と同じかどうかを表示し、対話での同意か`--accept-unverified`を要する（`--yes`はこの確認を省略しない。`create`は`--yes`を受け付けない）。過去に受け入れた鍵と異なる鍵に解決した場合は、`--accept-unverified`があっても拒否し、相手局に確かめたうえで`--recipient-public-key`で指定するよう求める。メインネットでは、`--accept-unverified`は過去に受け入れた鍵の再利用にだけ効き、初めての鍵には対話での同意を求める（端末が無ければ拒否）。`--recipient-public-key`で指定した鍵が申告の中にある場合も記録の対象とする（鍵が正当に変わった場合の受け入れ直し）。記録は、カードの送信が成功し、結果を表示した後にだけ行う。記録に失敗しても、送信は成功したと警告するだけにする（失敗に見えると、利用者が`create`をやり直し、同じ交信に2つ目のハッシュロックを預けてしまうため）。判断の部分は純粋関数`decideRecipient`（`callsignResolution.ts`）にあり、テストで各分岐を確かめる。ネットワークの設定の確認は、解決より前に行う。`--recipient-public-key`と併用した場合は、指定した鍵を使い、申告の中に無ければ警告する。サーバー・申告者が制御できる文字列は`displaySafe`を通して表示する。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -341,3 +342,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.13.1 | 2026-11-13 | §1の`packaging/cli/`・`scripts/build-cli-package.mjs`の説明を、依存の固定と同梱・ファイル一覧の検証・`--release`に合わせて更新 |
 | 0.13.2 | 2026-11-14 | §5のADIFの説明の、一括作成・一括承認の設計予定の記述を、決定したFR-6への参照に更新 |
 | 0.14.0 | 2026-11-14 | コールサインの対応表の第1段階（TODO-049）: §1のモジュール構成に`src/directory/`・`routes/callsigns.ts`・`client/callsignResolution.ts`・`client/knownCallsigns.ts`を追加し、§6.8を新設 |
+| 0.15.0 | 2026-11-15 | TODO-002の実証で見つかった課題への対応: §1に`client/pollUntil.ts`を追加し`keyInput.ts`の説明を更新（rawモードの伏せ字入力、環境変数の鍵を使ったことの表示）。§5に、ADIFへの出力時の`BAND`の変換（TODO-055）を追記。§6.8に、`create --to-callsign`の鍵の入力の順序、`claim`の確定待ち、署名するアカウントの表示、`create`の中断時の案内（TODO-054）を追記 |

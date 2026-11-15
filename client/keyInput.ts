@@ -7,7 +7,12 @@ import { createInterface } from 'node:readline';
  */
 export async function readPrivateKey(envVarName: string, promptLabel: string): Promise<string> {
   const fromEnv = process.env[envVarName];
-  if (fromEnv) return fromEnv.trim();
+  if (fromEnv) {
+    // Said out loud: a key left in the environment from earlier work is otherwise used silently
+    // (in the TODO-002 run, a stale one signed for the wrong, unfunded account — TODO-054).
+    process.stderr.write(`Using the private key in the environment variable ${envVarName}.\n`);
+    return fromEnv.trim();
+  }
   if (!process.stdin.isTTY) {
     // Nothing here echoes piped input, but a human may still be typing into a terminal at the far
     // end of the pipe (`docker run -i` without `-t`, `ssh` without `-t`, mintty) that echoes

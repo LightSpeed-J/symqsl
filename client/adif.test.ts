@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
+import {
+  adifBandFor,
+  adifBandForFrequency,
+  parseAdifRecords,
+  qslCardDataFromAdifRecord,
+  qslCardDataToAdifRecord,
+} from './adif.js';
 import type { QslCardData } from '../src/qsl/types.js';
 
 const SAMPLE_ADIF_WITH_HEADER = [
@@ -138,12 +144,40 @@ describe('qslCardDataFromAdifRecord', () => {
 });
 
 describe('qslCardDataToAdifRecord', () => {
+  it('writes BAND as an ADIF band name, converting a frequency-style band (TODO-055)', () => {
+    const data: QslCardData = {
+      fromCallsign: 'XX0XXX',
+      toCallsign: 'YY9YYY',
+      qsoDateTimeUtc: '2026-11-15T00:00:00Z',
+      band: '7MHz',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+    };
+    expect(qslCardDataToAdifRecord(data)).toContain('<BAND:3>40m<MODE:2>CW');
+  });
+
+  it('leaves BAND out when it cannot be told, keeping the rest of the record', () => {
+    const data: QslCardData = {
+      fromCallsign: 'XX0XXX',
+      toCallsign: 'YY9YYY',
+      qsoDateTimeUtc: '2026-11-15T00:00:00Z',
+      band: 'HF',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+    };
+    const adif = qslCardDataToAdifRecord(data);
+    expect(adif).not.toContain('<BAND');
+    expect(adif).toContain('<CALL:6>YY9YYY');
+  });
+
   it('round-trips through parseAdifRecords + qslCardDataFromAdifRecord', () => {
     const data: QslCardData = {
       fromCallsign: 'JA1ZZZ',
       toCallsign: 'JA2YYY',
       qsoDateTimeUtc: '2026-09-12T10:00:00Z',
-      band: '7MHz',
+      band: '40m',
       mode: 'CW',
       rstSent: '599',
       rstReceived: '599',
@@ -162,7 +196,7 @@ describe('qslCardDataToAdifRecord', () => {
       fromCallsign: 'JA1ZZZ',
       toCallsign: 'JA2YYY',
       qsoDateTimeUtc: '2026-09-12T10:00:00Z',
-      band: '7MHz',
+      band: '40m',
       mode: 'CW',
       rstSent: '599',
       rstReceived: '599',
@@ -201,7 +235,7 @@ describe('qslCardDataToAdifRecord', () => {
       fromCallsign: 'JA1ZZZ',
       toCallsign: 'JA2YYY',
       qsoDateTimeUtc: '2026-09-12T10:00:00Z',
-      band: '7MHz',
+      band: '40m',
       mode: 'CW',
       rstSent: '599',
       rstReceived: '599',
@@ -214,5 +248,78 @@ describe('qslCardDataToAdifRecord', () => {
     expect(adifText).not.toContain('MY_DXCC');
     expect(adifText).not.toContain('MY_CQ_ZONE');
     expect(adifText).not.toContain('MY_ITU_ZONE');
+  });
+});
+
+describe('adifBandFor', () => {
+  const bandOf = (band: string, frequencyMhz?: string): string | undefined =>
+    adifBandFor(frequencyMhz === undefined ? { band } : { band, frequencyMhz });
+
+  it('keeps an ADIF band name, in any case', () => {
+    expect(bandOf('40m')).toBe('40m');
+    expect(bandOf('70CM')).toBe('70cm');
+    expect(bandOf(' 2m ')).toBe('2m');
+  });
+
+  it('converts frequencies within a band edge', () => {
+    expect(bandOf('7MHz')).toBe('40m');
+    expect(bandOf('1.9MHz')).toBe('160m');
+    expect(bandOf('3.5MHz')).toBe('80m');
+    expect(bandOf('14MHz')).toBe('20m');
+    expect(bandOf('21MHz')).toBe('15m');
+    expect(bandOf('28MHz')).toBe('10m');
+    expect(bandOf('50MHz')).toBe('6m');
+    expect(bandOf('144MHz')).toBe('2m');
+    expect(bandOf('430MHz')).toBe('70cm');
+    expect(bandOf('2400MHz')).toBe('13cm');
+    expect(bandOf('10GHz')).toBe('3cm');
+    expect(bandOf('7 mhz')).toBe('40m');
+  });
+
+  it('converts customary names that lie outside their band edges', () => {
+    expect(bandOf('135kHz')).toBe('2190m');
+    expect(bandOf('5MHz')).toBe('60m');
+    expect(bandOf('10MHz')).toBe('30m');
+    expect(bandOf('18MHz')).toBe('17m');
+    expect(bandOf('24MHz')).toBe('12m');
+    expect(bandOf('1200MHz')).toBe('23cm');
+    expect(bandOf('1.2GHz')).toBe('23cm');
+    expect(bandOf('5600MHz')).toBe('6cm');
+  });
+
+  it('falls back to the exact frequency when the band cannot be told', () => {
+    expect(bandOf('HF', '14.195')).toBe('20m');
+    expect(bandOf('7.5MHz', '7.026')).toBe('40m');
+  });
+
+  it('gives up on anything else', () => {
+    expect(bandOf('HF')).toBeUndefined();
+    expect(bandOf('7.5MHz')).toBeUndefined();
+    expect(bandOf('HF', '6.5')).toBeUndefined();
+    expect(bandOf('HF', 'about 14')).toBeUndefined();
+    expect(bandOf('40')).toBeUndefined();
+  });
+
+  it('accepts a space inside a band name, and US customary names', () => {
+    expect(bandOf('70 cm')).toBe('70cm');
+    expect(bandOf('220MHz')).toBe('1.25m');
+    expect(bandOf('900MHz')).toBe('33cm');
+    expect(bandOf('500kHz')).toBe('560m');
+  });
+
+  it('treats a non-string band or frequency (lenient on-chain data) as unknown, without throwing', () => {
+    expect(adifBandFor({ band: undefined as unknown as string })).toBeUndefined();
+    expect(adifBandFor({ band: 7 as unknown as string, frequencyMhz: 14 as unknown as string })).toBeUndefined();
+    expect(adifBandFor({ band: 7 as unknown as string, frequencyMhz: '14.1' })).toBe('20m');
+  });
+});
+
+describe('adifBandForFrequency', () => {
+  it('gives the band an exact frequency falls in', () => {
+    expect(adifBandForFrequency('14.195')).toBe('20m');
+    expect(adifBandForFrequency(' 7.026 ')).toBe('40m');
+    expect(adifBandForFrequency('6.5')).toBeUndefined();
+    expect(adifBandForFrequency(undefined)).toBeUndefined();
+    expect(adifBandForFrequency(14.1)).toBeUndefined();
   });
 });

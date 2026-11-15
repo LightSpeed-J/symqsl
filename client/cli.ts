@@ -8,7 +8,13 @@ import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { displaySafe } from './displaySafe.js';
 import type { QslCardData } from '../src/qsl/types.js';
-import { parseAdifRecords, qslCardDataFromAdifRecord, qslCardDataToAdifRecord } from './adif.js';
+import {
+  adifBandFor,
+  adifBandForFrequency,
+  parseAdifRecords,
+  qslCardDataFromAdifRecord,
+  qslCardDataToAdifRecord,
+} from './adif.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
@@ -32,6 +38,7 @@ import {
   type SavedSubmission,
 } from './submissionFile.js';
 import { readPrivateKey } from './keyInput.js';
+import { pollUntil } from './pollUntil.js';
 import {
   assertServerNetwork,
   assertTotalFeeWithinLimit,
@@ -134,6 +141,19 @@ function report(line: string): void {
   console.error(displaySafe(line));
 }
 
+/**
+ * A field of leniently decoded on-chain data, for a message: strings quoted, anything else as JSON
+ * (never `String()`, which can throw on an object with a non-function `toString`).
+ */
+function shownValue(value: unknown): string {
+  return typeof value === 'string' ? `"${value}"` : (JSON.stringify(value) ?? 'nothing');
+}
+
+/** The account address for a public key (the SDK returns `any`; a Symbol facade always yields an `Address`). */
+function accountAddress(facade: ReturnType<typeof getFacade>, publicKey: PublicKey): string {
+  return (facade.network.publicKeyToAddress(publicKey) as Address).toString();
+}
+
 function describeClaims(claims: CheckedClaim[]): string {
   return claims.map((claim) => `  ${claim.address} (public key ${claim.publicKey})`).join('\n');
 }
@@ -218,12 +238,26 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   // Before resolving --to-callsign: a server on the other network would otherwise surface as a
   // confusing "no account claims ..." instead of the network mismatch it is.
   const params = checkNetworkParams(await getNetworkParams(serverUrl), limits, network);
-  const recipient = await resolveRecipientPublicKey(flags, serverUrl, network, qslData);
-  const recipientPublicKey = recipient.publicKey;
+  // The key first, then the recipient: the same order as claim and approve (key, then any y/N
+  // question), so nobody waits at a y/N prompt for the key prompt — and pastes the key there,
+  // where it is echoed (TODO-054, found in the TODO-002 run).
+  // Recipient flag mistakes are still caught before the key is asked for.
+  const flagsError = recipientFlagsError({
+    recipientPublicKey: flags['recipient-public-key'],
+    toCallsign: flags['to-callsign'],
+    acceptUnverified: flags['accept-unverified'] === 'true',
+  });
+  if (flagsError) throw new Error(flagsError);
+  if (flags['to-callsign']) canonicalCallsign(flags['to-callsign']);
   const senderPrivateKey = await readPrivateKey(
     flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
     "Issuing station's private key",
   );
+  const facade = getFacade(network);
+  const sender = accountFromPrivateKey(facade, senderPrivateKey);
+  report(`Issuing from account ${accountAddress(facade, sender.keyPair.publicKey)}.`);
+  const recipient = await resolveRecipientPublicKey(flags, serverUrl, network, qslData);
+  const recipientPublicKey = recipient.publicKey;
 
   try {
     assertQslMessageFits(qslData, params.maxMessageSize);
@@ -232,9 +266,6 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
       cause: error,
     });
   }
-  const facade = getFacade(network);
-  const sender = accountFromPrivateKey(facade, senderPrivateKey);
-
   // The contacted station can approve only until the aggregate's deadline (TODO-040).
   const approvalHours = approvalWindowHours(params.hashLockDurationBlocks, params);
   // The server rejects windows under 1h, and time passes before it checks; refuse early and clearly.
@@ -291,6 +322,18 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     );
   }
 
+  // Interrupted while sending: the hash lock may already be locked, and the server finishes the
+  // relay regardless. Re-running create would lock a second bond for the same QSO (as happened in
+  // the TODO-002 run), so say what to do instead (TODO-054).
+  const onInterrupt = (): void => {
+    report(
+      `\nInterrupted. The server may still finish sending this card, and its hash lock may already be locked, so ` +
+        `do NOT run create again for this QSO. Check the card with: ${CLI} get ${aggregate.hash}\n` +
+        `If it is still unknown after a few minutes, finish it without a new bond with: ${CLI} resubmit ${submissionFile}`,
+    );
+    process.exit(130);
+  };
+  process.once('SIGINT', onInterrupt);
   let result;
   try {
     result = await submitQslCard(serverUrl, saved.submission, sender.keyPair);
@@ -307,6 +350,8 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     // Kept on every failure: a status code from the server (or anything between) cannot prove that
     // no hash lock was announced, and the file is the only way to finish the card without a new bond.
     throw resubmitHint(error, submissionFile);
+  } finally {
+    process.removeListener('SIGINT', onInterrupt);
   }
   rmSync(submissionFile, { force: true });
   console.log(JSON.stringify({ ...result, approvalDeadlineUtc }, null, 2));
@@ -399,6 +444,7 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   assertServerNetwork(await getNetworkParams(serverUrl), network);
   const facade = getFacade(network);
   const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
+  report(`Approving as account ${accountAddress(facade, cosigner.keyPair.publicKey)}.`);
 
   // Never cosign blind: cosigning approves everything embedded in the aggregate (risk R9 / TODO-032).
   const pending = await getPendingQslCard(serverUrl, aggregateTransactionHash);
@@ -570,7 +616,7 @@ async function runClaim(positional: string[], flags: Record<string, string>): Pr
   });
   assertTotalFeeWithinLimit(built.fee, limits);
   report(
-    `Claim ${callsign} for account ${(facade.network.publicKeyToAddress(account.keyPair.publicKey) as Address).toString()} ` +
+    `Claim ${callsign} for account ${accountAddress(facade, account.keyPair.publicKey)} ` +
       `on ${network}, for a fee of up to ${formatXym(built.fee)}.`,
   );
   report('The claim is public and self-asserted: others will see it as unverified.');
@@ -585,8 +631,65 @@ async function runClaim(positional: string[], flags: Record<string, string>): Pr
     );
   }
   console.log(displaySafe(JSON.stringify(result, null, 2)));
-  report(`Once confirmed (usually within a minute) it shows up in: ${CLI} lookup ${callsign}`);
+  // Announcing is not confirming: the node can still refuse the claim (in the TODO-002 run an
+  // unfunded account's claim failed at once with Failure_Core_Insufficient_Balance, while this
+  // reported only "announced"). Wait until the server's lookup lists it (TODO-054).
+  // Only the server's lookup can be asked, so a refusal shows up as "never listed", not as its
+  // reason (a status endpoint for that is TODO-058).
+  report('Waiting for the claim to be listed (usually within a minute; Ctrl-C stops waiting, not the claim)...');
+  let truncated = false;
+  let listed: boolean;
+  try {
+    listed = await pollUntil(
+      async () => {
+        const result = await lookupCallsign(serverUrl, callsign, AbortSignal.timeout(CLAIM_WAIT_REQUEST_TIMEOUT_MS));
+        truncated = result.truncated === true;
+        return checkedClaims(facade, network, callsign, result).claims.some(
+          (claim) => claim.publicKey === ownPublicKey,
+        );
+      },
+      {
+        attempts: CLAIM_WAIT_ATTEMPTS,
+        intervalMs: CLAIM_WAIT_INTERVAL_MS,
+        // The lookup budget is shared with everyone's lookup and create --to-callsign: stop
+        // polling at once when the server says it is busy, rather than adding to the load.
+        isFatal: (error) => error instanceof SymqslApiError && error.status === 429,
+      },
+    );
+  } catch (error) {
+    if (!(error instanceof SymqslApiError && error.status === 429)) throw error;
+    report(
+      `The server is busy (too many lookups), so the claim's progress cannot be checked now; the claim itself ` +
+        `was sent. Check later with: ${CLI} lookup ${callsign}`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (listed) {
+    report(
+      `The server's lookup now lists this account for ${callsign}. (A server could say so falsely; you can check ` +
+        "the account's metadata on a node or explorer of your choice.)",
+    );
+    return;
+  }
+  report(
+    `WARNING: the claim is not listed after ${(CLAIM_WAIT_ATTEMPTS * CLAIM_WAIT_INTERVAL_MS) / 60_000} minutes. It may ` +
+      `still be on its way, or the node may have refused it — most often because the account has too little XYM ` +
+      `for the fee.` +
+      (truncated ? ' (The server says its list for this callsign is incomplete, which can also hide the claim.)' : '') +
+      `\nCheck later with: ${CLI} lookup ${callsign}\nIf it never appears, fund the account and claim again.`,
+  );
+  process.exitCode = 1;
 }
+
+/**
+ * How long `claim` waits for its claim to be listed: 6 x 20 s, about four blocks' time. Kept
+ * sparse because each poll spends the server's process-wide lookup budget (CALLSIGN_LOOKUP_PER_MINUTE).
+ */
+const CLAIM_WAIT_ATTEMPTS = 6;
+const CLAIM_WAIT_INTERVAL_MS = 20_000;
+/** A lookup that has not answered by then counts as "not yet", so a stalled server cannot hang the wait. */
+const CLAIM_WAIT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Lists the accounts claiming a callsign (a `/` designator is reduced to the base callsign first). */
 async function runLookup(positional: string[], flags: Record<string, string>): Promise<void> {
@@ -653,6 +756,21 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
     throw new Error(
       `QSL card ${aggregateTransactionHash} is "${card.state}", not approved — cannot export as ADIF yet`,
     );
+  }
+  const band = adifBandFor(card.data);
+  if (band === undefined) {
+    report(
+      `WARNING: BAND is left out: ${shownValue(card.data.band)} is not an ADIF band (such as 40m) or a frequency ` +
+        'that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.',
+    );
+  } else {
+    const frequencyBand = adifBandForFrequency(card.data.frequencyMhz);
+    if (frequencyBand !== undefined && frequencyBand !== band) {
+      report(
+        `WARNING: the card's band (${band}) and its frequency (${shownValue(card.data.frequencyMhz)} MHz, in ` +
+          `${frequencyBand}) disagree; your logging software may flag the record.`,
+      );
+    }
   }
   process.stdout.write(qslCardDataToAdifRecord(card.data));
 }
