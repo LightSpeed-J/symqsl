@@ -7,3 +7,5 @@ dist-cli/
 *.swp
 # Account registry SQLite file (ACCOUNT_REGISTRY_DB_PATH default, TODO-028) — local runtime state.
 data/
+# Signed submissions `create` saves before sending (deleted on success; signatures only, no keys).
+symqsl-submission-*.json

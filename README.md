@@ -18,7 +18,7 @@ npm run dev
 
 Once it is running, open http://localhost:3000/ in a browser for the read-only web page (look up QSL cards and list pending cards involving an address; it cannot create or approve). Disable it with `WEB_UI_ENABLED=false`.
 
-The default configuration connects to the SYMBOL **testnet**. Test XYM can be obtained from the [testnet faucet](https://testnet.symbol.tools). Mainnet is available only when chosen explicitly (point `SYMBOL_NODE_URL` at a mainnet node on the server, and pass `--network mainnet` to every CLI command); it spends real XYM and is experimental until the testnet end-to-end check ([TODO-002](todo/TODO.md)) is done. The CLI refuses to sign anything if the server's node is on a different network than the one you chose.
+The default configuration connects to the SYMBOL **testnet**. Test XYM can be obtained from the [testnet faucet](https://testnet.symbol.tools). Mainnet is available only when chosen explicitly (point `SYMBOL_NODE_URL` at a mainnet node on the server, and pass `--network mainnet` to every CLI command); it spends real XYM and stays experimental until the mainnet check ([TODO-050](todo/TODO.md)) is done. The full flow (callsign claim → `create --to-callsign` → `approve` → `get`) was checked end to end on testnet on 2026-11-15 ([TODO-002](todo/TODO.md)); one of the resulting cards: [A506CED4…73CC](https://testnet.symbol.fyi/transactions/A506CED4165ED3E9F6ED56EB2B2E66A6860E24EF0A58BDE35132B41DA75273CC). The CLI refuses to sign anything if the server's node is on a different network than the one you chose.
 
 ## Commands
 

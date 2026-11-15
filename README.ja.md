@@ -16,7 +16,7 @@ npm run dev
 
 起動後、ブラウザで http://localhost:3000/ を開くと、閲覧用のWebページ（QSLカードの参照と、このアドレスが関わる承認待ちの一覧。作成・承認はできません）が表示されます（`WEB_UI_ENABLED=false`で無効）。
 
-標準ではSYMBOL **テストネット**に接続します。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。メインネットは、明示的に指定した場合に限り使えます（サーバーの`SYMBOL_NODE_URL`をメインネットのノードにし、CLIの各コマンドに`--network mainnet`を付けます）。実際の価値を持つXYMを使うため、テストネットでのエンドツーエンドの確認（[TODO-002](todo/TODO.md)）が済むまでは試験的な扱いです。サーバーのノードのネットワークが、指定したネットワークと違う場合、CLIは何も署名しません。
+標準ではSYMBOL **テストネット**に接続します。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。メインネットは、明示的に指定した場合に限り使えます（サーバーの`SYMBOL_NODE_URL`をメインネットのノードにし、CLIの各コマンドに`--network mainnet`を付けます）。実際の価値を持つXYMを使うため、メインネットでの確認（[TODO-050](todo/TODO.md)）が済むまでは試験的な扱いです。テストネットでは、2026-11-15にコールサインの申告→`create --to-callsign`→`approve`→`get`の一連の流れを確認しました（[TODO-002](todo/TODO.md)）。確定したカードの一つ: [A506CED4…73CC](https://testnet.symbol.fyi/transactions/A506CED4165ED3E9F6ED56EB2B2E66A6860E24EF0A58BDE35132B41DA75273CC)。サーバーのノードのネットワークが、指定したネットワークと違う場合、CLIは何も署名しません。
 
 ## コマンド
 
