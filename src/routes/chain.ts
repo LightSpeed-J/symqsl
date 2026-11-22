@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { clientKey } from '../auth/clientKey.js';
+import { clientKey, reserveKey } from '../auth/clientKey.js';
 import { RateLimitError } from '../auth/errors.js';
+import type { FairShareRateLimiter } from '../auth/fairShareLimiter.js';
 import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
 import { normalizeAddressHex } from '../symbol/address.js';
 import { getCurrencyBalance, getTransactionStatusView } from '../symbol/chainReads.js';
@@ -27,7 +28,7 @@ function nodeError(error: unknown, notFound: string): unknown {
  */
 export function createChainRouter(deps: {
   readRateLimiter: FixedWindowRateLimiter;
-  readGlobalRateLimiter: FixedWindowRateLimiter;
+  readGlobalRateLimiter: FairShareRateLimiter;
   /** Overridable so tests can answer without a Symbol node. */
   getStatus?: typeof getTransactionStatusView;
   getBalance?: typeof getCurrencyBalance;
@@ -41,7 +42,7 @@ export function createChainRouter(deps: {
       if (!deps.readRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const { hash } = req.params;
       if (!/^[0-9a-fA-F]{64}$/.test(hash)) throw new ValidationError('hash must be a 64-character hex string');
-      if (!deps.readGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.readGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       res.json(await getStatus(hash));
     } catch (error) {
       next(nodeError(error, 'the node does not know this transaction (yet)'));
@@ -55,7 +56,7 @@ export function createChainRouter(deps: {
       if (normalizeAddressHex(address) === undefined) {
         throw new ValidationError('address must be a 39-character base32 or 48-character hex address');
       }
-      if (!deps.readGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.readGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       res.json(await getBalance(address));
     } catch (error) {
       next(nodeError(error, 'the node does not know this account'));

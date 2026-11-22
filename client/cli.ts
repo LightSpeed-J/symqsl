@@ -1,12 +1,19 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
 import { NetworkTimestamp } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
-import { approvalNoticeLines, pendingDeadlineUtc, type QsoSummary } from './approvalNotice.js';
+import {
+  approvalNoticeLines,
+  issuerGetCommand,
+  pendingDeadlineUtc,
+  suggestedCheckTimes,
+  type QsoSummary,
+} from './approvalNotice.js';
 import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js';
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
@@ -52,6 +59,8 @@ import {
 } from './submissionFile.js';
 import { keyComesFromEnvironment, readPrivateKey } from './keyInput.js';
 import { mainnetAccountDecision } from './signingAccount.js';
+import { checkRemindersIcs } from './calendar.js';
+import { loadOutbox, outboxPath, prunable, recordSentCard, removeFromOutbox, type CardState } from './outbox.js';
 import { pollUntil } from './pollUntil.js';
 import {
   assertServerNetwork,
@@ -82,7 +91,7 @@ const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' :
 const DEFAULT_SERVER_URL = 'http://localhost:3000';
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = new Set(['yes', 'accept-unverified']);
+const BOOLEAN_FLAGS = new Set(['yes', 'accept-unverified', 'prune']);
 
 /**
  * The Symbol network to sign for: `--network`, else `SYMQSL_NETWORK`, else testnet. Mainnet spends
@@ -360,6 +369,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   // the aggregate's relay then fails, only these exact signed payloads can complete the card without
   // a new bond (TODO-036). They hold signatures, not keys. Kept after the relay too (see reportSent).
   const submissionFile = flags['submission-file'] ?? defaultSubmissionFileName(aggregate.hash);
+  assertIcsFileUsable(flags.ics);
   try {
     // 'wx': never overwrite (or follow a symlink to) an existing file, which may be another card's
     // still-needed submission.
@@ -406,6 +416,7 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   }
   reportSent(result, aggregate.hash, approvalDeadlineUtc, submissionFile);
   reportApprovalNotice(aggregate.hash, approvalDeadlineUtc, serverUrl, network, qslData);
+  afterSend(aggregate.hash, approvalDeadlineUtc, serverUrl, network, flags.ics, qslData.toCallsign);
   // Only now, with the card sent and reported, does the user's acceptance of a resolved key count
   // (TOFU). A failure here must never look like a failed send — re-running create would lock a
   // second bond for the same QSO.
@@ -445,6 +456,7 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
     throw new Error('resubmit requires exactly one <submission file> (as saved by create)');
   }
   const saved = parseSavedSubmission(readFileSync(submissionFile, 'utf8'), submissionFile);
+  assertIcsFileUsable(flags.ics);
   const { submission } = saved;
   if (flags.network !== undefined && selectNetwork(flags) !== saved.network) {
     throw new Error(`${submissionFile} was signed for ${saved.network}, not ${flags.network}`);
@@ -473,6 +485,149 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
   }
   reportSent(result, submission.aggregateTransactionHash, saved.approvalDeadlineUtc, submissionFile);
   reportApprovalNotice(submission.aggregateTransactionHash, saved.approvalDeadlineUtc, serverUrl, saved.network);
+  afterSend(submission.aggregateTransactionHash, saved.approvalDeadlineUtc, serverUrl, saved.network, flags.ics);
+}
+
+/**
+ * After a card is sent and reported: records it in the outbox (TODO-059) and, with `--ics`, writes
+ * calendar reminders for the check times (TODO-060 (4)). Neither may look like a failed send — a
+ * re-run would lock a second bond for the same QSO — so a failure here only warns.
+ */
+function afterSend(
+  cardId: string,
+  approvalDeadlineUtc: string,
+  serverUrl: string,
+  network: SymbolNetwork,
+  icsFile: string | undefined,
+  toCallsign?: string,
+): void {
+  const sentAt = new Date();
+  let path = 'your outbox';
+  try {
+    path = outboxPath(network);
+    recordSentCard(path, { id: cardId, approvalDeadlineUtc, sentAtUtc: sentAt.toISOString(), toCallsign });
+    report(
+      `Recorded in your outbox (${path}); list your sent cards and their states with: ${CLI} outbox${networkFlag(network)}`,
+    );
+  } catch (error) {
+    report(
+      `WARNING: the card WAS sent (see above), but it could not be recorded in ${path}: ` +
+        `${error instanceof Error ? error.message : String(error)}. Do not run create again for this QSO; keep its ID.`,
+    );
+  }
+  if (icsFile === undefined) return;
+  try {
+    const deadline = new Date(approvalDeadlineUtc);
+    const command = issuerGetCommand({
+      aggregateTransactionHash: cardId,
+      serverUrl,
+      defaultServerUrl: DEFAULT_SERVER_URL,
+      network,
+      cli: CLI,
+    });
+    const ics = checkRemindersIcs({
+      cardId,
+      approvalDeadline: deadline,
+      checkTimes: suggestedCheckTimes(sentAt, deadline),
+      getCommand: command,
+      now: sentAt,
+    });
+    // 'wx': never overwrite (or follow a symlink to) an existing file.
+    writeFileSync(icsFile, ics, { mode: 0o600, flag: 'wx' });
+    report(`Calendar reminders for the check times were written to ${icsFile}.`);
+  } catch (error) {
+    report(
+      `WARNING: the card WAS sent (see above), but the reminders could not be written to ${icsFile} (it must not ` +
+        `already exist): ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * Refuses an `--ics` file that could not be written after the send (it already exists, or its folder
+ * doesn't), so the user learns it before the bond is locked rather than in a warning afterwards.
+ * The 'wx' write stays the real guard.
+ */
+function assertIcsFileUsable(icsFile: string | undefined): void {
+  if (icsFile === undefined) return;
+  // lstat, not exists: a dangling symlink there would also make the 'wx' write fail after the send.
+  if (pathTaken(icsFile)) {
+    throw new Error(`--ics ${icsFile} already exists; choose a new file name. Nothing was sent.`);
+  }
+  if (!existsSync(dirname(resolve(icsFile)))) {
+    throw new Error(`The folder for --ics ${icsFile} does not exist. Nothing was sent.`);
+  }
+}
+
+/** Whether anything — a file, a folder, or a symlink, even a dangling one — is at `path`. */
+function pathTaken(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/** ` --network mainnet` for mainnet, else nothing (testnet is the default). */
+function networkFlag(network: SymbolNetwork): string {
+  return network === 'mainnet' ? ' --network mainnet' : '';
+}
+
+/**
+ * Lists the cards recorded in the outbox with their current state, deadline and when to check next
+ * (TODO-059); `--prune` drops the settled ones (approved, or past the deadline and no longer awaiting
+ * approval). The states come from the server: a card a hostile server calls approved is only
+ * dropped from the list — `get` through another server can still check it.
+ */
+async function runOutbox(flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const network = selectNetwork(flags);
+  assertServerNetwork(await getNetworkParams(serverUrl), network);
+  const path = outboxPath(network);
+  const entries = loadOutbox(path);
+  const now = new Date();
+  const rows = [];
+  const pruned = new Set<string>();
+  for (const entry of entries) {
+    let state: CardState;
+    try {
+      const card = await getQslCard(serverUrl, entry.id);
+      state =
+        card.state === 'awaiting_approval' || card.state === 'approved' || card.state === 'rejected_or_expired'
+          ? card.state
+          : 'unknown';
+    } catch (error) {
+      state = error instanceof SymqslApiError && error.status === 404 ? 'not_found' : 'unknown';
+    }
+    const deadline = new Date(entry.approvalDeadlineUtc);
+    const nextCheck = suggestedCheckTimes(new Date(entry.sentAtUtc), deadline).find(
+      (time) => time.getTime() > now.getTime(),
+    );
+    rows.push({
+      id: entry.id,
+      ...(entry.toCallsign ? { toCallsign: entry.toCallsign } : {}),
+      state,
+      approvalDeadlineUtc: entry.approvalDeadlineUtc,
+      ...(state === 'awaiting_approval' && nextCheck ? { nextCheckUtc: nextCheck.toISOString() } : {}),
+    });
+    if (flags.prune === 'true' && prunable(entry, state, now)) pruned.add(entry.id);
+  }
+  console.log(displaySafe(JSON.stringify(rows, null, 2)));
+  if (entries.length === 0) report(`No cards recorded in ${path}.`);
+  report('The states are what the server reports; "not_found" may also mean the card has not reached the node yet.');
+  if (flags.prune === 'true') {
+    removeFromOutbox(path, pruned);
+    report(`Removed ${pruned.size} settled card(s) from ${path}${pruned.size > 0 ? ':' : '.'}`);
+    for (const id of pruned) report(`  ${id}`);
+    if (pruned.size > 0) {
+      report(
+        'A server could falsely report a card approved: if in doubt, check it through another server or a block ' +
+          `explorer (${CLI} get <ID> --server <another server>${networkFlag(network)}).`,
+      );
+    }
+  }
 }
 
 /**
@@ -964,6 +1119,12 @@ async function main(): Promise<void> {
   if (flags.yes !== undefined && command !== 'approve' && command !== 'claim') {
     throw new Error('--yes is only valid for approve and claim (create always enforces its spending limits)');
   }
+  if (flags.ics !== undefined && command !== 'create' && command !== 'resubmit') {
+    throw new Error('--ics is only valid for create and resubmit');
+  }
+  if (flags.prune !== undefined && command !== 'outbox') {
+    throw new Error('--prune is only valid for outbox');
+  }
   if (flags['expect-account'] !== undefined && command !== 'create') {
     throw new Error('--expect-account is only valid for create');
   }
@@ -988,6 +1149,8 @@ async function main(): Promise<void> {
       return runClaim(positional, flags);
     case 'lookup':
       return runLookup(positional, flags);
+    case 'outbox':
+      return runOutbox(flags);
     default:
       console.error(
         'Usage:\n' +
@@ -996,8 +1159,9 @@ async function main(): Promise<void> {
           '      [--key-env NAME] [--server <url>]\n' +
           '      [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
           '      [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
-          '      [--submission-file <path>] [--expect-account <address>]\n' +
-          `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>]\n` +
+          '      [--submission-file <path>] [--expect-account <address>] [--ics <file.ics>]\n' +
+          `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>] [--ics <file.ics>]\n` +
+          `  ${CLI} outbox [--prune] [--server <url>]\n` +
           `  ${CLI} approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n` +
           `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
           `  ${CLI} register [--key-env NAME] [--server <url>]\n` +
@@ -1009,6 +1173,9 @@ async function main(): Promise<void> {
           '\nAfter sending, `create` prints a request to forward to the contacted station (card ID, deadline,\n' +
           'approve command) and when to check on the card. The card expires, and its bond is forfeited, unless\n' +
           'it is approved before the deadline; `get` shows the deadline while the card awaits approval.\n' +
+          '\n`create` and `resubmit` record each sent card in your outbox; `outbox` shows their states and when\n' +
+          'to check them, `outbox --prune` drops the approved and expired ones. --ics writes calendar reminders\n' +
+          'for the two check times.\n' +
           '\n`create` saves the signed submission (signatures only, no keys) before sending it and keeps it:\n' +
           'a reply from the server proves nothing. If the card is not on the chain (the relay failed after the\n' +
           'hash lock was locked), `resubmit <file>` completes it without a new bond (until 1h before the\n' +

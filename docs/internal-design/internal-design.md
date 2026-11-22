@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.18.0 |
+| バージョン | 0.20.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
@@ -47,11 +47,12 @@ src/
     headerParser.ts          固定サブセットのSignature-Input/Signature/Content-Digestパーサー
     nonceCache.ts            リプレイ防止用ノンスキャッシュ（インメモリ）
     rateLimiter.ts           固定ウィンドウのレート制限
+    fairShareLimiter.ts      サーバー全体の1分あたりの上限の公平な配分（TODO-062。§7.5）
     requestVerifier.ts        署名検証4ステップのオーケストレーション
     middleware.ts             Express用ミドルウェアファクトリ
     accountRegistry.ts        アカウントレジストリ（node:sqlite）
     errors.ts                 AuthenticationError（401）/RateLimitError（429）
-    clientKey.ts              接続元ごとのレート制限・同時実行数の上限のキー（IPv4のアドレス、またはIPv6の/64。§7.5）
+    clientKey.ts              接続元ごとのレート制限・同時実行数の上限のキー（IPv4のアドレス、またはIPv6の/64）と、サーバー全体の上限の予約の単位（IPv4のアドレス、またはIPv6の/48）。§7.5
     requestContext.ts          Express.Requestの型拡張（rawBody、auth）
 
 client/
@@ -59,6 +60,9 @@ client/
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
   apiClient.ts            symqsl APIへのfetchラッパー（時間制限と応答の大きさの上限。§3）
+  outbox.ts               送ったカードの手元の記録（TODO-059。§6.9）
+  calendar.ts             確かめる日時の予定のファイル（.ics）の作成（純粋関数。TODO-060 (4)）
+  ownerOnlyFile.ts        手元の記録のファイルの安全な読み書き（knownCallsigns.ts・outbox.tsが共有）
   chainStatus.ts          残高が費用に足りるかの確認と、アナウンスしたトランザクションの状態の解釈（純粋関数。TODO-058）
   approvalNotice.ts       カードの送信の後に表示する、相手局への依頼文と確かめる日時（純粋関数。§6.9参照）
   callsignResolution.ts    コールサインの自己申告の一覧の確かめ直しと、宛先の解決（§6.8参照）
@@ -216,7 +220,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 `GET /qsl/pending`（[外部設計書 3.9節](../external-design/external-design.md#39-get-qslpending--自分宛ての承認待ちqslカードの一覧)）に対応する（TODO-040）。`restClient.listPartialTransactions`でノードの`/transactions/partial?address=…&pageSize=20&pageNumber=…&order=desc`を、最大3ページ取得する（ページが20件に満たなければそこで止める）。各要素の`meta.hash`（64桁の16進数のものだけ）について、`getPendingQslCard`を5件ずつ`Promise.allSettled`で並行して呼び、成功したものだけを返す（ノードが`pageSize`を守らなくても、1ページあたり20件で打ち切る）。QSLカードの形でないもの（`NotAQslCardError`）とプールから消えたもの（404）は黙って読み飛ばし、それ以外の理由で取得に失敗したものは読み飛ばしたうえで`truncated: true`にする（そのカードが自局宛てだった可能性を否定できないため）。3ページ目も20件で埋まっていた場合も`truncated: true`を返す。
 
-ルートは、接続元IP単位の`FixedWindowRateLimiter`（`PENDING_LIST_PER_IP_PER_MINUTE`、既定5回/分）、サーバー全体の`FixedWindowRateLimiter`（`PENDING_LIST_PER_MINUTE`、既定20回/分）、`ConcurrencyLimiter`（全体4件、接続元IPあたり1件、超過時は503）で負荷を抑える。順序は、接続元IP単位の上限、`address`の形式の検証、同時実行の枠の確保、全体の上限の消費である（全体の上限は枠の中で消費するため、不正な`address`のリクエストと503になるリクエストは消費しない。接続元IP単位の上限を全体の上限より十分小さくして、1つの接続元が全体の枠を使い切れないようにする。TODO-043）。接続元のキーは`clientKey(req)`（§7.5）で、リバースプロキシの配下では`TRUST_PROXY`（Expressの`trust proxy`）の設定が必要である。`/pending`のルートは、`/:hash`より前に登録する（後に登録すると`pending`がハッシュとして扱われるため）。
+ルートは、接続元IP単位の`FixedWindowRateLimiter`（`PENDING_LIST_PER_IP_PER_MINUTE`、既定5回/分）、サーバー全体の`FairShareRateLimiter`（`PENDING_LIST_PER_MINUTE`、既定20回/分。§7.5）、`ConcurrencyLimiter`（全体4件、接続元IPあたり1件、超過時は503）で負荷を抑える。順序は、接続元IP単位の上限、`address`の形式の検証、同時実行の枠の確保、全体の上限の消費である（全体の上限は枠の中で消費するため、不正な`address`のリクエストと503になるリクエストは消費しない。接続元IP単位の上限を全体の上限より十分小さくして、1つの接続元が全体の枠を使い切れないようにする。TODO-043）。接続元のキーは`clientKey(req)`（§7.5）で、リバースプロキシの配下では`TRUST_PROXY`（Expressの`trust proxy`）の設定が必要である。`/pending`のルートは、`/:hash`より前に登録する（後に登録すると`pending`がハッシュとして扱われるため）。
 
 CLIの`pending`コマンドは、公開鍵からアドレスを導出してこのエンドポイントを呼ぶ。返ってきた各カードに`approve`と同じ検証（`verifyPendingQslCard`と`decodeQslMessageStrict`）を行い、通過したものだけを、発行局のアドレス・承認期限・QSO内容とともに表示する。通過しないものは承認できない旨を表示し、`truncated`の場合は一覧が不完全でありうる旨を警告する。自局が発行したカード（署名者が自局）は表示しない。発行局やサーバーが制御できる文字列を含むため、出力は標準出力・標準エラー出力とも`displaySafe`を通す。
 
@@ -239,6 +243,9 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 
 - `create`・`resubmit`は、サーバーの`202`の後、`reportSent`で結果（標準出力のJSON。サーバーの応答を含むため`displaySafe`でエスケープする）を出す。サーバーが報告したカードのIDが手元で署名したものと違えば警告し、手元のIDを使うよう案内する。署名済みの申請のファイル（`symqsl-submission-<ID>.json`）は削除せず、別のサーバーまたはブロックエクスプローラーでカードが承認済みと確認できるか承認期限が過ぎるまで残すよう、また`get`でカードが見つからなければ`resubmit`で新たなハッシュロック無しに完了できることを、標準エラー出力に出す。`202`は、サーバーがアグリゲートを実際にアナウンスしたことを証明しないためである（故障した、または悪意のあるサーバーがハッシュロックだけをアナウンスしてアグリゲートを捨てた場合、ファイルが無いと別のサーバーから保証金を救えない。security-critic、G6のレビュー、2026-11-15、Medium）。`get`は、状態が`approved`で、IDが16進数64桁で、既定の名前（`symqsl-submission-`に大文字のIDの先頭16桁）の保存ファイルがカレントディレクトリにある場合に、このサーバーは承認済みと答えているので、そのことを別のサーバーまたはブロックエクスプローラーで確かめた後なら、そのファイルを削除してよい旨を出す（悪意のあるサーバーは、捨てたカードについても承認済みと偽って答えうるため。security-critic、G6のレビューのラウンド2）。その後、標準エラー出力に`approvalNoticeLines`の行を出す（`report`でエスケープする）。内容: (1) 期限までに承認されなければ失効し没収されること、承認待ちの一覧は取りこぼしがありうるため頼らないこと、(2) 相手局へそのまま送れる英文の依頼文（ネットワーク、UTCの承認期限〔分まで〕、`create`ではQSOの要約〔`toCallsign de fromCallsign`・日時・バンド・モード。どれかが英数字と`/:.+_-`だけの40文字以内でなければ出さない〕、カードのID、承認の準備の手順〔READMEの「Asked to approve a card?」の節、`APPROVE_GUIDE`〕、`npm run client -- approve <ID>`〔その節の手順に合わせたリポジトリの複製での形。共有できるサーバーなら`--server <URL>`と「自分のサーバーの起動は不要」の一文、メインネットなら`--network mainnet`を付ける。TODO-052が済むまで素の`npx symqsl`は示さない〕、最初に秘密鍵を尋ねられるが手元から出ないこと、承認に費用もXYMも要らないこと〔カードの宛先のアカウントに資金があれば、先に移すことを検討するよう促す。承認できるのは宛先のアカウントだけで、承認の時点で別のアカウントには切り替えられないため〕、案内のアドレスを自分で確かめること〔よく似た偽のリポジトリへの誘導への対策。リンクではなく、リポジトリのアドレスと節の名前で示す。security-criticの指摘〕、同じ交信で新しいIDを送ったら新しいほうだけを承認すること、承認しない場合は知らせてほしい旨）、(3) 確かめる日時と、発行局自身の`get`のコマンド（既定以外のサーバーなら`--server`、メインネットなら`--network mainnet`を付ける）、(4) 期限までは同じ交信のカードを作り直さないこと（相手局が承認しないと伝えた場合を除く）。
 - 確かめる日時（`suggestedCheckTimes`）は、送信の時刻と承認期限の中間と、期限の3時間前。後者が前者より前になる短い承認期限では、中間だけにする。
+- 送信の後（`afterSend`）、`create`・`resubmit`はカードのID・承認期限・送信の時刻・（`create`では）`toCallsign`を、手元の記録（`client/outbox.ts`、TODO-059）に加える。既定の場所は`$XDG_CONFIG_HOME/symqsl/outbox-<network>.json`（`SYMQSL_OUTBOX_FILE`を設定した場合は、その値の末尾に`.<network>`を付けたファイル）。読み書きは、`knownCallsigns.ts`と共通の`client/ownerOnlyFile.ts`で行う（シンボリックリンク、自分以外の所有、他者が書き込めるファイルやフォルダーを拒否し、開いた記述子で確かめ、書き込みは一時ファイルの改名で所有者だけにする）。同じIDは置き換える（`resubmit`。`resubmit`はコールサインを知らないため、`create`が記録した`toCallsign`を引き継ぐ）。`toCallsign`は英大文字・数字・`/`の32文字以内のものだけを記録する。記録や、`--ics`のファイルの書き出しに失敗しても警告だけにする（失敗に見えると、`create`をやり直して2つ目のハッシュロックを預けてしまうため）。
+- `outbox`は、記録したカードごとに`GET /qsl/:hash`で状態を読み（`404`は`not_found`、その他の失敗は`unknown`）、承認期限と、承認待ちなら次に確かめる日時を、`displaySafe`でエスケープしたJSONで出す。`--prune`は、承認済みのカードと、承認期限を過ぎて`rejected_or_expired`か`not_found`のカードを記録から消す（`prunable`）。消す直前にファイルを読み直し、判定したIDだけを除く（`removeFromOutbox`。同時に動いた`create`が記録したカードを失わないため）。消したIDを表示し、別のサーバーかブロックエクスプローラーで確かめるよう案内する（状態はサーバーの報告であり、悪意のあるサーバーは「承認済み」と偽りうるため。security-criticの指摘）。記録は、時刻を`toISOString()`の形に直してから、読み戻せる形かを確かめ、そうでなければ記録しない（1件の不正な記録で、記録全体が読めなくならないため）。
+- `--ics <ファイル>`（`create`・`resubmit`）は、送る前に、そのファイルが既に無いことと、フォルダーがあることを確かめる（書けないことが、ハッシュロックを預けた後の警告で初めて分からないように）。送信の後、確かめる日時ごとに15分の予定を書いたiCalendarのファイルを、`wx`（既存のファイルを上書きせず、シンボリックリンクをたどらない）で書き出す（`client/calendar.ts`の純粋関数`checkRemindersIcs`、TODO-060 (4)）。予定の説明には、承認期限と、確かめるコマンド（`issuerGetCommand`。依頼文の日時の行と同じもの）を書く。入れるのはASCIIだけで、RFC 5545のTEXTのエスケープと75オクテットの折り返しを行う。
 - 依頼文は相手局のシェルに貼り付けられるものなので、サーバーのURLは`shareableServerUrl`を通ったものだけを載せる。条件は、`http:`・`https:`で、利用者名・パスワード・クエリ・フラグメントが無く、元の文字列が`PLAIN_SERVER_URL`（ホストは英数字・`.`・`-`か角括弧のIPv6、任意のポート、パスは英数字と`.`・`_`・`~`・`/`・`-`だけ）に合うこと（シェルが解釈する文字や改行を含まない）、かつ発行局の手元や構内のアドレスでないこと（最善の判定: `localhost`〔末尾の`.`も含む〕、`.localhost`・`.local`・`.lan`・`.internal`・`.home.arpa`で終わる名前、ドットの無い名前、`0.*`・`10.*`・`100.64〜127.*`・`127.*`・`169.254.*`・`172.16〜31.*`・`192.168.*`・`224.*`以上〔マルチキャスト・予約・ブロードキャスト〕、`::`で始まるIPv6〔ループバック・IPv4射影等〕・`64:ff9b:`〔NAT64〕・マルチキャスト・リンクローカル・サイトローカル・ユニークローカル）。IPv6のアドレスを含むURLは、角括弧がzshでグロブとして扱われるため、単一引用符で囲んで示す（許す文字に`'`は含まれない）。満たさない場合は、依頼文のコマンドに`--server`を付けない（security-criticの指摘）。相手局は、READMEの節の手順で自分のパソコンにサーバーを動かし、CLIの既定の`http://localhost:3000`で承認する（どのサーバーも同じチェーンにつながるため。公開テストネットサーバーはまだ無い、TODO-031の(c)）。発行局には、サーバーを依頼に含めなかった旨を案内する。発行局自身の`get`のコマンドでは、手元のアドレスはそのまま示すが、安全な文字でないURLは`<the server you used>`とする。
 - カードのIDが16進数64桁でない場合は、依頼文を出さない（`create`ではありえず、`resubmit`はファイルの読み込みで拒否する。念のための防御）。`resubmit`のファイルの読み込み（`parseSavedSubmission`）は、2つのハッシュが16進数64桁であることと、承認期限が日時として読めることも確かめる。承認期限が日時として読めない場合は、その文字列を示さず（「作成時に表示された期限」とする）、確かめる日時も出さない。
 - `get`（`--format json`）は、状態が`awaiting_approval`のとき、`GET /network/params`と`GET /qsl/:hash/pending`を読み、承認期限を`serverReportedApprovalDeadlineUtc`として出力に加え、標準エラー出力に「この日時を過ぎると、表示にかかわらず確定しない。信頼すべきは`create`が送信時に表示した期限」の旨を出す。期限の値はサーバーが報告したもので、表示にだけ使う（署名には使わない。項目名でもそれを示す）。ネットワークの時刻の起点はネットワークごとに違うため、変換は純粋関数`pendingDeadlineUtc`で行い、サーバーのネットワークが`--network`（既定はテストネット）と違う場合（付けるべき`--network`を示す）、期限が20桁以下の10進数でない場合、日時にできない値の場合、読み取りに失敗した場合は、期限を出さずに理由を出す（`get`自体は失敗させない）。`get`の出力のJSONは、`pending`と同じく`displaySafe`でエスケープする（発行局が書いた内容を寛容に復号したものを含むため）。`displaySafe`はU+FFFFを超える文字（国旗の絵文字のタグ文字等）をサロゲートペアの`\uXXXX`2つで書くため、エスケープした後もJSONとして読める（qa-criticの指摘で、`\u{…}`の形から改めた。`web/display.js`も同じ）。
@@ -278,11 +285,13 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 `createChallenge`は呼び出しのたびに、期限切れかつ未消費のチャレンジ行を機会的に削除する（`DELETE FROM registration_challenges WHERE consumed_at IS NULL AND expires_at < ?`）。期限切れチャレンジは仕様上二度と確定できないため純粋な残骸であり、他に削除する仕組みが無いと、`POST /accounts`への継続的なリクエストがこのテーブル（＝SQLiteファイル）をプロセス再起動をまたいで無制限に肥大化させてしまう（`security-critic`初回レビュー、TODO-028ラウンド1、High）。バックグラウンドジョブは持たず、書き込みの起点である`createChallenge`自身に組み込むことでタイマー管理を避けている。
 
-### 7.5 レート制限（`src/auth/rateLimiter.ts`）
+### 7.5 レート制限（`src/auth/rateLimiter.ts`・`fairShareLimiter.ts`・`clientKey.ts`）
 
 固定60秒ウィンドウのカウンタ（`FixedWindowRateLimiter`）。署名検証済みなら署名者の`keyid`、そうでなければ接続元をキーにする。`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`で1つのインスタンス（予算、`RATE_LIMIT_FREE_PER_MINUTE`）を共有する。これに加えて、署名付きのリクエストはすべて、接続元IP単位の別のインスタンス（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`、既定10回/分）でも制限する（ミドルウェアが、署名の検証より先に確かめる。§7.6）。新しい署名の鍵は費用をかけずに作れるため、`keyid`単位の予算だけでは1つの接続元からの量を抑えられないためである（security-critic、G6のレビュー、2026-11-15、High）。
 
 接続元ごとの制限（レート制限・同時実行数の上限のすべて）のキーは、`src/auth/clientKey.ts`の`clientKey(req)`が`req.ip`から求める。IPv4ならそのアドレス、IPv6ならアドレスの上位64ビット（`xxxx:xxxx:xxxx:xxxx::/64`の形。`::`の省略と埋め込みのIPv4の末尾を展開してから切り出す）、IPv4射影アドレスは表記（`::ffff:a.b.c.d`、`0:0:0:0:0:ffff:1.2.3.4`、`::ffff:0102:0304`等）を問わずそのIPv4のアドレス、ゾーンID（`%`以降）は除く。`req.ip`が無ければ`unknown`。`req.ip`がIPアドレスでなければ、その文字列をそのままキーにし、`[rate-limit] client address "…" is not an IP address; check TRUST_PROXY`という警告をプロセスにつき一度だけログに出す（`TRUST_PROXY`が実際より多い段数を信頼しているか、アプリのポートにプロキシを経ずに届き、偽りの`X-Forwarded-For`が使われた場合にしか起こらないため）。IPv6では1つの利用者に/64がまるごと割り当てられることが多く、アドレス単位では、アドレスを替えるだけで新しい枠を得られるためである（security-critic、G6のレビューのラウンド2、Medium）。`POST /accounts`（登録・確認の両方）は別のインスタンスで接続元をキーにして制限する（チャレンジテーブルの肥大化・Ed25519検証コストの両方を防ぐため。当初`POST /accounts/:challengeId/confirm`にはこのガードが無く、`POST /accounts`とインスタンスも共有していなかった＝実質無制限だった箇所を`security-critic`初回レビューで指摘され是正、TODO-028ラウンド1、High/Low）。`free`ティアしか存在しない現時点では、ティアごとの上限差は実装していない。このほかのレート制限のインスタンス（`READS_PER_IP_PER_MINUTE`、`QSL_CREATIONS_PER_MINUTE`、`QSL_APPROVALS_PER_MINUTE`、`GET /qsl/pending`・`/callsigns`の各上限）は§6の各節を参照。`checkAndConsume`は期限切れウィンドウのエントリを掃除する（`NonceCache`と同様のsweep-on-access。掃除しないと、送信元を使い捨てられる攻撃者が異なるキーを送り続けるだけでプロセスのメモリを無制限に消費できてしまう。`security-critic`初回レビュー、TODO-028ラウンド1、Medium）が、`NonceCache`とは異なり**毎回ではなく最大でも`windowMs`に1回**に絞っている（`lastSweptAtMs`で直近の掃除時刻を記録）。`NonceCache`の掃除対象は「整形が正しく・時刻窓内で・実際に有効な署名を持つ」リクエストのみが辿り着く`record()`で増えるため増加速度に自然な歯止めがあるのに対し、このレート制限は生のHTTPリクエストなら誰でも（未認証なら接続元単位で）到達するため歯止めが無い。毎呼び出しで全件走査する実装にすると、多数の異なる送信元IPを使うだけでリクエストごとのコストがO(現在のマップサイズ)まで膨らみ、「無制限のメモリ消費」という元の問題を「イベントループを専有するO(n²)のDoS」という質的に悪化した問題に置き換えてしまう（`security-critic`ラウンド2レビューで指摘・是正、TODO-028）。
+
+**サーバー全体の上限（`src/auth/fairShareLimiter.ts`、TODO-062）**: サーバー全体の1分あたりの上限（`READS_PER_MINUTE`・`QSL_CREATIONS_PER_MINUTE`・`QSL_APPROVALS_PER_MINUTE`・`PENDING_LIST_PER_MINUTE`・`CALLSIGN_LOOKUP_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_MINUTE`）は、すべて`FairShareRateLimiter`（`src/app.ts`の`serverWideBudget`で作る）で、`checkAndConsume(reserveKey(req))`で消費する。固定60秒ウィンドウで、上限`L`のうち先頭の`L - floor(L/2)`回は先着順で受け付ける。それを超えた分（予約、`floor(L/2)`回）は、そのウィンドウで受け付けた回数が`RESERVE_CAP`（2）未満の単位だけが使える。単位（`reserveKey`、`src/auth/clientKey.ts`）は、IPv4ならそのアドレス、IPv6なら`clientKey`の/64の上位48ビット（`xxxx:xxxx:xxxx::/48`）である。/48はトンネルブローカー等で安く得られるIPv6の割り当ての単位のため、その中の/64はすべて同じ単位として数える。回数は受け付けた要求についてだけ記録し、ウィンドウの切り替えで全て消すため、記憶する項目は上限`L`を超えない。新しい署名の鍵は費用をかけずに作れるため、署名付きの要求の全体の上限も、`keyid`ではなく接続元で数える。残るリスクと、既定値ごとの使い切るのに要る単位の数は、[技術者向けの文書](../technical-guide/technical-guide.md)§2.3と[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)に書く。上限が3以下だと予約が1以下になるため、`src/config.ts`は起動時に警告する。
 
 ### 7.6 段階的導入（`AUTH_MODE`、`src/auth/middleware.ts`）
 
@@ -376,3 +385,5 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.17.2 | 2026-11-15 | 公開前のレビュー（G4・G6）のラウンド3の指摘への対応を反映。§6.2の2: 使われなくなった`BusyError`の記述を、内側の`tryRun`の結果を外側の結果として返し、どちらかが`undefined`なら503にする、に修正。§7.5: IPv4射影アドレスは表記を問わずIPv4として扱うこと、`req.ip`がIPアドレスでない場合の扱いと一度だけの警告を追記 |
 | 0.17.3 | 2026-11-22 | 公開前の小さな修正（バッチA）を反映。§3: 厳密な復号で必須項目の空の値を拒否（TODO-035 (7)）、CLIのエラー出力の`displaySafeLine`（TODO-035 (5)）。§9: テストが手元の`.env`を読まないこと（TODO-056）と、`src/app.test.ts`の固定の待ち時間の除去（TODO-035 (3)） |
 | 0.18.0 | 2026-11-22 | TODO-058: §1に`src/routes/chain.ts`・`src/symbol/chainReads.ts`・`client/chainStatus.ts`を追加。§6.8に、`claim`の状態の追跡と拒否の理由の表示、`create`・`claim`の残高の確認、メインネットで環境変数の鍵を使う`create`の確認、`--to-callsign`の食い違いの事前の確認、`resubmit`・`register`のアドレスの表示、`--expect-account`、新しい読み取りのサーバー側の処理を追記 |
+| 0.19.0 | 2026-11-22 | §6.9: 送ったカードの手元の記録と`outbox`（TODO-059）、`--ics`（TODO-060 (4)）、`client/ownerOnlyFile.ts`を追記。§1に`outbox.ts`・`calendar.ts`・`ownerOnlyFile.ts`を追加 |
+| 0.20.0 | 2026-11-22 | TODO-062: §1に`fairShareLimiter.ts`と`clientKey.ts`の予約の単位を追加。§7.5にサーバー全体の上限の公平な配分（`FairShareRateLimiter`・`reserveKey`）を追記。§6.7の全体の上限の記述を更新 |

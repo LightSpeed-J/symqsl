@@ -216,8 +216,15 @@ export function approvalNoticeLines(input: ApprovalNoticeInput): string[] {
   return lines;
 }
 
+/** The issuer's own command to check the card (as the notice prints it; also used for `.ics` reminders). */
+export function issuerGetCommand(
+  input: Pick<ApprovalNoticeInput, 'aggregateTransactionHash' | 'serverUrl' | 'defaultServerUrl' | 'network' | 'cli'>,
+): string {
+  return `${input.cli} get ${input.aggregateTransactionHash.toUpperCase()}${ownServerFlags(input)}`;
+}
+
 /** The flags the issuer's own `get` needs to reach the same server on the same network. */
-function ownServerFlags(input: ApprovalNoticeInput): string {
+function ownServerFlags(input: Pick<ApprovalNoticeInput, 'serverUrl' | 'defaultServerUrl' | 'network'>): string {
   let flags = '';
   if (input.serverUrl !== input.defaultServerUrl) {
     const url = plainServerUrl(input.serverUrl);

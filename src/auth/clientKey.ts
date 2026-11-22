@@ -32,6 +32,17 @@ export function clientKeyForAddress(address: string | undefined): string {
   return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
+/**
+ * The unit a server-wide budget's reserve is shared by (TODO-062): the IPv4 address (as
+ * {@link clientKey}), or the /48 prefix of an IPv6 address. A /48 is the cheapest IPv6 allocation
+ * to obtain (tunnel brokers hand them out), so all the /64s inside one count as one unit.
+ */
+export function reserveKey(req: Pick<Request, 'ip'>): string {
+  const source = clientKey(req);
+  if (!source.endsWith('::/64')) return source;
+  return `${source.slice(0, -'::/64'.length).split(':').slice(0, 3).join(':')}::/48`;
+}
+
 let warned = false;
 function warnOnce(message: string): void {
   if (warned) return;

@@ -1,7 +1,8 @@
 import type { RequestHandler } from 'express';
-import { clientKey } from '../auth/clientKey.js';
+import { clientKey, reserveKey } from '../auth/clientKey.js';
 import { Router } from 'express';
 import { RateLimitError } from '../auth/errors.js';
+import type { FairShareRateLimiter } from '../auth/fairShareLimiter.js';
 import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
 import {
   assertCallsignClaimShape,
@@ -28,7 +29,7 @@ export function createCallsignsRouter(deps: {
    * Process-wide per-minute budget for `POST /callsigns/claims`, consumed only by submissions that
    * pass the shape check (so junk can't spend it), before the fresh fee/time node requests.
    */
-  claimGlobalRateLimiter: FixedWindowRateLimiter;
+  claimGlobalRateLimiter: FairShareRateLimiter;
   /**
    * IP-keyed budget for `POST /callsigns/claims`, checked first: a valid claim costs nothing to
    * make (fresh keys need no funds), so without it one caller could keep the global budget at zero.
@@ -41,7 +42,7 @@ export function createCallsignsRouter(deps: {
   /** IP-keyed budget for `GET /callsigns/:callsign` (each call costs up to 11 node requests). */
   lookupRateLimiter: FixedWindowRateLimiter;
   /** Process-wide per-minute budget for `GET /callsigns/:callsign`, across all callers. */
-  lookupGlobalRateLimiter: FixedWindowRateLimiter;
+  lookupGlobalRateLimiter: FairShareRateLimiter;
 }): Router {
   const router = Router();
   const networkContext = deps.claimContextProvider ?? currentClaimNetworkContext;
@@ -56,7 +57,7 @@ export function createCallsignsRouter(deps: {
       // Shape first, against cached network values only: a malformed or foreign submission costs
       // no node request and no share of the global budget.
       const checked = assertCallsignClaimShape(payloadJson, await networkContext(), req.auth?.keyid);
-      if (!deps.claimGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.claimGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       const claim = assertClaimFeeAndDeadline(checked, await timingContext());
       await relay(payloadJson);
       res.status(202).json({ ...claim, state: 'announced' });
@@ -79,7 +80,7 @@ export function createCallsignsRouter(deps: {
         throw new ValidationError('callsign must be 3-16 ASCII letters and digits, with both (no "/" designators)');
       }
       // The global budget only after validation, so malformed requests can't spend it.
-      if (!deps.lookupGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.lookupGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       res.json(await lookup(callsign));
     } catch (error) {
       next(error);

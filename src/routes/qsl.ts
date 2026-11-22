@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express';
-import { clientKey } from '../auth/clientKey.js';
+import { clientKey, reserveKey } from '../auth/clientKey.js';
 import { Router } from 'express';
 import {
   approveQslCard,
@@ -14,6 +14,7 @@ import type { ApproveQslCardResult } from '../qsl/types.js';
 import type { ConcurrencyLimiter } from './concurrencyLimiter.js';
 import { verifyEd25519 } from '../auth/ed25519.js';
 import { RateLimitError } from '../auth/errors.js';
+import type { FairShareRateLimiter } from '../auth/fairShareLimiter.js';
 import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
 import { ConflictError, ServiceUnavailableError } from './httpErrors.js';
 import {
@@ -39,12 +40,12 @@ export function createQslRouter(deps: {
    * Process-wide per-minute budgets for `POST /qsl` and `POST /qsl/:hash/approve`, spent only by
    * submissions that passed every check needing no per-request node query.
    */
-  qslCreationGlobalRateLimiter: FixedWindowRateLimiter;
-  qslApprovalGlobalRateLimiter: FixedWindowRateLimiter;
+  qslCreationGlobalRateLimiter: FairShareRateLimiter;
+  qslApprovalGlobalRateLimiter: FairShareRateLimiter;
   /** IP-keyed budget for the unauthenticated single-card reads (`GET /qsl/:hash`, `GET /qsl/:hash/pending`). */
   readRateLimiter: FixedWindowRateLimiter;
   /** Process-wide per-minute budget for the same reads, spent only by a well-formed hash. */
-  readGlobalRateLimiter: FixedWindowRateLimiter;
+  readGlobalRateLimiter: FairShareRateLimiter;
   /** Overridable so tests can exercise POST /qsl validation without a Symbol node. */
   submissionContextProvider?: () => Promise<SubmissionContext>;
   /** Overridable so tests can hold a relay in flight without a Symbol node. */
@@ -55,7 +56,7 @@ export function createQslRouter(deps: {
    */
   pendingListRateLimiter: FixedWindowRateLimiter;
   /** Process-wide per-minute budget for `GET /qsl/pending`, across all callers. */
-  pendingListGlobalRateLimiter: FixedWindowRateLimiter;
+  pendingListGlobalRateLimiter: FairShareRateLimiter;
   /** Caps concurrent `GET /qsl/pending` calls, in total and per caller IP. */
   pendingListLimiter: ConcurrencyLimiter;
 }): Router {
@@ -84,7 +85,7 @@ export function createQslRouter(deps: {
           if (inFlightHashLocks.has(hashLockKey)) {
             throw new ConflictError('This QSL card submission is already being processed');
           }
-          if (!deps.qslCreationGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+          if (!deps.qslCreationGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
         },
       });
 
@@ -134,7 +135,7 @@ export function createQslRouter(deps: {
       if (req.auth && cosignature.signerPublicKey.toLowerCase() !== req.auth.keyid.toLowerCase()) {
         throw new ValidationError('cosignature was not signed by the authenticated request signer');
       }
-      if (!deps.qslApprovalGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.qslApprovalGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       await approveQslCard(cosignature);
       const result: ApproveQslCardResult = { aggregateTransactionHash: hash, state: 'cosignature_submitted' };
       res.status(202).json(result);
@@ -157,7 +158,7 @@ export function createQslRouter(deps: {
       // callers and per caller — like POST /qsl's confirmation waits (security-critic, TODO-040). The
       // global budget is spent only once a slot is held, so a refused (503) call does not spend it.
       const outcome = await deps.pendingListLimiter.tryRun(callerKey, () => {
-        if (!deps.pendingListGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+        if (!deps.pendingListGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
         return listPendingQslCards(address);
       });
       if (!outcome) {
@@ -176,7 +177,7 @@ export function createQslRouter(deps: {
     try {
       if (!deps.readRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const hash = requireHexKey(req.params.hash, 'hash');
-      if (!deps.readGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.readGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       res.json(await getPendingQslCard(hash));
     } catch (error) {
       next(error);
@@ -187,7 +188,7 @@ export function createQslRouter(deps: {
     try {
       if (!deps.readRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const hash = requireHexKey(req.params.hash, 'hash');
-      if (!deps.readGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!deps.readGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       const card = await getQslCard(hash);
       res.json(card);
     } catch (error) {

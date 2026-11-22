@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.14.0 (2026-11-22) |
+| Translated from | [`external-design.md`](external-design.md) version 0.14.1 (2026-11-22) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -230,13 +230,7 @@ In addition, if a request with the same `hashLockTransactionHash` is re-sent whi
 
 **Residual risk**: an attacker with five accounts with distinct signers and five source IPs can occupy all server-wide slots (at default settings) with two each. Each account needs enough balance for the node to accept its hash lock (the hash lock amount plus fees). If the hash lock confirms, the fee is paid and the hash lock amount stays locked until the aggregate confirms. On the other hand, a hash lock that satisfies item 9 but does not confirm within 60 seconds (for example under network congestion) can hold a slot for up to 60 seconds without paying any fee. How often this can happen has not been measured on testnet.
 
-**Residual risk (the server-wide budgets are first-come)**: every server-wide per-minute budget is spent first-come, first-served. Each is larger than the per-source limit, so a handful of source addresses (IPv4 addresses or IPv6 /64s) can use it up every minute; meanwhile, genuine requests on that server get `429`.
-
-- The cheapest is the unauthenticated read budget `READS_PER_MINUTE` (default 600 per minute): about 10 sources each sending up to the per-source `READS_PER_IP_PER_MINUTE` (default 60 per minute) use it up without any key. Meanwhile `GET /qsl/:hash/pending` and `GET /network/params` also get `429`, so neither `approve` nor `create` can start on that server.
-- The acceptance budgets (`QSL_CREATIONS_PER_MINUTE`, and §3.4's `QSL_APPROVALS_PER_MINUTE`) are spent by requests that pass the first stage (for §3.4, the signature check), and such requests can be made for free with throwaway keys.
-- The same applies to §3.9's `PENDING_LIST_PER_MINUTE` (default 20 per minute; 5 per source), §3.11's `CALLSIGN_LOOKUP_PER_MINUTE` and §3.10's `CALLSIGN_CLAIMS_PER_MINUTE`.
-
-Also, the per-source limits group IPv6 by /64, so someone holding a /56 or /48 prefix gets many per-source budgets (a limit that also groups by /56 or /48 is part of TODO-062). The impact is on availability only (a `429` from a server-wide budget comes before any hash lock is announced). This must be addressed ([TODO-062](../../todo/TODO.md)) before running an internet-facing server (such as the public testnet server, TODO-031 (c)). Until then, an approving station can approve through another server or a server it runs locally (both reach the same chain).
+**Fair sharing of the server-wide budgets, and the residual risk**: the server-wide per-minute budgets (`READS_PER_MINUTE`, `QSL_CREATIONS_PER_MINUTE`, `QSL_APPROVALS_PER_MINUTE`, `PENDING_LIST_PER_MINUTE`, `CALLSIGN_LOOKUP_PER_MINUTE`, `CALLSIGN_CLAIMS_PER_MINUTE`) are shared fairly (2026-11-22, TODO-062). Half of each budget (rounded in favour of first-come) is first-come; the rest is a reserve that only a "unit" (an IPv4 address, or an IPv6 /48 — every /64 inside a /48 is the same unit) with fewer than 2 requests so far this minute may use. So when a few sources use up the first-come half, a unit that had not been sending still gets up to 2 requests per minute through for that budget. But while the first-come half is used up, each unit gets only 2 requests (CGNAT users sharing one IPv4 address, and IPv6 users of a provider that hands out /56s or /64s from the same /48, such as mobile carriers, share one unit) per budget per minute; commands that use the same budget three times or more, such as `get` (4 reads for a pending card) or `approve` right after `pending`, may get `429` and should be retried after a minute. Residual risk: draining the reserve as well takes half as many distinct units (IPv4 addresses or IPv6 /48s) as the reserve holds. At the defaults that is about 150 for `READS_PER_MINUTE` (600), 15 for `QSL_APPROVALS_PER_MINUTE` (60) and `CALLSIGN_LOOKUP_PER_MINUTE` (60), 8 for `QSL_CREATIONS_PER_MINUTE` (30) and `CALLSIGN_CLAIMS_PER_MINUTE` (30), and 5 for `PENDING_LIST_PER_MINUTE` (20), besides the few sources that use up the first-come half. The counts reset every minute, so the same set of units can be used again every minute. An attacker using Tor exit nodes (about a thousand), cheap proxy pools, or a large IPv6 prefix such as a /32 can still affect availability (the `429` comes before any hash lock is announced, so no funds are lost). The fair sharing relies on `req.ip` being right (`TRUST_PROXY` matching the real number of proxies, and the app port not reachable around the proxy): misconfigured, a forged `X-Forwarded-For` voids it and can also use up another user's reserve share by claiming their address. A limit of 3 or less leaves a reserve of 1 or 0, which is nearly first-come again (the server warns at startup). An approving station can then still approve through another server or a server it runs locally (both reach the same chain).
 
 **Response (202 Accepted)**
 
@@ -295,7 +289,7 @@ The authentication headers of §1.1 are mandatory in the `AUTH_MODE=required` ph
 2. `signature` is a valid Ed25519 signature by `signerPublicKey` over `parentHash` (32 bytes).
 3. Only when the §1.1 request signature has been verified: `signerPublicKey` equals the request signature's `keyid`.
 
-Only a request that passes these spends from the server-wide per-minute budget (`QSL_APPROVALS_PER_MINUTE`, default 60; beyond it, `429`; for the residual risk of this budget being first-come, see §3.3). Only the four fields above are relayed to the node (anything else in the request is not).
+Only a request that passes these spends from the server-wide per-minute budget (`QSL_APPROVALS_PER_MINUTE`, default 60; beyond it, `429`; for how this budget is shared and its residual risk, see §3.3). Only the four fields above are relayed to the node (anything else in the request is not).
 
 **Response (202 Accepted)**
 

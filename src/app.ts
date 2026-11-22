@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { clientKey } from './auth/clientKey.js';
+import { clientKey, reserveKey } from './auth/clientKey.js';
+import { FairShareRateLimiter } from './auth/fairShareLimiter.js';
 import express, { type ErrorRequestHandler } from 'express';
 import { createAccountRegistry } from './auth/accountRegistry.js';
 import { RateLimitError } from './auth/errors.js';
@@ -65,6 +66,15 @@ export interface CreateAppOverrides {
   webUiEnabled?: boolean;
 }
 
+/**
+ * A process-wide per-minute budget, shared fairly (TODO-062): half is first-come, the other half is
+ * held for IPv4 addresses and IPv6 /48s that have made few requests this minute, so a few sources
+ * can't use it all up.
+ */
+function serverWideBudget(limit: number): FairShareRateLimiter {
+  return new FairShareRateLimiter(limit);
+}
+
 export function createApp(overrides: CreateAppOverrides = {}) {
   const authMode = overrides.authMode ?? config.authMode;
   const replayWindowSeconds = overrides.authReplayWindowSeconds ?? config.authReplayWindowSeconds;
@@ -93,7 +103,7 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   });
   // One per-IP budget for the unauthenticated single reads, each one Symbol node request.
   const readRateLimiter = new FixedWindowRateLimiter(overrides.readsPerIpPerMinute ?? config.readsPerIpPerMinute);
-  const readGlobalRateLimiter = new FixedWindowRateLimiter(overrides.readsPerMinute ?? config.readsPerMinute);
+  const readGlobalRateLimiter = serverWideBudget(overrides.readsPerMinute ?? config.readsPerMinute);
 
   const app = express();
   // On every response, not just the web page's: a JSON error echoing issuer- or caller-supplied text
@@ -134,7 +144,7 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   app.get('/network/params', async (req, res, next) => {
     try {
       if (!readRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
-      if (!readGlobalRateLimiter.checkAndConsume('global')) throw new RateLimitError();
+      if (!readGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       res.json(await getNetworkParams());
     } catch (error) {
       next(error);
@@ -153,12 +163,8 @@ export function createApp(overrides: CreateAppOverrides = {}) {
         overrides.maxConcurrentQslCreations ?? config.maxConcurrentQslCreations,
         overrides.maxConcurrentQslCreationsPerIp ?? config.maxConcurrentQslCreationsPerIp,
       ),
-      qslCreationGlobalRateLimiter: new FixedWindowRateLimiter(
-        overrides.qslCreationsPerMinute ?? config.qslCreationsPerMinute,
-      ),
-      qslApprovalGlobalRateLimiter: new FixedWindowRateLimiter(
-        overrides.qslApprovalsPerMinute ?? config.qslApprovalsPerMinute,
-      ),
+      qslCreationGlobalRateLimiter: serverWideBudget(overrides.qslCreationsPerMinute ?? config.qslCreationsPerMinute),
+      qslApprovalGlobalRateLimiter: serverWideBudget(overrides.qslApprovalsPerMinute ?? config.qslApprovalsPerMinute),
       readRateLimiter,
       readGlobalRateLimiter,
       submissionContextProvider: overrides.submissionContextProvider,
@@ -167,9 +173,7 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       pendingListRateLimiter: new FixedWindowRateLimiter(
         overrides.pendingListPerIpPerMinute ?? config.pendingListPerIpPerMinute,
       ),
-      pendingListGlobalRateLimiter: new FixedWindowRateLimiter(
-        overrides.pendingListPerMinute ?? config.pendingListPerMinute,
-      ),
+      pendingListGlobalRateLimiter: serverWideBudget(overrides.pendingListPerMinute ?? config.pendingListPerMinute),
       pendingListLimiter: new ConcurrencyLimiter(4, 1),
     }),
   );
@@ -192,14 +196,10 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       claimRateLimiter: new FixedWindowRateLimiter(
         overrides.callsignClaimsPerIpPerMinute ?? config.callsignClaimsPerIpPerMinute,
       ),
-      claimGlobalRateLimiter: new FixedWindowRateLimiter(
-        overrides.callsignClaimsPerMinute ?? config.callsignClaimsPerMinute,
-      ),
+      claimGlobalRateLimiter: serverWideBudget(overrides.callsignClaimsPerMinute ?? config.callsignClaimsPerMinute),
       // Its own budgets, like GET /qsl/pending's: each lookup fans out to several node requests.
       lookupRateLimiter: new FixedWindowRateLimiter(rateLimitPerMinute),
-      lookupGlobalRateLimiter: new FixedWindowRateLimiter(
-        overrides.callsignLookupPerMinute ?? config.callsignLookupPerMinute,
-      ),
+      lookupGlobalRateLimiter: serverWideBudget(overrides.callsignLookupPerMinute ?? config.callsignLookupPerMinute),
     }),
   );
 

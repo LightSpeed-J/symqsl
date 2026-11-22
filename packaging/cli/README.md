@@ -44,7 +44,10 @@ variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDE
 
 A card must be approved by the contacted station within about 47 hours, or it expires and the issuer's hash lock
 bond (usually 10 XYM) is forfeited. After sending, `create` prints a request ready to forward to the contacted station
-and when to check on the card; `get` shows the deadline while the card awaits approval.
+and when to check on the card; `get` shows the deadline while the card awaits approval. Sent cards are recorded
+locally: `outbox` lists them with their state and next check time (`outbox --prune` drops settled ones and names
+them; states are what the server reports, so check doubtful ones through another server or a block explorer), and
+`create --ics <file>` writes the check times as calendar events.
 
 Every command signs for the SYMBOL testnet unless `--network mainnet` is given (mainnet is experimental and spends
 real XYM). See the [project README](https://github.com/LightSpeed-J/symqsl#readme) for the full description, spending

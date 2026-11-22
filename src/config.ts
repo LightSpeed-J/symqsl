@@ -98,6 +98,21 @@ export const config = {
   webUiEnabled: booleanEnv('WEB_UI_ENABLED', true),
 };
 
+// A server-wide budget of 3 or less leaves a reserve of 1 or 0 (src/auth/fairShareLimiter.ts),
+// so it is nearly first-come again and a single source can use it up (TODO-062).
+for (const [name, value] of [
+  ['READS_PER_MINUTE', config.readsPerMinute],
+  ['QSL_CREATIONS_PER_MINUTE', config.qslCreationsPerMinute],
+  ['QSL_APPROVALS_PER_MINUTE', config.qslApprovalsPerMinute],
+  ['PENDING_LIST_PER_MINUTE', config.pendingListPerMinute],
+  ['CALLSIGN_LOOKUP_PER_MINUTE', config.callsignLookupPerMinute],
+  ['CALLSIGN_CLAIMS_PER_MINUTE', config.callsignClaimsPerMinute],
+] as const) {
+  if (value <= 3) {
+    console.warn(`${name}=${value} leaves almost no reserve for light users; a single source can use it all up`);
+  }
+}
+
 // The CLI client refuses hash lock durations outside 1440-5760 blocks by default (risk R8 /
 // TODO-016, `client/spendingLimits.ts`), so a value outside that range here makes every `create`
 // fail client-side with an error that reads like a hostile server. Warn the operator at startup.

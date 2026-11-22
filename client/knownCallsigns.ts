@@ -1,26 +1,13 @@
-import { randomBytes } from 'node:crypto';
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
 import type { DirectoryNetwork } from '../src/directory/callsign.js';
+import { readOwnerOnlyFile, recordFilePath, writeOwnerOnlyFile } from './ownerOnlyFile.js';
 
 // The public keys this user has previously accepted for each callsign (trust on first use, design
 // study §3.6): a later resolution to a different key is refused (the user must check with the
 // station and pass it with --recipient-public-key), since a squatter's or a replaced claim looks
 // exactly like a genuine one. Public data only — no keys or secrets.
 //
-// The ownership/permission checks below rely on POSIX semantics; on Windows there is no
-// `process.getuid` and the mode bits mean little, so they only refuse symlinks there.
+// The file is read and written through `ownerOnlyFile.ts`: refused when others could have written or
+// swapped it, written atomically and owner-only.
 
 const FORMAT = 'symqsl-known-callsigns-v1';
 const PUBLIC_KEY_PATTERN = /^[0-9A-F]{64}$/;
@@ -31,33 +18,7 @@ const PUBLIC_KEY_PATTERN = /^[0-9A-F]{64}$/;
  * `$XDG_CONFIG_HOME/symqsl/known-callsigns-<network>.json` (`~/.config` when unset).
  */
 export function knownCallsignsPath(network: DirectoryNetwork): string {
-  const override = process.env.SYMQSL_KNOWN_CALLSIGNS_FILE;
-  if (override) return `${override}.${network}`;
-  // An empty XDG_CONFIG_HOME counts as unset, per the XDG spec.
-  const xdg = process.env.XDG_CONFIG_HOME;
-  const base = xdg !== undefined && xdg !== '' ? xdg : join(homedir(), '.config');
-  return join(base, 'symqsl', `known-callsigns-${network}.json`);
-}
-
-function assertSafeFolder(path: string): void {
-  let folder;
-  try {
-    folder = statSync(dirname(path));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; // created owner-only (0700) on write
-    throw error;
-  }
-  if (writableByOthers(folder)) {
-    throw new Error(`The folder of ${path} is writable by others or not owned by you; refusing to use it`);
-  }
-}
-
-function writableByOthers(stats: { uid: number; mode: number }): boolean {
-  // Windows reports writable files as 0o666 whatever their ACL, and has no getuid: checking there
-  // would refuse every file the CLI itself wrote.
-  if (process.platform === 'win32') return false;
-  const uid = process.getuid?.();
-  return (uid !== undefined && stats.uid !== uid) || (stats.mode & 0o022) !== 0;
+  return recordFilePath('SYMQSL_KNOWN_CALLSIGNS_FILE', 'known-callsigns', network);
 }
 
 /**
@@ -68,30 +29,8 @@ function writableByOthers(stats: { uid: number; mode: number }): boolean {
  * replaced between check and read.
  */
 export function loadKnownCallsigns(path: string): Map<string, string> {
-  let text: string;
-  let fd: number;
-  try {
-    // O_NOFOLLOW refuses a symlink (ELOOP); it is 0 where unsupported (Windows).
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
-      // Refuse an unsafe folder now, before anything is sent, rather than after the first write.
-      assertSafeFolder(path);
-      return new Map();
-    }
-    if (code === 'ELOOP') throw new Error(`${path} is a symbolic link; refusing to trust it`, { cause: error });
-    throw error;
-  }
-  try {
-    const stats = fstatSync(fd);
-    if (!stats.isFile() || writableByOthers(stats) || writableByOthers(statSync(dirname(path)))) {
-      throw new Error(`${path} (or its folder) is writable by others or not owned by you; refusing to trust it`);
-    }
-    text = readFileSync(fd, 'utf8');
-  } finally {
-    closeSync(fd);
-  }
+  const text = readOwnerOnlyFile(path);
+  if (text === undefined) return new Map();
   // Any JSON value: `?.` covers null, and a primitive simply has no `format` property.
   let parsed: { format?: unknown; callsigns?: unknown } | null;
   try {
@@ -119,12 +58,8 @@ export function loadKnownCallsigns(path: string): Map<string, string> {
 export function rememberCallsign(path: string, callsign: string, publicKey: string): void {
   const known = loadKnownCallsigns(path);
   known.set(callsign, publicKey.toUpperCase());
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const temporary = `${path}.${randomBytes(8).toString('hex')}.tmp`;
-  writeFileSync(
-    temporary,
+  writeOwnerOnlyFile(
+    path,
     `${JSON.stringify({ format: FORMAT, callsigns: Object.fromEntries([...known].sort()) }, null, 2)}\n`,
-    { mode: 0o600, flag: 'wx' },
   );
-  renameSync(temporary, path);
 }

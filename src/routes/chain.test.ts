@@ -104,3 +104,22 @@ describe('GET /balances/:address budget', () => {
     expect((await fetch(`${baseUrl}/balances/${ADDRESS}`)).status).toBe(200);
   });
 });
+
+describe('server-wide read budget shared fairly (TODO-062)', () => {
+  it('still serves a newcomer after a few sources have used up the shared part', async () => {
+    const baseUrl = await start({
+      trustProxy: 1,
+      readsPerIpPerMinute: 100,
+      readsPerMinute: 20,
+      getTransactionStatus: () => Promise.resolve({ hash: HASH, group: 'confirmed' as const }),
+    });
+    const from = (ip: string) =>
+      fetch(`${baseUrl}/transactions/${HASH}/status`, { headers: { 'X-Forwarded-For': ip } }).then((r) => r.status);
+    // Two sources hammer the server: they get the first-come half, then 429.
+    const attacker = [];
+    for (let i = 0; i < 30; i++) attacker.push(await from(`198.51.100.${i % 2}`));
+    expect(attacker.filter((status) => status === 200)).toHaveLength(10);
+    // Someone new still gets through, from the reserve.
+    expect(await from('203.0.113.9')).toBe(200);
+  });
+});
