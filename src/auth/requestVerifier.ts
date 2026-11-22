@@ -37,6 +37,8 @@ export type VerificationResult =
  */
 export function verifyRequestSignature(params: {
   method: string;
+  /** The authority this server answers to (`PUBLIC_AUTHORITY`, else the request's `Host`). */
+  authority: string | undefined;
   path: string;
   headers: RawSignatureHeaders;
   rawBody: Buffer;
@@ -52,6 +54,7 @@ export function verifyRequestSignature(params: {
   }
   if (!isWellFormedContentDigest(headers.contentDigest)) return { status: 'invalid' };
 
+  if (params.authority === undefined || params.authority === '') return { status: 'invalid' };
   const sigInput = parseSignatureInputHeader(headers.signatureInput);
   const sigBytes = parseSignatureHeader(headers.signature);
   if (!sigInput || !sigBytes) return { status: 'invalid' };
@@ -72,7 +75,13 @@ export function verifyRequestSignature(params: {
   if (!digestsMatch) return { status: 'invalid' };
 
   // 3. Ed25519 signature verifies against the signature base built from the covered components.
-  const base = buildSignatureBase({ method, path, contentDigest: headers.contentDigest, params: sigInput });
+  const base = buildSignatureBase({
+    method,
+    authority: params.authority,
+    path,
+    contentDigest: headers.contentDigest,
+    params: sigInput,
+  });
   if (!verifyEd25519(sigInput.keyid, new TextEncoder().encode(base), sigBytes)) return { status: 'invalid' };
 
   // 4. Only now — signature confirmed valid — record `(keyid, nonce)` as used.

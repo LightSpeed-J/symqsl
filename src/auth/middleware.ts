@@ -27,7 +27,18 @@ export function createRequireSignedRequest(opts: {
    */
   ipRateLimiter: FixedWindowRateLimiter;
   replayWindowSeconds: number;
+  /**
+   * The authority clients address this server by (`PUBLIC_AUTHORITY`, TODO-029). `from-host` or
+   * unset (observation mode only, enforced by config.ts) compares with the request's raw `Host`
+   * header — never `X-Forwarded-Host`.
+   */
+  publicAuthority?: string;
 }): RequestHandler {
+  // Same rule as config.ts, for anyone building the app directly: a server that requires signatures
+  // names itself (or says from-host explicitly), never silently trusting Host (TODO-029).
+  if (opts.authMode === 'required' && opts.publicAuthority === undefined) {
+    throw new Error('AUTH_MODE=required needs a public authority (or "from-host")');
+  }
   return (req, _res, next) => {
     // Charged first, before any digest or signature work: a request only ever spends its own
     // source's budget, and junk with a bad signature is limited too (security-critic, G6 round 2).
@@ -38,6 +49,10 @@ export function createRequireSignedRequest(opts: {
     }
     const result = verifyRequestSignature({
       method: req.method,
+      authority:
+        opts.publicAuthority === undefined || opts.publicAuthority === 'from-host'
+          ? req.header('host')
+          : opts.publicAuthority,
       path: req.originalUrl.split('?')[0],
       headers: {
         contentDigest: req.header('content-digest'),

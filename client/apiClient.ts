@@ -55,6 +55,14 @@ async function readBoundedText(response: Response, what: string): Promise<string
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
+/**
+ * Request-signature headers for a POST to `path` on `baseUrl`'s server, signed for that server's
+ * authority (TODO-029): the one place the client decides which server a signature is for.
+ */
+function signedPostHeaders(baseUrl: string, path: string, body: string, keyPair: KeyPair) {
+  return buildSignedHeaders({ method: 'POST', authority: new URL(baseUrl).host, path, body, keyPair });
+}
+
 export async function apiRequest<T>(
   baseUrl: string,
   path: string,
@@ -148,7 +156,7 @@ export function submitQslCard(
     aggregateTransactionHash: input.aggregateTransactionHash,
     hashLockTransactionHash: input.hashLockTransactionHash,
   });
-  const headers = buildSignedHeaders({ method: 'POST', path: '/qsl', body, keyPair });
+  const headers = signedPostHeaders(baseUrl, '/qsl', body, keyPair);
   return apiRequest(baseUrl, '/qsl', { method: 'POST', body, headers }, QSL_SUBMIT_TIMEOUT_MS);
 }
 
@@ -162,7 +170,7 @@ export function submitApproval(
 ): Promise<void> {
   const path = `/qsl/${aggregateTransactionHash}/approve`;
   const body = JSON.stringify({ cosignature });
-  const headers = buildSignedHeaders({ method: 'POST', path, body, keyPair });
+  const headers = signedPostHeaders(baseUrl, path, body, keyPair);
   return apiRequest(baseUrl, path, { method: 'POST', body, headers });
 }
 
@@ -256,7 +264,7 @@ export function submitCallsignClaim(
   keyPair: KeyPair,
 ): Promise<SubmitCallsignClaimResult> {
   const body = JSON.stringify({ signedClaimPayload: JSON.parse(signedClaimPayload) as SignedPayloadJson });
-  const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/claims', body, keyPair });
+  const headers = signedPostHeaders(baseUrl, '/callsigns/claims', body, keyPair);
   return apiRequest(baseUrl, '/callsigns/claims', { method: 'POST', body, headers });
 }
 
@@ -287,7 +295,7 @@ export function submitAttestation(
   keyPair: KeyPair,
 ): Promise<SubmitDirectoryTransactionResult> {
   const body = JSON.stringify({ signedAttestationPayload: JSON.parse(signedAttestationPayload) as SignedPayloadJson });
-  const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/attestations', body, keyPair });
+  const headers = signedPostHeaders(baseUrl, '/callsigns/attestations', body, keyPair);
   return apiRequest(baseUrl, '/callsigns/attestations', { method: 'POST', body, headers });
 }
 
@@ -298,7 +306,7 @@ export function submitRevocation(
   keyPair: KeyPair,
 ): Promise<SubmitDirectoryTransactionResult> {
   const body = JSON.stringify({ signedRevocationPayload: JSON.parse(signedRevocationPayload) as SignedPayloadJson });
-  const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/revocations', body, keyPair });
+  const headers = signedPostHeaders(baseUrl, '/callsigns/revocations', body, keyPair);
   return apiRequest(baseUrl, '/callsigns/revocations', { method: 'POST', body, headers });
 }
 

@@ -14,6 +14,7 @@ function generateKeyPair() {
 
 interface Fixture {
   method: string;
+  authority: string;
   path: string;
   rawBody: Buffer;
   headers: RawSignatureHeaders;
@@ -31,11 +32,13 @@ function buildValidRequest(overrides: Partial<{ created: number; nonce: string }
     keyid,
     alg: 'ed25519' as const,
   };
-  const base = buildSignatureBase({ method, path, contentDigest, params });
+  const authority = 'symqsl.test';
+  const base = buildSignatureBase({ method, authority, path, contentDigest, params });
   const signature = cryptoSign(null, Buffer.from(base), privateKey);
 
   return {
     method,
+    authority,
     path,
     rawBody,
     headers: {
@@ -135,5 +138,39 @@ describe('verifyRequestSignature', () => {
       replayWindowSeconds: 60,
     });
     expect(result.status).toBe('invalid');
+  });
+});
+
+describe('verifyRequestSignature @authority (TODO-029)', () => {
+  it('rejects a request signed for another server, or with no authority to compare', () => {
+    const req = buildValidRequest();
+    expect(
+      verifyRequestSignature({
+        ...req,
+        authority: 'other.example',
+        nonceCache: new NonceCache(60_000),
+        replayWindowSeconds: 60,
+      }).status,
+    ).toBe('invalid');
+    expect(
+      verifyRequestSignature({
+        ...req,
+        authority: undefined,
+        nonceCache: new NonceCache(60_000),
+        replayWindowSeconds: 60,
+      }).status,
+    ).toBe('invalid');
+  });
+
+  it('accepts the same authority with a different case or a default port', () => {
+    const req = buildValidRequest();
+    expect(
+      verifyRequestSignature({
+        ...req,
+        authority: 'SYMQSL.test:443',
+        nonceCache: new NonceCache(60_000),
+        replayWindowSeconds: 60,
+      }).status,
+    ).toBe('valid');
   });
 });

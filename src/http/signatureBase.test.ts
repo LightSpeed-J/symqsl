@@ -11,7 +11,7 @@ describe('formatSignatureInputValue', () => {
     });
 
     expect(value).toBe(
-      '("@method" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2";keyid="a1b2";alg="ed25519"',
+      '("@method" "@authority" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2";keyid="a1b2";alg="ed25519"',
     );
   });
 });
@@ -20,6 +20,7 @@ describe('buildSignatureBase', () => {
   it('produces the exact multi-line signature base for fixed inputs', () => {
     const base = buildSignatureBase({
       method: 'POST',
+      authority: 'Symqsl.Example:443',
       path: '/qsl',
       contentDigest: 'sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:',
       params: { created: 1789306000, nonce: 'pXV8b3G2', keyid: 'a1b2', alg: 'ed25519' },
@@ -28,9 +29,10 @@ describe('buildSignatureBase', () => {
     expect(base).toBe(
       [
         '"@method": POST',
+        '"@authority": symqsl.example',
         '"@path": /qsl',
         '"content-digest": sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:',
-        '"@signature-params": ("@method" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2";keyid="a1b2";alg="ed25519"',
+        '"@signature-params": ("@method" "@authority" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2";keyid="a1b2";alg="ed25519"',
       ].join('\n'),
     );
   });
@@ -38,6 +40,7 @@ describe('buildSignatureBase', () => {
   it('has no trailing newline', () => {
     const base = buildSignatureBase({
       method: 'POST',
+      authority: 'localhost:3000',
       path: '/qsl/abc/approve',
       contentDigest: 'sha-256=:AAAA:',
       params: { created: 1, nonce: 'n', keyid: 'k', alg: 'ed25519' },

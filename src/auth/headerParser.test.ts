@@ -5,7 +5,7 @@ const VALID_KEYID = 'a1b2'.repeat(16); // 64 hex chars
 
 describe('parseSignatureInputHeader', () => {
   it('parses the exact example format from external-design.md §1.1', () => {
-    const value = `sig1=("@method" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2";keyid="${VALID_KEYID}";alg="ed25519"`;
+    const value = `sig1=("@method" "@authority" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2";keyid="${VALID_KEYID}";alg="ed25519"`;
 
     expect(parseSignatureInputHeader(value)).toEqual({
       created: 1789306000,
@@ -16,7 +16,7 @@ describe('parseSignatureInputHeader', () => {
   });
 
   it('lowercases the keyid', () => {
-    const value = `sig1=("@method" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID.toUpperCase()}";alg="ed25519"`;
+    const value = `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID.toUpperCase()}";alg="ed25519"`;
     expect(parseSignatureInputHeader(value)?.keyid).toBe(VALID_KEYID);
   });
 
@@ -33,21 +33,27 @@ describe('parseSignatureInputHeader', () => {
     ['missing component', `sig1=("@method" "@path");created=1;nonce="n";keyid="${VALID_KEYID}";alg="ed25519"`],
     [
       'non-numeric created',
-      `sig1=("@method" "@path" "content-digest");created=abc;nonce="n";keyid="${VALID_KEYID}";alg="ed25519"`,
+      `sig1=("@method" "@authority" "@path" "content-digest");created=abc;nonce="n";keyid="${VALID_KEYID}";alg="ed25519"`,
     ],
-    ['non-hex keyid', `sig1=("@method" "@path" "content-digest");created=1;nonce="n";keyid="zz";alg="ed25519"`],
-    ['short keyid', `sig1=("@method" "@path" "content-digest");created=1;nonce="n";keyid="a1b2";alg="ed25519"`],
+    [
+      'non-hex keyid',
+      `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="n";keyid="zz";alg="ed25519"`,
+    ],
+    [
+      'short keyid',
+      `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="n";keyid="a1b2";alg="ed25519"`,
+    ],
     [
       'wrong alg',
-      `sig1=("@method" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID}";alg="ed25519-legacy"`,
+      `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID}";alg="ed25519-legacy"`,
     ],
     [
       'missing quotes around nonce',
-      `sig1=("@method" "@path" "content-digest");created=1;nonce=n;keyid="${VALID_KEYID}";alg="ed25519"`,
+      `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce=n;keyid="${VALID_KEYID}";alg="ed25519"`,
     ],
     [
       'wrong label',
-      `sig2=("@method" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID}";alg="ed25519"`,
+      `sig2=("@method" "@authority" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID}";alg="ed25519"`,
     ],
   ])('rejects: %s', (_name, value) => {
     expect(parseSignatureInputHeader(value)).toBeNull();

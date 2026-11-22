@@ -5,7 +5,7 @@
 // Replacing it with a general library is tracked separately (todo/TODO.md TODO-025).
 
 const SIGNATURE_INPUT_PATTERN =
-  /^sig1=\("@method" "@path" "content-digest"\);created=(\d+);nonce="([A-Za-z0-9+/=]+)";keyid="([0-9a-fA-F]{64})";alg="ed25519"$/;
+  /^sig1=\("@method" "@authority" "@path" "content-digest"\);created=(\d+);nonce="([A-Za-z0-9+/=]+)";keyid="([0-9a-fA-F]{64})";alg="ed25519"$/;
 const SIGNATURE_PATTERN = /^sig1=:([A-Za-z0-9+/=]+):$/;
 const CONTENT_DIGEST_PATTERN = /^sha-256=:([A-Za-z0-9+/=]+):$/;
 

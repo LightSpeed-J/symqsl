@@ -68,6 +68,8 @@ export interface CreateAppOverrides {
   /** Tests only: replace the Symbol-node reads behind GET /transactions/:hash/status and GET /balances/:address. */
   getTransactionStatus?: typeof getTransactionStatusView;
   getCurrencyBalance?: typeof getCurrencyBalance;
+  /** Tests only: the authority signed requests must name (see config.publicAuthority). */
+  publicAuthority?: string;
   webUiEnabled?: boolean;
 }
 
@@ -105,6 +107,7 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       overrides.signedRequestsPerIpPerMinute ?? config.signedRequestsPerIpPerMinute,
     ),
     replayWindowSeconds,
+    publicAuthority: overrides.publicAuthority ?? config.publicAuthority,
   });
   // One per-IP budget for the unauthenticated single reads, each one Symbol node request.
   const readRateLimiter = new FixedWindowRateLimiter(overrides.readsPerIpPerMinute ?? config.readsPerIpPerMinute);

@@ -133,7 +133,7 @@ describe('POST /callsigns/claims', () => {
   });
 
   it('requires a request signature in AUTH_MODE=required', async () => {
-    const baseUrl = await start({ authMode: 'required', claimContextProvider: context });
+    const baseUrl = await start({ authMode: 'required', publicAuthority: 'from-host', claimContextProvider: context });
     const response = await fetch(`${baseUrl}/callsigns/claims`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

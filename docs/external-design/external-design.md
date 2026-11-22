@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.15.0 |
+| バージョン | 0.16.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
@@ -26,7 +26,7 @@
 | ヘッダー | 説明 |
 |---|---|
 | `Content-Digest` | RFC 9530準拠。リクエストボディのSHA-256ダイジェスト（`sha-256=:<base64>:`形式） |
-| `Signature-Input` | RFC 9421準拠。署名対象コンポーネント（`@method`・`@path`・`content-digest`）と、`created`（署名時刻、UNIX秒）・`nonce`（リプレイ防止用の一意値）・`keyid`（署名者のSYMBOL公開鍵、64桁hex）・`alg="ed25519"`を含む |
+| `Signature-Input` | RFC 9421準拠。署名対象コンポーネント（`@method`・`@authority`・`@path`・`content-digest`）と、`created`（署名時刻、UNIX秒）・`nonce`（リプレイ防止用の一意値）・`keyid`（署名者のSYMBOL公開鍵、64桁hex）・`alg="ed25519"`を含む |
 | `Signature` | RFC 9421準拠。上記コンポーネントから構築した正規化文字列に対するEd25519署名（base64） |
 
 **リクエスト例**
@@ -34,7 +34,7 @@
 ```http
 POST /qsl HTTP/1.1
 Content-Digest: sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:
-Signature-Input: sig1=("@method" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2...";keyid="a1b2...（64桁hex）";alg="ed25519"
+Signature-Input: sig1=("@method" "@authority" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2...";keyid="a1b2...（64桁hex）";alg="ed25519"
 Signature: sig1=:<base64署名>:
 ```
 
@@ -42,7 +42,7 @@ Signature: sig1=:<base64署名>:
 
 1. `created`が許容窓（既定±60秒、`AUTH_REPLAY_WINDOW_SECONDS`）内であること
 2. `Content-Digest`ヘッダーの値が実際の受信ボディのSHA-256と一致すること
-3. 署名対象コンポーネントから構築した正規化文字列に対し、`keyid`が示す公開鍵で署名が検証できること
+3. 署名対象コンポーネントから構築した正規化文字列に対し、`keyid`が示す公開鍵で署名が検証できること。署名対象は`@method`・`@authority`・`@path`・`content-digest`の4つで、この順に固定する。`@authority`はサーバーのホストとポート（英小文字にし、既定のポート80・443は省く）であり、クライアントは接続先のURLのものを、サーバーは環境変数`PUBLIC_AUTHORITY`（未設定ならリクエストの`Host`）を使う。あるsymqslサーバーに宛てて署名したリクエストを、別のsymqslサーバーへ流用できないようにするためである（TODO-029、2026-11-22）。`Host`は送る側が決められるため、意図的な流用を防ぐには、サーバーに`PUBLIC_AUTHORITY`を設定する必要がある
 4. `keyid`＋`nonce`の組が未使用であること（リプレイ防止）。この組を「使用済み」として記録するのは、署名が検証できた後（手順3の後）のみ — 先に記録してしまうと、通信経路上で`(keyid, nonce)`を観測できる第三者が、偽の署名でそのnonceを先に消費し、正規のリクエストを見かけ上のリプレイとして失敗させられてしまう（`security-critic`レビューで指摘・是正）
 
 検証に失敗した場合は`401`を返す（4章参照）。失敗理由の詳細（署名不正／期限切れ／nonce重複等）は応答に含めず一律のメッセージとする。
@@ -755,3 +755,4 @@ sequenceDiagram
 | 0.14.0 | 2026-11-22 | 3.12節`GET /transactions/:hash/status`と3.13節`GET /balances/:address`を追加（TODO-058）。CLIの`claim`は確定または拒否まで状態を追い、`create`・`claim`は送る前に残高を確かめる |
 | 0.14.1 | 2026-11-22 | 3.3節: サーバー全体の上限の公平な配分（TODO-062）と、残るリスクを書き換え |
 | 0.15.0 | 2026-11-22 | 3.14〜3.16節（第三者による証明の送信・取り消しの送信・証明と取り消しの一覧、TODO-023）を追加。3.5節に`confirmedAtTimestamp`を追加。3.10節の自己申告の注記を更新 |
+| 0.16.0 | 2026-11-22 | 1.1節: 署名対象に`@authority`を加えた（TODO-029） |

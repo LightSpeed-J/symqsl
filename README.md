@@ -6,7 +6,7 @@ A REST API service that uses the SYMBOL blockchain to create, approve, store, an
 
 A QSL card's lifecycle (create → approve → store → reference) maps directly onto a SYMBOL aggregate bonded transaction: a transaction that settles only once it carries both the issuing station's signature and the contacted station's cosignature. See the [project documents](docs/README.md) for the full design.
 
-> **Language note:** the formal project documents under `docs/` are written in Japanese and are the source of truth. English translations currently exist for this README and for the [API specification (external design)](docs/external-design/external-design.en.md); where a translation and the Japanese original disagree, the Japanese original wins.
+> **Language note:** the formal project documents under `docs/` are written in Japanese and are the source of truth. English translations currently exist for this README, the [requirements specification](docs/requirements/requirements.en.md), the [API specification (external design)](docs/external-design/external-design.en.md) and the [end-user guide](docs/user-guide/user-guide.en.md); where a translation and the Japanese original disagree, the Japanese original wins.
 
 **Before you start (current limitations and plans):** each card must be approved by the contacted station within about 47 hours of creation. Otherwise it expires and the issuer's bond, usually 10 XYM (test XYM on the default testnet), is forfeited. This limit comes from the SYMBOL network (bonded transactions live at most 48 hours), and symqsl cannot extend it. There is no reject, cancel or extend operation and no notification. The issuer must send the card ID to the contacted station themselves (`create` prints a request ready to send), and that station needs the symqsl CLI and a symqsl server on the same network (see "Asked to approve a card?" below; it can run one on its own computer). Planned, not yet implemented, no date: a log-matching workflow (FR-6) where each station records its own log and the other station confirms it by matching, with no bond and no deadline. It will be added beside the current card, and cards created now stay valid. symqsl confirmations do not earn LoTW/DXCC award credit.
 
@@ -134,7 +134,7 @@ Commands that sign ask for the private key with a masked prompt (as in the examp
 
 `create`, `resubmit`, `approve` and `claim` sign not only the SYMBOL transactions (`resubmit` only re-sends ones already signed) but also the HTTP request itself, with the same key (an RFC 9421 subset). The signature is mandatory when the server runs with `AUTH_MODE=required`; with the default `AUTH_MODE=observation` it may be omitted.
 
-A card can be approved until the `approvalDeadlineUtc` shown in `create`'s output (about 47 hours after creation with standard settings; shorter if the server's hash lock duration is shorter). The `pending` list is best-effort and may miss cards, so the reliable way is still to send the hash to the contacted station and have them run `approve <hash>`. A card not approved by its deadline expires, and the XYM locked by its hash lock is forfeited (there is no cancel, extend or reject operation). The operating rules in short (in full: §6 of the [end-user guide](docs/user-guide/user-guide.md), in Japanese):
+A card can be approved until the `approvalDeadlineUtc` shown in `create`'s output (about 47 hours after creation with standard settings; shorter if the server's hash lock duration is shorter). The `pending` list is best-effort and may miss cards, so the reliable way is still to send the hash to the contacted station and have them run `approve <hash>`. A card not approved by its deadline expires, and the XYM locked by its hash lock is forfeited (there is no cancel, extend or reject operation). The operating rules in short (in full: §6 of the [end-user guide](docs/user-guide/user-guide.en.md#6-the-approval-deadline-and-what-happens-after-it-operating-rules)):
 
 - **Issuer**: send cards to stations that can approve with symqsl (they have the CLI and a symqsl server on the same network) and that you can contact, e.g. by email. Right after `create`, send them the request it prints (ID, deadline, QSO, approve command, and the server if others can reach it), and keep a note of the ID.
 - **Issuer**: at the times `create` prints (about halfway to the deadline, and 3 hours before it), check with `get <ID>`. Sent cards are recorded locally: `outbox` lists them with their state, deadline and next check time (`outbox --prune` drops the approved and expired ones and names them; states are what the server reports, so check doubtful ones through another server), and `create --ics <file>` writes the check times as calendar events. `get` also shows the deadline while the card awaits approval; remind the station if it still does.
@@ -156,12 +156,12 @@ See the project documents under [`docs/`](docs/README.md) for the detailed speci
 | Document | Contents |
 |---|---|
 | [Project charter](docs/project-management/project-charter.md) | Purpose, scope, decisions, risks and issues |
-| [Requirements](docs/requirements/requirements.md) | Functional and non-functional requirements (also serves as an overview for third parties) |
+| [Requirements](docs/requirements/requirements.md) ([English](docs/requirements/requirements.en.md)) | Functional and non-functional requirements (also serves as an overview for third parties) |
 | [Architecture](docs/architecture/architecture.md) | System structure, deployment, network requirements |
 | [External design](docs/external-design/external-design.md) ([English](docs/external-design/external-design.en.md)) | API specification (interface specification) |
 | [Internal design](docs/internal-design/internal-design.md) | Internal software design |
 | [Technical guide](docs/technical-guide/technical-guide.md) | Installation, deployment, and operations guide |
-| [User guide](docs/user-guide/user-guide.md) | Preparation and usage for end users |
+| [User guide](docs/user-guide/user-guide.md) ([English](docs/user-guide/user-guide.en.md)) | Preparation and usage for end users |
 
 Ongoing tasks are tracked separately from the project documents, in [`todo/`](todo/TODO.md).
 

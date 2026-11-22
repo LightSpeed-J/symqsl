@@ -17,11 +17,13 @@ export interface SignedRequestHeaders extends Record<string, string> {
  */
 export function buildSignedHeaders(input: {
   method: string;
+  /** The server's authority (`new URL(serverUrl).host`): the signature is valid only for it. */
+  authority: string;
   path: string;
   body: string;
   keyPair: KeyPair;
 }): SignedRequestHeaders {
-  const { method, path, body, keyPair } = input;
+  const { method, authority, path, body, keyPair } = input;
   const contentDigest = computeContentDigestHeader(new TextEncoder().encode(body));
   const params = {
     created: Math.floor(Date.now() / 1000),
@@ -29,7 +31,7 @@ export function buildSignedHeaders(input: {
     keyid: keyPair.publicKey.toString().toLowerCase(),
     alg: 'ed25519' as const,
   };
-  const base = buildSignatureBase({ method, path, contentDigest, params });
+  const base = buildSignatureBase({ method, authority, path, contentDigest, params });
   const signature = keyPair.sign(new TextEncoder().encode(base));
 
   return {

@@ -6,6 +6,7 @@ import {
   parsePositiveBlocks,
   parsePort,
   parsePositiveInteger,
+  parsePublicAuthority,
   parseXymAmount,
 } from './envParsers.js';
 
@@ -31,6 +32,9 @@ export const config = {
   // Listening address. Defaults to this machine only (TODO-061): a station running a local server
   // just to approve a card should not offer it to its whole network. The Docker image sets 0.0.0.0.
   host: envOr('HOST', '127.0.0.1'),
+  // The authority (host[:port]) clients use to reach this server, which signed requests must name
+  // (TODO-029). Unset, the request's Host header is used; set it behind a proxy that rewrites Host.
+  publicAuthority: parsePublicAuthority(envOr('PUBLIC_AUTHORITY', undefined)),
   symbolNodeUrl: envOr('SYMBOL_NODE_URL', 'https://sym-test-01.opening-line.jp:3001'),
   hashLockAmountXym: xymAmountEnv('HASH_LOCK_AMOUNT_XYM', '10'),
   hashLockDurationBlocks: positiveBlocksEnv('HASH_LOCK_DURATION_BLOCKS', '5760'),
@@ -111,6 +115,17 @@ for (const [name, value] of [
   if (value <= 3) {
     console.warn(`${name}=${value} leaves almost no reserve for light users; a single source can use it all up`);
   }
+}
+
+// Without PUBLIC_AUTHORITY the server would compare a signature's @authority with the request's
+// Host, which whoever relays a captured request chooses: the cross-deployment protection (TODO-029)
+// would only stop accidental reuse. A server that requires signatures must name itself, or opt out
+// explicitly with PUBLIC_AUTHORITY=from-host (security-critic, TODO-029).
+if (config.authMode === 'required' && config.publicAuthority === undefined) {
+  throw new Error(
+    'AUTH_MODE=required needs PUBLIC_AUTHORITY: the host[:port] clients use to reach this server (or "from-host" to ' +
+      "check against each request's Host header, which a relaying party can set)",
+  );
 }
 
 // The CLI client refuses hash lock durations outside 1440-5760 blocks by default (risk R8 /

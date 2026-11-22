@@ -5,6 +5,7 @@ import {
   parsePort,
   parsePositiveBlocks,
   parsePositiveInteger,
+  parsePublicAuthority,
   parseXymAmount,
 } from './envParsers.js';
 
@@ -42,5 +43,20 @@ describe('environment setting parsers (TODO-035 (2))', () => {
   it('accepts exactly true or false', () => {
     expect(parseBoolean('W', 'TRUE')).toBe(true);
     expect(() => parseBoolean('W', 'no')).toThrow('"true" or "false"');
+  });
+});
+
+describe('PUBLIC_AUTHORITY (TODO-029)', () => {
+  it('accepts a host[:port] and normalizes it, or from-host', () => {
+    expect(parsePublicAuthority('Symqsl.Example.org:443')).toBe('symqsl.example.org');
+    expect(parsePublicAuthority('[::1]:3000')).toBe('[::1]:3000');
+    expect(parsePublicAuthority('from-host')).toBe('from-host');
+    expect(parsePublicAuthority(undefined)).toBeUndefined();
+  });
+
+  it('refuses a scheme, a path, whitespace or a non-punycode international name', () => {
+    for (const bad of ['https://symqsl.example.org', 'symqsl.example.org/', 'a b', 'user@host', 'bücher.de']) {
+      expect(() => parsePublicAuthority(bad)).toThrow('PUBLIC_AUTHORITY must be');
+    }
   });
 });

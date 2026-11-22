@@ -14,12 +14,19 @@ import {
   buildQslAggregateBonded,
 } from '../client/transactionBuilder.js';
 
+/** The authority the test servers answer to and the test signatures name (TODO-029). */
+const TEST_AUTHORITY = 'symqsl.test';
+
 /** Starts `createApp()` on an ephemeral port and returns its base URL. Defaults the account
  * registry to an in-memory SQLite database so tests never touch the real filesystem (production's
  * default `./data/accounts.sqlite` is only appropriate outside tests). */
 function startServer(overrides: CreateAppOverrides = {}): Promise<{ server: Server; baseUrl: string }> {
   return new Promise((resolve) => {
-    const server = createApp({ accountRegistryDbPath: ':memory:', ...overrides }).listen(0, () => {
+    const server = createApp({
+      accountRegistryDbPath: ':memory:',
+      publicAuthority: TEST_AUTHORITY,
+      ...overrides,
+    }).listen(0, () => {
       const { port } = server.address() as AddressInfo;
       resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
     });
@@ -46,7 +53,7 @@ function buildValidSignatureHeaders(method: string, path: string, body: string):
     keyid,
     alg: 'ed25519' as const,
   };
-  const base = buildSignatureBase({ method, path, contentDigest, params });
+  const base = buildSignatureBase({ method, authority: TEST_AUTHORITY, path, contentDigest, params });
   const signature = cryptoSign(null, Buffer.from(base), privateKey);
 
   return {

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.21.0 |
+| バージョン | 0.22.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
@@ -274,7 +274,9 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 
 ### 7.1 署名対象文字列の構築（`src/http/signatureBase.ts`）
 
-クライアント（署名）とサーバー（検証）の両方が同じ関数`buildSignatureBase`を呼び、バイト単位で一致する文字列を組み立てる。`@method`・`@path`・`content-digest`の3行に続けて、`Signature-Input`ヘッダーの値と同一の`@signature-params`行を追加し、末尾に改行は付けない。この関数を両側で共有していること自体が、署名の一致を保証する唯一の仕組みであり、同じロジックを別々に実装し直すと静かに不一致（＝常に検証失敗）を招くため、他の場所で再実装しないこと。
+クライアント（署名）とサーバー（検証）の両方が同じ関数`buildSignatureBase`を呼び、バイト単位で一致する文字列を組み立てる。`@method`・`@authority`・`@path`・`content-digest`の4行に続けて、`Signature-Input`ヘッダーの値と同一の`@signature-params`行を追加し、末尾に改行は付けない。この関数を両側で共有していること自体が、署名の一致を保証する唯一の仕組みであり、同じロジックを別々に実装し直すと静かに不一致（＝常に検証失敗）を招くため、他の場所で再実装しないこと。
+
+`@authority`は`normalizeAuthority`（英小文字にし、末尾の`:80`・`:443`を除く）で正規化する。クライアント（`client/httpSignature.ts`）は`new URL(serverUrl).host`を、サーバー（`src/auth/middleware.ts`）は`PUBLIC_AUTHORITY`（`config.publicAuthority`。`parsePublicAuthority`で起動時に形を確かめる）を渡し、`from-host`か未設定なら生の`Host`ヘッダー（`X-Forwarded-Host`は使わない）を渡す。どちらも無ければ検証は失敗する。`AUTH_MODE=required`で`PUBLIC_AUTHORITY`が無ければ起動しない（`Host`は送る側が決められ、意図的な流用を防げないため。TODO-029）。既定のポートの除去は、スキームにかかわらず`:80`と`:443`の両方に適用する（RFC 9421の一般の規則からは外れるが、クライアントとサーバーが同じ関数を使うため一致する。同じホスト名の80番と443番で別のsymqslを動かす運用は想定しない）。
 
 **Expressの落とし穴**: `/qsl`にマウントされたルーター内では、`req.path`はマウント相対（`POST /qsl`で`"/"`）になる。`@path`は`req.originalUrl.split('?')[0]`（マウントに依存しない）から組み立てる必要がある。`req.path`を使うと、正当な署名を持つリクエストが常に検証失敗する（`src/app.test.ts`にこの退行を検出する統合テストがある）。
 
@@ -406,3 +408,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.19.0 | 2026-11-22 | §6.9: 送ったカードの手元の記録と`outbox`（TODO-059）、`--ics`（TODO-060 (4)）、`client/ownerOnlyFile.ts`を追記。§1に`outbox.ts`・`calendar.ts`・`ownerOnlyFile.ts`を追加 |
 | 0.20.0 | 2026-11-22 | TODO-062: §1に`fairShareLimiter.ts`と`clientKey.ts`の予約の単位を追加。§7.5にサーバー全体の上限の公平な配分（`FairShareRateLimiter`・`reserveKey`）を追記。§6.7の全体の上限の記述を更新 |
 | 0.21.0 | 2026-11-22 | §6.10（第三者による証明、TODO-023）を追加し、§1に関係するモジュールを追加 |
+| 0.22.0 | 2026-11-22 | §7.1: 署名対象に`@authority`を加えた（TODO-029） |

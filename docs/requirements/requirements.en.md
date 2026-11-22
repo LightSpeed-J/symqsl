@@ -1,0 +1,120 @@
+# Requirements Specification — English translation
+
+| Item | Value |
+|---|---|
+| Document type | Requirements specification (also serves as a functional overview for third parties) |
+| Translated from | [`requirements.md`](requirements.md) version 0.13.1 (2026-11-22) |
+| Target system | symqsl |
+
+> This is a translation of the Japanese original [`requirements.md`](requirements.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists ([external design](../external-design/external-design.en.md)); other links point to Japanese documents.
+
+## 1. System overview
+
+symqsl is a service that uses the SYMBOL blockchain to let amateur radio stations "create", "approve", "store" and "reference" records of their contacts (QSOs), that is, QSL card information.
+
+Because both stations in a contact each sign electronically, the record is stored on the blockchain in a form that cannot be tampered with. With the current QSL cards (FR-1 to FR-4), a record that only one station has created does not become final without the other station's approval (signature). With the log records to be added later (FR-6, not yet implemented), a record stays on the blockchain with one station's signature alone, but does not count as "confirmed" until the other station's acknowledgement is in.
+
+## 2. Terms
+
+| Term | Description |
+|---|---|
+| QSO | A radio contact itself |
+| QSL card | A record proving that a QSO took place. Traditionally exchanged as paper cards |
+| Callsign | The identifier that uniquely identifies a radio station |
+| SYMBOL | The public blockchain this project uses |
+| Aggregate bonded transaction | A SYMBOL transaction format that becomes final only once the signatures (cosignatures) of several parties are in. In this system it represents an "unapproved QSL card" |
+| Cosignature (approval) | An additional signature on an aggregate bonded transaction. In this system it corresponds to "approving a QSL card" |
+| Hash lock (bond) | A transaction that temporarily locks a fixed amount of XYM, required so that the network keeps an aggregate bonded transaction on chain while it awaits approval |
+| Testnet | SYMBOL's test network, whose assets have no real value |
+| Record, acknowledgement | In FR-6 (not yet implemented), a contact record each station writes with its own signature alone, and the transaction the other station writes to agree with it |
+| Self-claim, attestation, attestor | In FR-7 (implemented), a station's claim of its callsign written to its own account, and an attestation of the correspondence between a callsign and a public key that a third party (the attestor) writes with the station's consent |
+| Base callsign | The callsign without affixes such as `/P` or `DL/`. Used for directory claims and attestations and for log matching (the extraction rule is decision D3 of the design study) |
+| Key-confirmed, callsign-confirmed | The two levels of confirmation in FR-6. The former means the holders of two keys agreed on the content of the same record; the latter means, in addition, that the sender's key at the time the record was confirmed, and the other station's key at the time the acknowledgement was confirmed, were each attested for their callsign by an attestor the user trusts |
+
+## 3. Functional requirements
+
+### 3.1 Creating a QSL card (FR-1)
+
+- The issuing station can create a QSL card by entering information such as its own callsign, the contacted station's callsign, the date and time of the contact, band, mode, and sent/received reports. For cases such as DXpeditions, where the DXCC entity or zone cannot be told from `band` alone or the exact frequency must be recorded, the frequency, DXCC entity, CQ zone and ITU zone can be entered as optional fields (see [external design §2](../external-design/external-design.en.md)).
+- At creation, the issuing station signs with its own private key.
+- A created QSL card is "awaiting approval" until the contacted station's approval (cosignature) is in.
+- Creating a card incurs SYMBOL fees (the network fee, plus a hash lock that serves as a deposit while the card awaits approval).
+- The contacted station must be a different account from the issuing station (a QSL card addressed to oneself cannot be created, because the system's premise that two parties' signatures are collected would not hold).
+- The content of a QSL card must fit within the message length the network accepts (1024 bytes by default). If it is longer, creation is refused before the hash lock is deposited.
+- If a QSL card could not be sent during creation because of a communication failure or similar, it must be possible to complete the creation by resending the same signed content, without wasting the deposited hash lock (up to 1 hour before the approval deadline).
+
+### 3.2 Approving a QSL card (FR-2)
+
+- The contacted station can cosign (approve) a QSL card awaiting approval with its own private key. The period during which a card can be approved runs from creation for as long as the SYMBOL network allows (derived from the network's settings; about 47 hours with standard testnet settings), and the deadline must be shown to the station that created the card.
+- The contacted station must be able to list the QSL cards awaiting its approval (so that it can approve without receiving each card's hash from the issuing station). The list is best-effort, and when entries may be missing, the list must say so.
+- Before approving, the approving client must show the contacted station the QSO content to be approved and ask for confirmation. Also, if what is to be approved contains a transaction other than a QSL card (for example, one that moves the contacted station's funds), the client must not approve it (a cosignature means agreeing to every transaction contained in the aggregate). This verification is the client's responsibility: the symqsl API server checks that the cosignature's signature is valid, but relays it without verifying what is being approved (the content of the aggregate). The bundled CLI client performs this verification.
+- Once all required approvals are in, the QSL card becomes final and is stored on the blockchain.
+
+### 3.3 Storing QSL cards (FR-3)
+
+- Approved QSL cards are stored by the consensus of the SYMBOL blockchain in a form that cannot be tampered with.
+- The system itself does not copy the content of QSL cards into a database of its own (the blockchain is the authoritative copy).
+
+### 3.4 Referencing a QSL card (FR-4)
+
+- Anyone can specify a QSL card's transaction hash and get its state (awaiting approval / approved / expired) and, if approved, its content.
+
+### 3.5 ADIF import/export (FR-5)
+
+- As input when creating a QSL card, the CLI client can accept an ADIF (Amateur Data Interchange Format) file in addition to hand-written JSON. The ADIF file must contain exactly one contact record (the current behavior when creating a QSL card; multiple records and confirmation by matching are covered in §3.6 [FR-6, not yet implemented]).
+- The CLI client can output the lookup result of an approved QSL card in ADIF format. This is for importing into the station's own logging software. It does not earn credit in official award programs such as LoTW or eQSL (LoTW credit is given only once both stations have uploaded their logs to LoTW and they have been matched). Integration with award programs is a future task ([TODO-041](../../todo/TODO.md)).
+- If the record does not contain ADIF's `STATION_CALLSIGN` (the station's own callsign), the user specifies it explicitly.
+
+### 3.6 Recording logs and confirming by matching (FR-6, not yet implemented)
+
+These requirements come from the decision of 2026-11-14 ([decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ), [design study](../architecture/design-study-log-matching-and-directory.md) chapter 4, TODO-048). The current QSL cards (FR-1 to FR-4) remain, and this is added as a method alongside them.
+
+- Each station can record several contact records (ADIF) on the blockchain with its own signature alone. No hash lock is needed, and there is no deadline for the other station's confirmation.
+- The other station can match the records against its own log (ADIF) and acknowledge the matching records in one batch. Records match when both callsigns (base callsigns, without affixes), the band, and the mode (including submode) are the same and the contact times differ by no more than the tolerance (15 minutes by default, changeable by the user); the actual time difference is shown for each record. At most one record is acknowledged for each entry in the log.
+- Records whose sender's key is not attested, by an attestor the user trusts, for that record's `fromCallsign` are not acknowledged in a batch unless the user explicitly asks for it and has reviewed the list of the rows concerned (to prevent acknowledging records that impersonate another station). Records found by a search on the recipient alone are always confirmed one at a time.
+- Matching uses base callsigns; anything whose base callsign cannot be extracted is never matched automatically.
+- A record is identified by [the aggregate's hash, position]. Anyone can reference its state (unconfirmed / key-confirmed / callsign-confirmed), as determined by the client. A record with no acknowledgement remains "unconfirmed" indefinitely.
+- Before acknowledging, and before showing a record as "confirmed", the client verifies the signed transactions locally.
+- Confirmation is shown at two levels: "key-confirmed" (the holders of two keys agreed on the same content) and "callsign-confirmed" (in addition, each key was attested, at the time, for its callsign by an attestor the user trusts). Only callsign-confirmed records are exported to ADIF as received.
+- A mistaken acknowledgement can be revoked (the revocation is final). However, in the first stage, a revocation of an acknowledgement that the server or node hides cannot be detected (see the last item of FR-7).
+
+### 3.7 Callsign-to-public-key directory (FR-7, implemented)
+
+These requirements come from the decision of 2026-11-14 ([design study](../architecture/design-study-log-matching-and-directory.md) chapter 3, TODO-049, TODO-023). As the first stage, self-claims and looking up a public key from a callsign through self-claims (always "unverified") are implemented ([external design §3.10 and §3.11](../external-design/external-design.en.md)). On 2026-11-22, creating, cosigning and revoking third-party attestations, and judging them against the attestors the user trusts, were implemented ([external design §3.14 to §3.16](../external-design/external-design.en.md); showing them in the `log` commands will be done when FR-6 is implemented). Checking them in practice on testnet remains (TODO-023).
+
+- Each station can claim its own callsign on its own SYMBOL account (self-claim). There is no central directory server. Claims and attestations are made for the base callsign.
+- Third parties (award operators, clubs, etc.) can, with the station's consent (cosignature), attest the correspondence between a callsign and a public key with an expiry date, and can later revoke it. Which attestors to trust is chosen by whoever verifies.
+- The issuing station can create cards and records by specifying the contacted station's callsign instead of its public key. A correspondence backed only by a self-claim, with no attestation, is shown as "unverified" and is not used without the user's explicit consent. If there is not exactly one candidate attested by an attestor the user trusts (when no candidate is attested, if there is not exactly one self-claim), nothing is chosen automatically.
+- Before cosigning an attestation someone else has assembled, a station can check with its client that it contains only the attestation (it does not cosign anything that includes, for example, a transfer of funds).
+- In the first stage, a revocation of an attestation or of an acknowledgement that the server or node hides cannot be detected (accepted as a residual risk; D2 in the decision log of 2026-11-14).
+
+## 4. Non-functional requirements
+
+| No. | Category | Requirement |
+|---|---|---|
+| NFR-1 | Supported networks | SYMBOL **testnet** is the default. **Mainnet** can be used only when the user explicitly specifies it (experimental; not recommended before the mainnet trial [TODO-050], which follows the field trial on testnet [completed 2026-11-15]). If the network the user chose does not match the network of the node the server is connected to, the client must neither sign nor send anything |
+| NFR-2 | Data integrity | Approved QSL cards cannot be tampered with, thanks to the blockchain's consensus |
+| NFR-3 | Availability | The system's availability depends on the availability of the SYMBOL node it connects to. In the current phase it runs as a single node and a single process, and high availability is not a requirement |
+| NFR-4 | Security | Private keys are never sent to or held by the API server. Both creating a QSL card (building and signing the hash lock and the aggregate bonded transaction) and approving one (building and signing the cosignature) are done in the user's local environment by the bundled CLI client (`client/`); the symqsl API server acts purely as a relay that receives signed transactions and announces them to the SYMBOL node (see R1 in the [project charter](../project-management/project-charter.md); resolved on 2026-09-13) |
+| NFR-5 | Portability | The system does not depend on a specific cloud vendor and can be containerized |
+| NFR-6 | Security (authentication) | Authentication between server and client issues no new shared secret (API key, etc.); requests are self-signed (a limited subset of RFC 9421) with the SYMBOL account key the user already has. The key for API authentication and the key for signing QSO transactions are not separated (operability takes priority). Implemented (TODO-028). By default the server runs with `AUTH_MODE=observation` (verification is only logged), so switch to `AUTH_MODE=required` before running it publicly (see the [decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ) and [external design §1.1](../external-design/external-design.en.md#11-authentication)) |
+
+## 5. Assumptions and constraints
+
+- Each user (issuing station and contacted station) already has a SYMBOL private/public key pair.
+- The issuing station holds the amount of XYM a hash lock needs (test XYM on testnet). (Stations that acknowledge under FR-6 [not yet implemented], and stations and attestors that make claims or attestations under FR-7, also need XYM for fees.)
+- At present the system has no end-user GUI for creating or approving. Creating and approving use the bundled CLI client (`client/`, a command-line tool), which builds and signs transactions locally. In addition to the REST API, the symqsl API server serves a read-only web page (looking up a QSL card, and listing cards awaiting approval that involve a given address; served at `/` by default and can be disabled with `WEB_UI_ENABLED=false`; TODO-031). This page does not handle private keys, and the server does not receive them either.
+
+## 6. Out of scope (current phase)
+
+- Searching lists of QSL cards and statistics
+- Production operation on mainnet
+- Screens for creating or approving that ask for a private key in the browser, and mobile apps (the read-only web page is provided as described in §5. Approving from the browser through integration with existing SYMBOL wallets will be designed later, per the decision of 2026-11-13 [[TODO-031](../../todo/TODO.md)])
+
+(The "batch issuing of several contacts" previously listed here was removed from the out-of-scope list by the decision of 2026-11-13 [[decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ)]. By the decision of 2026-11-14, it was defined as requirements for recording logs and confirming by matching [§3.6, FR-6] [[TODO-048](../../todo/TODO.md)].)
+
+## 7. Translation history
+
+| Date | Translated from | Notes |
+|---|---|---|
+| 2026-11-22 | `requirements.md` 0.13.1 | First English translation (TODO-044). The Japanese change history (§7 of the original) is not translated |

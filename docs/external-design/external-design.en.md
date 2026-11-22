@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.15.0 (2026-11-22) |
+| Translated from | [`external-design.md`](external-design.md) version 0.16.0 (2026-11-22) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -26,7 +26,7 @@ Requests to `POST /qsl`, `POST /qsl/:hash/approve`, `POST /callsigns/claims`, `P
 | Header | Description |
 |---|---|
 | `Content-Digest` | Per RFC 9530. SHA-256 digest of the request body (`sha-256=:<base64>:` form) |
-| `Signature-Input` | Per RFC 9421. Lists the covered components (`@method`, `@path`, `content-digest`) and carries `created` (signing time, UNIX seconds), `nonce` (unique value against replay), `keyid` (the signer's SYMBOL public key, 64 hex digits) and `alg="ed25519"` |
+| `Signature-Input` | Per RFC 9421. Lists the covered components (`@method`, `@authority`, `@path`, `content-digest`) and carries `created` (signing time, UNIX seconds), `nonce` (unique value against replay), `keyid` (the signer's SYMBOL public key, 64 hex digits) and `alg="ed25519"` |
 | `Signature` | Per RFC 9421. Ed25519 signature (base64) over the canonical string built from the components above |
 
 **Request example**
@@ -34,7 +34,7 @@ Requests to `POST /qsl`, `POST /qsl/:hash/approve`, `POST /callsigns/claims`, `P
 ```http
 POST /qsl HTTP/1.1
 Content-Digest: sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:
-Signature-Input: sig1=("@method" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2...";keyid="a1b2... (64 hex digits)";alg="ed25519"
+Signature-Input: sig1=("@method" "@authority" "@path" "content-digest");created=1789306000;nonce="pXV8b3G2...";keyid="a1b2... (64 hex digits)";alg="ed25519"
 Signature: sig1=:<base64 signature>:
 ```
 
@@ -42,7 +42,7 @@ Signature: sig1=:<base64 signature>:
 
 1. `created` is within the allowed window (default ±60 seconds, `AUTH_REPLAY_WINDOW_SECONDS`).
 2. The `Content-Digest` header value matches the SHA-256 of the body actually received.
-3. The signature over the canonical string built from the covered components verifies against the public key given by `keyid`.
+3. The signature over the canonical string built from the covered components verifies against the public key given by `keyid`. The covered components are `@method`, `@authority`, `@path` and `content-digest`, in this fixed order. `@authority` is the server's host and port (lowercased, without a default port 80/443): the client uses the one in the URL it connects to, the server uses the `PUBLIC_AUTHORITY` environment variable (or, when unset, the request's `Host`). A request signed for one symqsl server can therefore not be replayed to another (TODO-029, 2026-11-22). Since the sender chooses `Host`, a deliberate replay is only stopped when the server sets `PUBLIC_AUTHORITY`.
 4. The `keyid` + `nonce` pair has not been used before (replay protection). The pair is recorded as used only after the signature has verified (after step 3). Recording it earlier would let a third party who can observe `(keyid, nonce)` on the wire burn that nonce first with a forged signature, making the legitimate request fail as an apparent replay (pointed out and fixed in a `security-critic` review).
 
 If verification fails, the server returns `401` (see §4). The response never says why (bad signature, expired, duplicate nonce, etc.); the message is always the same.

@@ -3,8 +3,21 @@ export const SIGNATURE_LABEL = 'sig1';
 /** The fixed set of components symqsl's own CLI covers, in this exact order. This is a limited
  * subset of RFC 9421 (see docs/external-design/external-design.md §1.1) — not a general
  * implementation — so both the client (signing) and server (verifying) build the signature base
- * from exactly these three components and nothing else. */
-export const COVERED_COMPONENTS = ['@method', '@path', 'content-digest'] as const;
+ * from exactly these four components and nothing else. `@authority` ties a signed request to the
+ * server it was meant for, so it can't be replayed to another symqsl deployment (TODO-029). */
+export const COVERED_COMPONENTS = ['@method', '@authority', '@path', 'content-digest'] as const;
+
+/**
+ * The `@authority` of a request as both sides compare it (RFC 9421 §2.2.3): the host and port,
+ * lowercased, without a default port (80/443) — what `new URL(serverUrl).host` gives the client and
+ * what a client sends as `Host`.
+ */
+export function normalizeAuthority(authority: string): string {
+  return authority
+    .trim()
+    .toLowerCase()
+    .replace(/:(?:80|443)$/, '');
+}
 
 export interface SignatureParams {
   /** Signing time, UNIX seconds. */
@@ -33,6 +46,8 @@ export function buildSignatureBase(input: {
   /** HTTP method, e.g. "POST". Compared case-insensitively is not assumed — always pass it
    * already uppercase (`req.method` on the server is already uppercase). */
   method: string;
+  /** The server's authority (host[:port]); normalized here with {@link normalizeAuthority}. */
+  authority: string;
   /** Request path only — no scheme, host, or query string (e.g. "/qsl", "/qsl/<hash>/approve"). */
   path: string;
   /** The literal value of the received `Content-Digest` header (not recomputed here — comparing
@@ -43,6 +58,7 @@ export function buildSignatureBase(input: {
   const { method, path, contentDigest, params } = input;
   return [
     `"@method": ${method}`,
+    `"@authority": ${normalizeAuthority(input.authority)}`,
     `"@path": ${path}`,
     `"content-digest": ${contentDigest}`,
     `"@signature-params": ${formatSignatureInputValue(params)}`,

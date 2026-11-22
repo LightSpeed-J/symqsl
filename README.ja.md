@@ -149,12 +149,12 @@ npm run client -- register
 | 文書 | 内容 |
 |---|---|
 | [プロジェクト管理文書](docs/project-management/project-charter.md) | プロジェクトの目的・スコープ・意思決定・課題 |
-| [要求仕様書](docs/requirements/requirements.md) | 機能・非機能要件（第三者向け概要を兼ねる） |
+| [要求仕様書](docs/requirements/requirements.md)（[英語版](docs/requirements/requirements.en.md)） | 機能・非機能要件（第三者向け概要を兼ねる） |
 | [アーキテクチャ設計書](docs/architecture/architecture.md) | システム構成・デプロイ方法・ネットワーク要件 |
 | [外部設計書](docs/external-design/external-design.md)（[英語版](docs/external-design/external-design.en.md)） | API仕様（インタフェース仕様） |
 | [内部設計書](docs/internal-design/internal-design.md) | ソフトウェア内部設計 |
 | [技術者向けの文書](docs/technical-guide/technical-guide.md) | 導入・デプロイ・運用ガイド |
-| [エンドユーザ向けの文書](docs/user-guide/user-guide.md) | 利用者向けの事前準備・操作説明 |
+| [エンドユーザ向けの文書](docs/user-guide/user-guide.md)（[英語版](docs/user-guide/user-guide.en.md)） | 利用者向けの事前準備・操作説明 |
 
 進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
 

@@ -1,3 +1,5 @@
+import { normalizeAuthority } from './http/signatureBase.js';
+
 // Pure parsers for the server's environment settings (src/config.ts), kept apart so they can be
 // tested without importing config.ts and its side effects. Each throws a message naming the
 // setting, so a typo fails at startup instead of silently disabling a safety limit.
@@ -51,6 +53,31 @@ export function parseBoolean(name: string, raw: string): boolean {
     throw new Error(`${name} must be "true" or "false" (got "${raw}")`);
   }
   return normalized === 'true';
+}
+
+/**
+ * `PUBLIC_AUTHORITY` (TODO-029): a host[:port] exactly as a client's `new URL(serverUrl).host`
+ * gives it after normalization — no scheme, path or whitespace; an internationalized name in
+ * punycode — or `from-host`, the explicit choice to compare with each request's Host header.
+ * Anything else would make every signed request fail, so it fails at startup instead. Returns the
+ * normalized authority, `'from-host'`, or `undefined` when unset.
+ */
+export function parsePublicAuthority(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === 'from-host') return raw;
+  let host: string | undefined;
+  try {
+    host = /^[^\s/?#@]+$/.test(raw) ? new URL(`http://${raw}`).host : undefined;
+  } catch {
+    host = undefined;
+  }
+  if (host === undefined || normalizeAuthority(host) !== normalizeAuthority(raw)) {
+    throw new Error(
+      `PUBLIC_AUTHORITY must be the host[:port] clients use, without scheme or path (an internationalized name in ` +
+        `punycode), or "from-host" (got "${raw}")`,
+    );
+  }
+  return normalizeAuthority(raw);
 }
 
 export function assertAuthMode(value: string): 'observation' | 'required' {
