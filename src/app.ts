@@ -12,10 +12,12 @@ import { getNetworkParams, type relayQslCard, type SubmissionContext } from './q
 import type { ClaimSubmissionContext, lookupCallsign } from './directory/directoryService.js';
 import { createAccountsRouter } from './routes/accounts.js';
 import { createCallsignsRouter } from './routes/callsigns.js';
+import { createChainRouter } from './routes/chain.js';
 import { ConcurrencyLimiter } from './routes/concurrencyLimiter.js';
 import { createQslRouter } from './routes/qsl.js';
 import { ValidationError } from './routes/validation.js';
 import { SymbolRestError } from './symbol/restClient.js';
+import type { getCurrencyBalance, getTransactionStatusView } from './symbol/chainReads.js';
 
 const WEB_UI_CSP = [
   "default-src 'none'",
@@ -57,6 +59,9 @@ export interface CreateAppOverrides {
   relayCallsignClaim?: (payloadJson: string) => Promise<void>;
   /** Tests only: replaces the Symbol-node lookup behind GET /callsigns/:callsign. */
   lookupCallsign?: typeof lookupCallsign;
+  /** Tests only: replace the Symbol-node reads behind GET /transactions/:hash/status and GET /balances/:address. */
+  getTransactionStatus?: typeof getTransactionStatusView;
+  getCurrencyBalance?: typeof getCurrencyBalance;
   webUiEnabled?: boolean;
 }
 
@@ -166,6 +171,14 @@ export function createApp(overrides: CreateAppOverrides = {}) {
         overrides.pendingListPerMinute ?? config.pendingListPerMinute,
       ),
       pendingListLimiter: new ConcurrencyLimiter(4, 1),
+    }),
+  );
+  app.use(
+    createChainRouter({
+      readRateLimiter,
+      readGlobalRateLimiter,
+      getStatus: overrides.getTransactionStatus,
+      getBalance: overrides.getCurrencyBalance,
     }),
   );
   app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));

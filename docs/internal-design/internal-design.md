@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.17.3 |
+| バージョン | 0.18.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
@@ -27,6 +27,7 @@ src/
     callsigns.ts          HTTPルーティング（コールサインの自己申告と一覧、§6.8参照）
     validation.ts        リクエスト入力値の検証（ValidationError）
     httpErrors.ts         ConflictError/NotFoundError/GoneError/ServiceUnavailableError
+    chain.ts               GET /transactions/:hash/status・GET /balances/:address（読み取りの枠を共有。TODO-058）
     concurrencyLimiter.ts  同時実行数の上限（全体・キーごと。POST /qslの確定待ち、§6.2参照）
   qsl/
     types.ts            QslCardData / QslCardView / PendingQslCardView 型定義
@@ -39,6 +40,7 @@ src/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクション・アカウントメタデータ・アカウント情報の取得を含む）
     networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・メッセージの最大長・ネットワーク識別子・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
     transactionPayload.ts    署名済みトランザクションペイロードの解析・ハッシュ算出・署名検証・アグリゲートv3の埋め込みトランザクションの読み取り（symbol-sdk非依存、§6.2参照）
+    chainReads.ts            トランザクションの状態と、アカウントの通貨の残高の読み取り（形の決まった項目だけを返す。TODO-058）
     address.ts               公開鍵からのアドレス算出（SHA3-256＋RIPEMD-160、node:crypto）と、16進・base32表記のアドレスの正規化（symbol-sdk非依存、§6.4参照）
   auth/
     ed25519.ts              node:cryptoによるEd25519署名検証（§7参照）
@@ -56,7 +58,8 @@ client/
   facade.ts             ネットワーク（testnet／mainnet）ごとのSymbolFacadeの取得（既定はtestnet）
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
-  apiClient.ts            symqsl APIへのfetchラッパー
+  apiClient.ts            symqsl APIへのfetchラッパー（時間制限と応答の大きさの上限。§3）
+  chainStatus.ts          残高が費用に足りるかの確認と、アナウンスしたトランザクションの状態の解釈（純粋関数。TODO-058）
   approvalNotice.ts       カードの送信の後に表示する、相手局への依頼文と確かめる日時（純粋関数。§6.9参照）
   callsignResolution.ts    コールサインの自己申告の一覧の確かめ直しと、宛先の解決（§6.8参照）
   knownCallsigns.ts        過去に受け入れたコールサインごとの公開鍵の記録（§6.8参照）
@@ -152,7 +155,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 
 ### 6.1 `getNetworkParams()`
 
-`networkInfo`から通貨モザイクID・推奨手数料乗数・期限関連の設定値（`getDeadlineLimits`）・メッセージの最大長・ネットワークを並行取得し（最低手数料乗数は`POST /qsl`の検証〔§6.2〕でのみ使う）、`config`のハッシュロック量/期間と合わせて返す。期限関連の設定値からは、`maxApprovalWindowHours`（`maxBondedTransactionLifetime`から1時間を引いた時間数）と`blockGenerationTargetSeconds`を求め、`maxMessageSize`・`network`はそのまま返す。クライアントの`GET /network/params`呼び出しに対応する。ルート（`src/app.ts`）は、接続元IP単位のレート制限（`READS_PER_IP_PER_MINUTE`、`GET /qsl/:hash`・`GET /qsl/:hash/pending`と共通のインスタンス）を先に確かめ、次にサーバー全体の上限（`READS_PER_MINUTE`、既定600回/分、同じ3つで共通のインスタンス）を消費する。接続元を多数使い分けても、ノードへの負荷が一定以上にならないようにするためである（security-critic、G6のレビューのラウンド2）。
+`networkInfo`から通貨モザイクID・推奨手数料乗数・期限関連の設定値（`getDeadlineLimits`）・メッセージの最大長・ネットワークを並行取得し（最低手数料乗数は`POST /qsl`の検証〔§6.2〕でのみ使う）、`config`のハッシュロック量/期間と合わせて返す。期限関連の設定値からは、`maxApprovalWindowHours`（`maxBondedTransactionLifetime`から1時間を引いた時間数）と`blockGenerationTargetSeconds`を求め、`maxMessageSize`・`network`はそのまま返す。クライアントの`GET /network/params`呼び出しに対応する。ルート（`src/app.ts`）は、接続元IP単位のレート制限（`READS_PER_IP_PER_MINUTE`、`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`と共通のインスタンス）を先に確かめ、次にサーバー全体の上限（`READS_PER_MINUTE`、既定600回/分、同じ5つ〔`GET /transactions/:hash/status`・`GET /balances/:address`を含む〕で共通のインスタンス）を消費する。接続元を多数使い分けても、ノードへの負荷が一定以上にならないようにするためである（security-critic、G6のレビューのラウンド2）。
 
 ### 6.2 QSLカードの作成（`validateQslSubmission`・`relayQslCard`）
 
@@ -207,7 +210,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
 - Symbol REST Gatewayへのリクエストは、`restClient.ts`で一律10秒のタイムアウトを設けている（`AbortSignal.timeout`）。
 - 各項目の形式（16進数、10進数）を検証し、ノードの応答が想定外の形式なら`Error`（502）とする。16進数の項目は大文字に正規化する。
 - これはあくまで粗い形の確認であり、承認してよいかの判断はクライアントの`verifyPendingQslCard`が行う（§4）。
-- ルートは、接続元IP単位のレート制限（`READS_PER_IP_PER_MINUTE`、`GET /network/params`・`GET /qsl/:hash`と共通のインスタンス）を先に確かめ、ハッシュの形式を検証した後に、サーバー全体の上限（`READS_PER_MINUTE`、同じ3つで共通のインスタンス）を消費する（形式の不正なリクエストは全体の枠を消費しない）。
+- ルートは、接続元IP単位のレート制限（`READS_PER_IP_PER_MINUTE`、`GET /network/params`・`GET /qsl/:hash`・`GET /transactions/:hash/status`・`GET /balances/:address`と共通のインスタンス）を先に確かめ、ハッシュの形式を検証した後に、サーバー全体の上限（`READS_PER_MINUTE`、同じ5つ〔`GET /transactions/:hash/status`・`GET /balances/:address`を含む〕で共通のインスタンス）を消費する（形式の不正なリクエストは全体の枠を消費しない）。
 
 ### 6.7 `listPendingQslCards(address)`
 
@@ -228,7 +231,7 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - **`client/transactionBuilder.ts`の`buildCallsignClaimTransaction`**: 署名者1者のアグリゲートコンプリート（期限2時間）に、自局のアドレスを記録先とする新規のアカウントメタデータ1本を入れて署名する。
 - **`client/callsignResolution.ts`**: `checkedClaims`がサーバーの応答の各要素を手元で確かめ直す（公開鍵の形式、公開鍵から導出したアドレスとの一致、値の厳格な復号、コールサインとネットワークの一致。重複する公開鍵は1つにまとめ、通らなかった件数を返す）。`resolveFromClaims`は、申告がちょうど1件で一覧が不完全でない場合だけ`unverified`、0件なら`none`、それ以外は`ambiguous`とする。
 - **`client/knownCallsigns.ts`**: 利用者が過去に受け入れた、コールサインごとの公開鍵の記録（初回の利用時に信用する方式）。既定の場所は`$XDG_CONFIG_HOME/symqsl/known-callsigns-<network>.json`（未設定なら`~/.config/symqsl/`）で、`SYMQSL_KNOWN_CALLSIGNS_FILE`を設定した場合は、その値の末尾に`.<network>`を付けたファイルを使う（ネットワークごとに別のファイル）。シンボリックリンク、所有者が本人でないファイル、グループ・他人が書き込めるファイル、そのようなフォルダにあるファイルは読まずに拒否する（フォルダの確認は、ファイルがまだ無いときにも行い、1回目だけ通って2回目から拒否される事態を避ける。開いたファイル記述子で確かめ、確認と読み込みの間の置き換えを防ぐ。Windowsでは権限の表示が当てにならないため、所有者と権限の確認は行わず、シンボリックリンクの拒否だけになる）。公開の情報だけを持ち、所有者だけが読み書きできる権限（`0600`）で、一時ファイルからの置き換えにより書く。
-- **`client/cli.ts`**: `claim <callsign>`は、自局の申告が既にあれば何もせず、他のアカウントの申告があれば知らせ、手数料の上限（`--max-fee-xym`）を確かめ、確認（`--yes`で省略）を経て送る。`lookup <callsign>`は、`baseCallsign`で基本のコールサインにしてから一覧を表示する。`create --to-callsign <callsign>`は、カードの`toCallsign`の基本のコールサインと一致することを確かめて解決する。秘密鍵は解決より前に読む（`claim`・`approve`と同じく、鍵の入力欄→y/Nの確認の順にそろえる。TODO-054。逆の順序だと、利用者がy/Nの確認〔入力が表示される〕で鍵の入力欄を待って迷い、鍵を貼るおそれがあった。TODO-002の実証で発見）。宛先の指定の誤り（`recipientFlagsError`）とコールサインの形式は、鍵を読む前に確かめる。`claim`は、アナウンスの後、`lookup`の一覧に自局の申告が現れるまで20秒ごとに最大2分待つ（`pollUntil`。アナウンスは確定ではなく、残高不足などでノードが拒否しても`announced`としか分からなかったため。TODO-054）。問い合わせはサーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`の枠を使うため間隔を空け、429を受けたらすぐ待つのをやめる（「サーバーが混んでいる」と表示）。1回の問い合わせは15秒で打ち切る。現れなければ、残高不足の可能性（一覧が不完全なら、そのことも）を示して終了コード1で終わる。一覧はサーバーが返すものであり、確定の証明ではない（表示もそう述べる）。拒否の理由まで示すには、申告のトランザクションの状態を返すAPIが要る（TODO-058）。`create`・`approve`・`claim`は、署名に使うアカウントのアドレスを表示する。`create`は、送信中に中断（SIGINT）されると、サーバーが処理を続けハッシュロックが既に預けられている可能性があるため、`create`をやり直さず`get`で状態を確かめ、必要なら`resubmit`で送り直すよう案内し、終了コード130で終わる。`unverified`の場合は、アドレスと公開鍵、未検証であること、過去に受け入れた鍵と同じかどうかを表示し、対話での同意か`--accept-unverified`を要する（`--yes`はこの確認を省略しない。`create`は`--yes`を受け付けない）。過去に受け入れた鍵と異なる鍵に解決した場合は、`--accept-unverified`があっても拒否し、相手局に確かめたうえで`--recipient-public-key`で指定するよう求める。メインネットでは、`--accept-unverified`は過去に受け入れた鍵の再利用にだけ効き、初めての鍵には対話での同意を求める（端末が無ければ拒否）。`--recipient-public-key`で指定した鍵が申告の中にある場合も記録の対象とする（鍵が正当に変わった場合の受け入れ直し）。記録は、カードの送信が成功し、結果を表示した後にだけ行う。記録に失敗しても、送信は成功したと警告するだけにする（失敗に見えると、利用者が`create`をやり直し、同じ交信に2つ目のハッシュロックを預けてしまうため）。判断の部分は純粋関数`decideRecipient`（`callsignResolution.ts`）にあり、テストで各分岐を確かめる。ネットワークの設定の確認は、解決より前に行う。`--recipient-public-key`と併用した場合は、指定した鍵を使い、申告の中に無ければ警告する。サーバー・申告者が制御できる文字列は`displaySafe`を通して表示する。
+- **`client/cli.ts`**: `claim <callsign>`は、自局の申告が既にあれば何もせず、他のアカウントの申告があれば知らせ、手数料の上限（`--max-fee-xym`）を確かめ、確認（`--yes`で省略）を経て送る。`lookup <callsign>`は、`baseCallsign`で基本のコールサインにしてから一覧を表示する。`create --to-callsign <callsign>`は、カードの`toCallsign`の基本のコールサインと一致することを確かめて解決する。秘密鍵は解決より前に読む（`claim`・`approve`と同じく、鍵の入力欄→y/Nの確認の順にそろえる。TODO-054。逆の順序だと、利用者がy/Nの確認〔入力が表示される〕で鍵の入力欄を待って迷い、鍵を貼るおそれがあった。TODO-002の実証で発見）。宛先の指定の誤り（`recipientFlagsError`）とコールサインの形式は、鍵を読む前に確かめる。`claim`は、確認の前に、サーバーが報告する残高（`GET /balances/:address`）が手数料に足りるかを確かめ、足りなければ何も送らずに止める（`assertBalanceCovers`、`client/chainStatus.ts`）。アナウンスの後は、トランザクションの状態（`GET /transactions/:hash/status`）を15秒ごとに最大2分問い合わせ、確定（`confirmed`）か拒否（`failed`）で待つのをやめる（`pollUntil`・`announcedOutcome`。アナウンスは確定ではなく、残高不足などでノードが拒否しても、以前は`announced`としか分からなかった。TODO-054・TODO-058 (1)）。拒否なら、サーバーの報告としてノードの状態のコードと、よくあるコードの説明（`failureHint`）を表示して終了コード1で終わる。サーバーが報告する状態は、`create`のやり直しを勧める根拠には使わない（偽りの「拒否」で2つ目のハッシュロックを預けさせうるため。`claim`のやり直しは、新規の記録しか受け付けられないため、既に確定していればノードが拒否し、手数料もかからない）。問い合わせはサーバーの読み取りの枠を使い、`429`を受けたらすぐ待つのをやめる。1回の問い合わせは15秒で打ち切る。`404`（ノードがまだハッシュを知らない）は「まだ」とみなす。状態はサーバーが報告するものであり、表示もそれを前提にする。`create`・`approve`・`claim`・`resubmit`・`register`は、署名に使うアカウントのアドレスを表示する（`resubmit`・`register`はTODO-058で追加）。メインネットで、鍵を環境変数から読んだ場合（`keyComesFromEnvironment`）、`create`は署名するアカウントの確認を求める（`--recipient-public-key`だけの`create`は確認なしにハッシュロックを預けるため。TODO-058 (3)）。端末があれば、そのアドレスで署名してよいかを尋ねる。端末が無ければ（スクリプトのほか、mintty、`-t`の無い`ssh`・`docker run -i`等）、黙って進まずに拒否し、`--expect-account <アドレス>`で事前に指定するよう求める（security-criticの指摘）。`--expect-account`を指定した場合は、どのネットワークでも、署名するアカウントと一致しなければ拒否する。判断は純粋関数`mainnetAccountDecision`（`client/signingAccount.ts`）で行う。`create`は、署名の後・送信の前に、残高がハッシュロック量と2つの手数料の合計に足りるかを確かめる（TODO-058 (2)）。サーバー側（`src/routes/chain.ts`・`src/symbol/chainReads.ts`）は、`GET /transactions/:hash/status`ではノードの`/transactionStatus/:hash`から形の決まった項目（`group`は4種のいずれか、`code`は英数字と`_`の100文字以内、`height`は10進数）だけを返し、`GET /balances/:address`ではアドレスを16進数に正規化してからbase32でノードの`/accounts/{address}`を読み、通貨モザイク（`getCurrencyMosaicId`）の量だけを合計する（ノードの`404`は残高0）。どちらも、接続元IP単位の読み取りの枠を先に、入力の形式を確かめた後にサーバー全体の枠を消費する。ノードのエラーは、その本文やパスを返さず、`404`は固定の文の`404`、それ以外は`502`にする（認証の要らない安い読み取りのため。security-criticの指摘）。`--to-callsign`とカードの`toCallsign`の食い違い（`toCallsignMismatch`）は、鍵を読む前に確かめる（TODO-058 (4)）。`create`は、送信中に中断（SIGINT）されると、サーバーが処理を続けハッシュロックが既に預けられている可能性があるため、`create`をやり直さず`get`で状態を確かめ、必要なら`resubmit`で送り直すよう案内し、終了コード130で終わる。`unverified`の場合は、アドレスと公開鍵、未検証であること、過去に受け入れた鍵と同じかどうかを表示し、対話での同意か`--accept-unverified`を要する（`--yes`はこの確認を省略しない。`create`は`--yes`を受け付けない）。過去に受け入れた鍵と異なる鍵に解決した場合は、`--accept-unverified`があっても拒否し、相手局に確かめたうえで`--recipient-public-key`で指定するよう求める。メインネットでは、`--accept-unverified`は過去に受け入れた鍵の再利用にだけ効き、初めての鍵には対話での同意を求める（端末が無ければ拒否）。`--recipient-public-key`で指定した鍵が申告の中にある場合も記録の対象とする（鍵が正当に変わった場合の受け入れ直し）。記録は、カードの送信が成功し、結果を表示した後にだけ行う。記録に失敗しても、送信は成功したと警告するだけにする（失敗に見えると、利用者が`create`をやり直し、同じ交信に2つ目のハッシュロックを預けてしまうため）。判断の部分は純粋関数`decideRecipient`（`callsignResolution.ts`）にあり、テストで各分岐を確かめる。ネットワークの設定の確認は、解決より前に行う。`--recipient-public-key`と併用した場合は、指定した鍵を使い、申告の中に無ければ警告する。サーバー・申告者が制御できる文字列は`displaySafe`を通して表示する。
 
 ### 6.9 承認期限の案内（`client/approvalNotice.ts`・`client/cli.ts`、TODO-060）
 
@@ -372,3 +375,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.17.1 | 2026-11-15 | 公開前のレビュー（G4・G6）のラウンド2の指摘への対応を反映。§1に`src/auth/clientKey.ts`を追加し、§7.5に接続元ごとの制限のキー（IPv4のアドレス、IPv6の/64、IPv4射影アドレスはIPv4）を追記。§6.2・§6.7・§7.5の`req.ip`を`clientKey(req)`に更新。§7.6: 接続元単位の予算は署名の検証より先に消費し、`401`でも消費することに修正（「予算を消費しない」を訂正）。§6.1・§6.6にサーバー全体の読み取りの上限（`READS_PER_MINUTE`）を追記。§8の`requirePayloadObject`が`payload`だけを中継することを追記。§5に、`get --format adif`が文字列でない項目も出力しないことを追記。§6.9の保存ファイルを残す期間と`get`の案内を、別のサーバーまたはブロックエクスプローラーでの確認に合わせて修正 |
 | 0.17.2 | 2026-11-15 | 公開前のレビュー（G4・G6）のラウンド3の指摘への対応を反映。§6.2の2: 使われなくなった`BusyError`の記述を、内側の`tryRun`の結果を外側の結果として返し、どちらかが`undefined`なら503にする、に修正。§7.5: IPv4射影アドレスは表記を問わずIPv4として扱うこと、`req.ip`がIPアドレスでない場合の扱いと一度だけの警告を追記 |
 | 0.17.3 | 2026-11-22 | 公開前の小さな修正（バッチA）を反映。§3: 厳密な復号で必須項目の空の値を拒否（TODO-035 (7)）、CLIのエラー出力の`displaySafeLine`（TODO-035 (5)）。§9: テストが手元の`.env`を読まないこと（TODO-056）と、`src/app.test.ts`の固定の待ち時間の除去（TODO-035 (3)） |
+| 0.18.0 | 2026-11-22 | TODO-058: §1に`src/routes/chain.ts`・`src/symbol/chainReads.ts`・`client/chainStatus.ts`を追加。§6.8に、`claim`の状態の追跡と拒否の理由の表示、`create`・`claim`の残高の確認、メインネットで環境変数の鍵を使う`create`の確認、`--to-callsign`の食い違いの事前の確認、`resubmit`・`register`のアドレスの表示、`--expect-account`、新しい読み取りのサーバー側の処理を追記 |

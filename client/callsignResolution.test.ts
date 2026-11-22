@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import type { Address } from 'symbol-sdk/symbol';
 import { describe, expect, it } from 'vitest';
 import { encodeCallsignClaim } from '../src/directory/callsign.js';
-import { checkedClaims, decideRecipient, recipientFlagsError, resolveFromClaims } from './callsignResolution.js';
+import {
+  checkedClaims,
+  decideRecipient,
+  recipientFlagsError,
+  resolveFromClaims,
+  toCallsignMismatch,
+} from './callsignResolution.js';
 import { getFacade } from './facade.js';
 import { knownCallsignsPath, loadKnownCallsigns, rememberCallsign } from './knownCallsigns.js';
 import { accountFromPrivateKey } from './transactionBuilder.js';
@@ -230,5 +236,16 @@ describe('decideRecipient', () => {
     expect(refusal({ ...base, cardToCallsign: 'W1AW', explicitPublicKey: claimA.publicKey })).toMatch(
       /not the base callsign/,
     );
+  });
+});
+
+describe('toCallsignMismatch (TODO-058 (4))', () => {
+  it('accepts a card whose toCallsign reduces to the flag', () => {
+    expect(toCallsignMismatch('JA1ABC', 'JA1ABC/P')).toBeUndefined();
+  });
+
+  it('names the mismatch, or an undeterminable base, before any key is read', () => {
+    expect(toCallsignMismatch('JA1ABC', 'JA2XYZ')).toContain('is not the base callsign (JA2XYZ)');
+    expect(toCallsignMismatch('JA1ABC', 'JA1ABC/JA2XYZ')).toContain('cannot be determined');
   });
 });

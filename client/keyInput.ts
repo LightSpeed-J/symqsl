@@ -1,5 +1,10 @@
 import { createInterface } from 'node:readline';
 
+/** Whether {@link readPrivateKey} will take the key from `envVarName` rather than ask for it. */
+export function keyComesFromEnvironment(envVarName: string): boolean {
+  return Boolean(process.env[envVarName]);
+}
+
 /**
  * Reads a private key without letting it appear as a CLI argument (which would leak into shell
  * history and `ps` output). Prefers the named environment variable; if it's unset, falls back to

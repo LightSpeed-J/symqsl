@@ -1,6 +1,7 @@
 import type { KeyPair } from 'symbol-sdk/symbol';
 import type { QslCardView } from '../src/qsl/types.js';
 import { displaySafeLine } from './displaySafe.js';
+import type { BalanceAnswer, TransactionStatusAnswer } from './chainStatus.js';
 import { buildSignedHeaders } from './httpSignature.js';
 import type { CosignatureJson, PendingQslCardFields } from './transactionBuilder.js';
 
@@ -256,4 +257,18 @@ export function submitCallsignClaim(
   const body = JSON.stringify({ signedClaimPayload: JSON.parse(signedClaimPayload) as SignedPayloadJson });
   const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/claims', body, keyPair });
   return apiRequest(baseUrl, '/callsigns/claims', { method: 'POST', body, headers });
+}
+
+/** The node's status of any transaction, as `GET /transactions/:hash/status` reports it (TODO-058). */
+export function getTransactionStatus(
+  baseUrl: string,
+  hash: string,
+  signal?: AbortSignal,
+): Promise<TransactionStatusAnswer> {
+  return apiRequest(baseUrl, `/transactions/${encodeURIComponent(hash)}/status`, signal ? { signal } : undefined);
+}
+
+/** An account's network-currency balance, as `GET /balances/:address` reports it (TODO-058). */
+export function getBalance(baseUrl: string, address: string): Promise<BalanceAnswer> {
+  return apiRequest(baseUrl, `/balances/${encodeURIComponent(address)}`);
 }

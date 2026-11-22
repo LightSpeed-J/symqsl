@@ -35,8 +35,10 @@ Run `npx symqsl@<version>` with no command for the full list (including `resubmi
 
 Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`) ask for the private key with a masked
 prompt. If the environment variable they read (`SENDER_PRIVATE_KEY`, or `COSIGNER_PRIVATE_KEY` for `approve`) is set,
-they use that key without asking and say so, and `create`, `approve` and `claim` show the address of the account that
-will sign: check it is the one you meant. Do not type a key on the command line (for
+they use that key without asking and say so, and every one of them shows the address of the account that will sign:
+check it is the one you meant (on mainnet, `create` asks before signing with a key from the environment, or needs
+`--expect-account <address>` when there is no terminal). `create`
+and `claim` check the account can pay before sending anything. Do not type a key on the command line (for
 example `SENDER_PRIVATE_KEY=... npx ...`): it would be saved in your shell history. If you must use an environment
 variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`.
 

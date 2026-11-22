@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.19.4 |
+| バージョン | 0.19.5 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
@@ -71,8 +71,8 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 | `SIGNED_REQUESTS_PER_IP_PER_MINUTE` | 署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`）の、接続元IP単位の1分あたりの上限。`RATE_LIMIT_FREE_PER_MINUTE`に加えて確かめる（新しい署名の鍵は費用をかけずに作れるため、公開鍵単位の上限だけでは1つの接続元を抑えられない）。署名の検証より先に消費するため、`AUTH_MODE=required`で`401`になるリクエストも消費する。超えると`429`。正の整数でなければ起動時にエラーになる | `10` |
 | `QSL_CREATIONS_PER_MINUTE` | `POST /qsl`の、サーバー全体での1分あたりの受付数の上限。キャッシュした値だけでできる事前検証を通ったリクエストだけが消費する（1件あたり、Symbolノードへの読み取り3回と中継）。超えると`429`。正の整数でなければ起動時にエラーになる | `30` |
 | `QSL_APPROVALS_PER_MINUTE` | `POST /qsl/:hash/approve`の、サーバー全体での1分あたりの受付数の上限。コサインの署名の検証を通ったリクエストだけが消費する（1件あたりアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
-| `READS_PER_IP_PER_MINUTE` | `GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`の、接続元IP単位の1分あたりの上限（3つで共通の枠。1回あたりSymbolノードへの問い合わせ1回程度）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
-| `READS_PER_MINUTE` | 上記の3つの読み取りの、サーバー全体での1分あたりの上限（3つで共通の枠。接続元を多数使い分けても、Symbolノードへの負荷が一定以上にならないようにする）。接続元IP単位の上限の後に確かめ、`GET /qsl/:hash`・`GET /qsl/:hash/pending`ではハッシュの形式が正しい場合だけ消費する。`READS_PER_IP_PER_MINUTE`に近い値にすると、少数の接続元で全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `600` |
+| `READS_PER_IP_PER_MINUTE` | `GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`の、接続元IP単位の1分あたりの上限（5つで共通の枠。1回あたりSymbolノードへの問い合わせ1回程度。CLIの`claim`は1回あたり残高の読み取り1回と状態の問い合わせ最大8回、`create`は残高の読み取り1回を使う）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
+| `READS_PER_MINUTE` | 上記の5つの読み取りの、サーバー全体での1分あたりの上限（5つで共通の枠。接続元を多数使い分けても、Symbolノードへの負荷が一定以上にならないようにする）。接続元IP単位の上限の後に確かめ、`GET /network/params`以外では、ハッシュやアドレスの形式が正しい場合だけ消費する。`READS_PER_IP_PER_MINUTE`に近い値にすると、少数の接続元で全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `600` |
 | `MAX_CONCURRENT_QSL_CREATIONS` | ハッシュロックの確定待ち（1件あたり通常60秒程度、Symbolノードの応答が遅い場合は最大で90秒程度。[内部設計書 §6.2](../internal-design/internal-design.md#62-qslカードの作成validateqslsubmissionrelayqslcard)）を同時に行える`POST /qsl`の数の、サーバー全体での上限。超過分には`503`を返す（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)）。正の整数でなければ起動時にエラーになる | `10` |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER` | 上記のうち、同じ署名者が同時に使える数の上限。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
 | `MAX_CONCURRENT_QSL_CREATIONS_PER_IP` | 上記のうち、同じ接続元IPが同時に使える数の上限（署名者を使い分けても、1つの接続元が全体の枠を占有できないようにする）。超過分には`503`を返す。正の整数でなければ起動時にエラーになる | `2` |
@@ -175,8 +175,10 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | CLIの`get --format adif`が`"WARNING: ... left out: ADIF (.adi) fields can only hold printable ASCII ..."`を表示する | カードの項目（日本語のコメント、制御文字等）に、表示可能なASCII文字以外が含まれる。または、他のクライアントが作ったカードで、項目の値が文字列でない（数値・配列・オブジェクト）。ADIF（.adi）には書けないため、その項目を出力しない | 必要なら、`get`（`--format adif`無し）のJSONで全項目を確認する |
 | CLIの`register`が`"registration challenge: ... must be ... lowercase hex characters"`で終了する | サーバーが返したチャレンジの`challengeId`・`nonce`が、決められた形式（32桁・64桁の小文字の16進数）でない。古いまたは不正なサーバーの可能性がある | 何も署名していない。接続先（`--server`）が正しいかを確認する |
 | アグリゲートボンデッドが期限切れで確定しない | 交信相手局が承認（コサイン）を行わないまま、アグリゲートの期限（`create`の出力の`approvalDeadlineUtc`。既定では作成から約47時間）を過ぎた | 期限が切れたカードは承認できず、ハッシュロックしたXYMは戻らない（サーバー側で救う方法は無い）。`create`が表示する依頼文（ID・承認期限・承認のコマンド）を交信相手局へ送り、期限内に`approve <ID>`で承認するよう依頼する（`pending`の一覧は取りこぼしがありうる）。期限を過ぎた場合は、相手局が期限内に承認できることを確かめてから`create`で作り直す。利用者の進め方は[エンドユーザ向けの文書](../user-guide/user-guide.md)§6の運用ルールを参照 |
-| CLIの`claim`が`"WARNING: the claim is not listed after 2 minutes ..."`で終了する | 申告がまだ確定していない、またはノードが申告を拒否した（多くは、手数料に足りるXYMがアカウントに無い） | しばらくして`lookup <コールサイン>`で確かめる。現れなければ、アカウントにXYMを入れて`claim`をやり直す。署名したアカウントのアドレス（`claim`が表示する）が意図したものかも確かめる |
-| CLIの`claim`が`"The server is busy (too many lookups) ..."`で終了する | 申告は送信済みだが、`GET /callsigns/:callsign`がサーバー全体の上限（`CALLSIGN_LOOKUP_PER_MINUTE`）または接続元ごとの上限に達し、確定を確かめられなかった | しばらくして`lookup <コールサイン>`で確かめる。`claim`をやり直す必要はない |
+| CLIの`claim`が`"The server reports that the node REFUSED the claim: <コード> ..."`で終了する | ノードが申告を拒否した（`Failure_Core_Insufficient_Balance`は、手数料に足りるXYMがアカウントに無い） | サーバーの報告であるため、迷ったら`lookup <コールサイン>`で確かめる。理由を取り除いて`claim`をやり直す。署名したアカウントのアドレス（`claim`が表示する）が意図したものかも確かめる |
+| CLIの`claim`が`"WARNING: the claim is not confirmed after 2 minutes ..."`で終了する | 申告がまだ確定していない（ノードが混んでいる等） | しばらくして`lookup <コールサイン>`で確かめる |
+| CLIの`create`・`claim`が`"The account holds ... but ... needs up to ...; nothing was sent"`で止まる | サーバーが報告したアカウントの残高が、費用（`create`はハッシュロックと手数料、`claim`は手数料）に足りない（TODO-058） | アカウントにXYMを入れてやり直す。署名したアカウントのアドレスが意図したものかも確かめる |
+| CLIの`claim`が`"The server is busy, so the claim's progress cannot be checked now ..."`で終了する | 申告は送信済みだが、確定を確かめる`GET /transactions/:hash/status`が、読み取りの上限（`READS_PER_IP_PER_MINUTE`または`READS_PER_MINUTE`）に達した | しばらくして`lookup <コールサイン>`で確かめる。`claim`をやり直す必要はない |
 
 ## 5. セキュリティに関する重要な注意
 
@@ -216,3 +218,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.19.2 | 2026-11-15 | 公開前のレビュー（G4・G6）のラウンド3の指摘への対応を反映。§2.3の運用者への注意（残るリスク、TODO-062）を、サーバー全体の1分あたりの上限のすべて（最も費用のかからない`READS_PER_MINUTE`、`PENDING_LIST_PER_MINUTE`、`CALLSIGN_LOOKUP_PER_MINUTE`、`CALLSIGN_CLAIMS_PER_MINUTE`）に広げ、IPv6の/56・/48を持つ者が接続元IP単位の枠を多数得られること、影響は可用性に限られることを追記。`TRUST_PROXY`に、アプリのポートにプロキシからだけ届くようにすることと、接続元のアドレスがIPアドレスでない場合の警告を追記。IPv4射影アドレスは表記を問わずIPv4として扱うことを追記。§4.3の`429`の行に、`approve`・`create`の最初の問い合わせを追記 |
 | 0.19.3 | 2026-11-15 | §2.2: `Dockerfile`の変更（`--ignore-scripts`、一般ユーザー`node`）を実際のビルド・起動で確認したことを反映 |
 | 0.19.4 | 2026-11-22 | §2.2: `docker run`の例を`-p 127.0.0.1:3000:3000`にし、`.env`の`HOST`がイメージの設定を上書きする注意を追記。§2.3: `HOST`（既定`127.0.0.1`、TODO-061）を追加し、`PORT`・`HASH_LOCK_AMOUNT_XYM`・`HASH_LOCK_DURATION_BLOCKS`の起動時の検証（TODO-035 (2)）を追記。テストが手元の`.env`を読まないこと（TODO-056）を§2.1に追記 |
+| 0.19.5 | 2026-11-22 | §4: `claim`の拒否の理由の表示と、`create`・`claim`の残高の確認による停止の行を追加（TODO-058） |

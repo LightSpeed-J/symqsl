@@ -102,6 +102,25 @@ export function recipientFlagsError(flags: {
 }
 
 /**
+ * Why `--to-callsign` can't address this card, or `undefined` when it can: the card's `toCallsign`
+ * must reduce to it (decision D3). Pure and network-free, so `create` checks it before asking for
+ * the key (TODO-058 (4)); {@link decideRecipient} checks it again.
+ */
+export function toCallsignMismatch(toCallsign: string, cardToCallsign: string): string | undefined {
+  const base = baseCallsign(cardToCallsign);
+  if (base === undefined) {
+    return (
+      `The base callsign of the card's toCallsign "${cardToCallsign}" cannot be determined (two equally ` +
+      'long candidates, or not a callsign); pass --recipient-public-key instead.'
+    );
+  }
+  if (base !== toCallsign) {
+    return `--to-callsign ${toCallsign} is not the base callsign (${base}) of the card's toCallsign "${cardToCallsign}"`;
+  }
+  return undefined;
+}
+
+/**
  * The decision part of `create --to-callsign` (design study §3.6 without attestations), kept pure so
  * every consent gate is testable. `cardToCallsign` must reduce to `toCallsign` (decision D3). An
  * explicit `--recipient-public-key` always wins (with a warning if no claim matches it). Otherwise a
@@ -125,21 +144,8 @@ export function decideRecipient(input: {
   cli: string;
 }): RecipientDecision {
   const callsign = input.toCallsign;
-  const base = baseCallsign(input.cardToCallsign);
-  if (base === undefined) {
-    return {
-      kind: 'refuse',
-      message:
-        `The base callsign of the card's toCallsign "${input.cardToCallsign}" cannot be determined (two equally ` +
-        'long candidates, or not a callsign); pass --recipient-public-key instead.',
-    };
-  }
-  if (base !== callsign) {
-    return {
-      kind: 'refuse',
-      message: `--to-callsign ${callsign} is not the base callsign (${base}) of the card's toCallsign "${input.cardToCallsign}"`,
-    };
-  }
+  const mismatch = toCallsignMismatch(callsign, input.cardToCallsign);
+  if (mismatch !== undefined) return { kind: 'refuse', message: mismatch };
   if (input.explicitPublicKey) {
     const explicit = input.explicitPublicKey.toUpperCase();
     // A key the user passed explicitly AND a claim backs is how a changed key is accepted again

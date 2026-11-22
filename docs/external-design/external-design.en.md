@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.13.3 (2026-11-22) |
+| Translated from | [`external-design.md`](external-design.md) version 0.14.0 (2026-11-22) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -100,6 +100,8 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 | POST | `/accounts/:challengeId/confirm` | Activate an account by signing the challenge |
 | POST | `/callsigns/claims` | Claim a callsign (unverified; §3.10) |
 | GET | `/callsigns/:callsign` | List the self-claims for a callsign (unverified; §3.11) |
+| GET | `/transactions/:hash/status` | Status of a transaction (§3.12) |
+| GET | `/balances/:address` | An account's currency balance (§3.13) |
 | GET | `/` (and `/app.js`, `/display.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
 
 ### 3.1 GET /health
@@ -140,7 +142,7 @@ Called by the CLI client before it builds and signs the hash lock and aggregate 
 }
 ```
 
-Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.5 and §3.8) or the server-wide per-minute limit checked after it (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.5 and §3.8, so the load on the node stays bounded however many sources callers use), the server returns `429`.
+Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.5, §3.8, §3.12 and §3.13) or the server-wide per-minute limit checked after it (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.5, §3.8, §3.12 and §3.13, so the load on the node stays bounded however many sources callers use), the server returns `429`.
 
 The CLI client does not trust this response unconditionally (to guard against a compromised server or a connection to a fake one; risk R8, TODO-016). In any of the following cases, `create` exits with an error without sending the transactions to the server.
 
@@ -322,7 +324,7 @@ Only a request that passes these spends from the server-wide per-minute budget (
 | `issuerPublicKey` | string | Public key of the account that signed (issued) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
 | `approverPublicKey` | string | Public key of the account that cosigned (approved) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
 
-Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.2 and §3.8) or the server-wide per-minute limit (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.2 and §3.8, spent only when `hash` is well-formed), the server returns `429`.
+Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.2, §3.8, §3.12 and §3.13) or the server-wide per-minute limit (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.2, §3.8, §3.12 and §3.13, spent only when `hash` is well-formed), the server returns `429`.
 
 **When `approved` is returned**: the transaction must be confirmed, and the confirmed transaction must have the same structure as the QSL card a conforming client rebuilds in §3.4. That is: (1) it is an aggregate bonded transaction; (2) it has exactly two embedded transactions, both transfer transactions that send no mosaics; (3) the one with a message (the QSL data) is signed by the aggregate's signer (the issuing account) and addressed to the address of the other one's signer (the approving account); and (4) the one without a message (the acknowledgement) is signed by an approving account different from the issuing account and addressed to the issuing account's address. The two are told apart by role, not position. Because the approving account is a signer of an embedded transaction in a confirmed aggregate, SYMBOL consensus guarantees that it cosigned. A confirmed transaction that does not meet these conditions gets `409`, so that a transaction confirmed by a single account is never reported as "approved" (security-review finding on TODO-031). `data` is decoded leniently: content that does not meet the approval-time constraints of §2 (printable ASCII and so on) is still returned as it is on-chain. However, if the message cannot be read as JSON, or does not have the QslCardData type (every required field a string; optional fields a string or omitted), it is treated as not a QSL card and gets `409`.
 
@@ -454,7 +456,7 @@ The server checks only that there are two embedded transactions, exactly one of 
 }
 ```
 
-**Errors**: `404` if it does not exist as a pending transaction; `409` if it is not shaped like a QSL card; `429` beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.2 and §3.5) or the server-wide per-minute limit (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.2 and §3.5, spent only when `hash` is well-formed).
+**Errors**: `404` if it does not exist as a pending transaction; `409` if it is not shaped like a QSL card; `429` beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per minute; one budget shared with §3.2, §3.5, §3.12 and §3.13) or the server-wide per-minute limit (`READS_PER_MINUTE`, default 600 per minute; one budget shared with §3.2, §3.5, §3.12 and §3.13, spent only when `hash` is well-formed).
 
 ### 3.9 GET /qsl/pending — list pending QSL cards addressed to you
 
@@ -556,6 +558,38 @@ No authentication is required (account metadata is public anyway). One call cost
 **How the CLI uses it (`create --to-callsign`)**: only when there is exactly one claim and the list is not truncated does its public key become a candidate. It is shown as "unverified" and used only if the user agrees interactively or passes `--accept-unverified`. With two or more claims, or a truncated list, nothing is chosen automatically. The CLI records, per callsign, the public key the user accepted (trust on first use), and only after the card was sent successfully. When a callsign resolves to a different key from the one accepted before, the CLI does not use it, even with `--accept-unverified`; it asks the user to check with the station and pass the key with `--recipient-public-key` (a changed key is exactly what a malicious server would show). On mainnet, `--accept-unverified` only re-uses a key accepted before; a key used for the first time always needs an interactive yes (without a terminal the CLI refuses: first use is the moment nothing else protects the user, and a wrong key forfeits a hash lock of real XYM per card). When `--to-callsign` is combined with `--recipient-public-key` and that key is among the claims, it is recorded after a successful send (the way to accept a legitimately changed key again). The record is a separate file per network: by default `$XDG_CONFIG_HOME/symqsl/known-callsigns-<network>.json` (`~/.config/symqsl/` when unset), or, when `SYMQSL_KNOWN_CALLSIGNS_FILE` is set, its value with `.<network>` appended.
 
 **Errors**: `400` if the callsign is malformed, `429` if a rate limit is exceeded.
+
+### 3.12 GET /transactions/:hash/status — transaction status
+
+Called by the CLI's `claim` to learn whether the claim it sent was confirmed or refused by the node, and why (TODO-058). For the transaction `:hash` (64 hex digits; lowercase accepted), the server reads the node's `/transactionStatus/:hash` once and returns only fields of a known shape.
+
+No authentication. It uses the read budgets (`READS_PER_IP_PER_MINUTE` and `READS_PER_MINUTE`, shared with §3.2, §3.5 and §3.8); the global budget is spent only after the hash is well-formed.
+
+**Response (200 OK)**
+
+```json
+{ "hash": "FF47020E...(64 hex digits, uppercase)", "group": "failed", "code": "Failure_Core_Insufficient_Balance" }
+```
+
+`group` is one of `confirmed`, `unconfirmed`, `partial`, `failed`. `code` (the node's status code; only letters, digits and `_`, up to 100 characters) and `height` (a decimal string) are included only when the node returns them. These values are reported by the server; the CLI uses them only to show a reason and to decide when to stop waiting (never for signing).
+
+**Errors**: `400` if the hash is malformed, `404` if the node does not know the hash (this can also happen shortly after an announce), `429` if a rate limit is exceeded, `502` if the node does not answer or answers unexpectedly. The `404` and `502` messages are fixed texts; the node's error body is not passed on.
+
+### 3.13 GET /balances/:address — currency balance
+
+Called by the CLI's `create` and `claim` before sending signed transactions, to check that the account can pay (for `create`, the hash lock amount plus fees; for `claim`, the fee) (TODO-058). For the account `:address` (39-character base32 or 48 hex digits), the server reads the node's `/accounts/{address}` once and returns the amount of the network currency mosaic. An account the node does not know has a balance of 0.
+
+No authentication. It uses the read budgets like §3.12.
+
+**Response (200 OK)**
+
+```json
+{ "address": "984406BB...(48 hex digits, uppercase)", "currencyMosaicId": "72C0212E67A08BCE", "amount": "1999838400" }
+```
+
+`amount` is a decimal string in the currency's smallest unit (micro-XYM). The CLI checks that `address` is its own address and `amount` is decimal, and stops without sending anything if the balance is short. The value is reported by the server; the CLI uses it only to stop early (if a server overstates it, the node simply refuses the transaction).
+
+**Errors**: `400` if the address is malformed, `429` if a rate limit is exceeded, `502` if the node does not answer or answers unexpectedly (a fixed text; the node's error body is not passed on).
 
 ## 4. Error responses
 

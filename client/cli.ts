@@ -31,8 +31,17 @@ import {
   SymqslApiError,
   submitApproval,
   submitQslCard,
+  getBalance,
+  getTransactionStatus,
 } from './apiClient.js';
-import { checkedClaims, decideRecipient, recipientFlagsError, type CheckedClaim } from './callsignResolution.js';
+import {
+  checkedClaims,
+  decideRecipient,
+  recipientFlagsError,
+  toCallsignMismatch,
+  type CheckedClaim,
+} from './callsignResolution.js';
+import { announcedOutcome, assertBalanceCovers, failureHint, type AnnouncedOutcome } from './chainStatus.js';
 import { getFacade, type SymbolNetwork } from './facade.js';
 import { knownCallsignsPath, loadKnownCallsigns, rememberCallsign } from './knownCallsigns.js';
 import {
@@ -41,7 +50,8 @@ import {
   serializeSavedSubmission,
   type SavedSubmission,
 } from './submissionFile.js';
-import { readPrivateKey } from './keyInput.js';
+import { keyComesFromEnvironment, readPrivateKey } from './keyInput.js';
+import { mainnetAccountDecision } from './signingAccount.js';
 import { pollUntil } from './pollUntil.js';
 import {
   assertServerNetwork,
@@ -157,6 +167,13 @@ function shownValue(value: unknown): string {
   return cutShort(JSON.stringify(value) ?? 'nothing', 200);
 }
 
+/** The account address for a public key as 48 uppercase hex digits (the form the server reports). */
+function accountAddressHex(facade: ReturnType<typeof getFacade>, publicKey: PublicKey): string {
+  return Buffer.from((facade.network.publicKeyToAddress(publicKey) as Address).bytes)
+    .toString('hex')
+    .toUpperCase();
+}
+
 /** The account address for a public key (the SDK returns `any`; a Symbol facade always yields an `Address`). */
 function accountAddress(facade: ReturnType<typeof getFacade>, publicKey: PublicKey): string {
   return (facade.network.publicKeyToAddress(publicKey) as Address).toString();
@@ -256,14 +273,31 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     acceptUnverified: flags['accept-unverified'] === 'true',
   });
   if (flagsError) throw new Error(flagsError);
-  if (flags['to-callsign']) canonicalCallsign(flags['to-callsign']);
-  const senderPrivateKey = await readPrivateKey(
-    flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
-    "Issuing station's private key",
-  );
+  if (flags['to-callsign']) {
+    // The card and the flag must agree before the key is asked for (TODO-058 (4)).
+    const mismatch = toCallsignMismatch(canonicalCallsign(flags['to-callsign']), qslData.toCallsign);
+    if (mismatch !== undefined) throw new Error(mismatch);
+  }
+  const keyEnv = flags['key-env'] ?? 'SENDER_PRIVATE_KEY';
+  const keyFromEnvironment = keyComesFromEnvironment(keyEnv);
+  const senderPrivateKey = await readPrivateKey(keyEnv, "Issuing station's private key");
   const facade = getFacade(network);
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
   report(`Issuing from account ${accountAddress(facade, sender.keyPair.publicKey)}.`);
+  // On mainnet a key left in the environment from earlier work would lock real XYM without a word
+  // (create asks nothing when the recipient is given as a key), so the account is confirmed first —
+  // by a person at the terminal, or beforehand with --expect-account (TODO-058 (3)).
+  const accountDecision = mainnetAccountDecision({
+    network,
+    keyFromEnvironment,
+    interactive: process.stdin.isTTY === true,
+    expectedAccount: flags['expect-account'],
+    signingAccount: accountAddress(facade, sender.keyPair.publicKey),
+  });
+  if (accountDecision.kind === 'refuse') throw new Error(accountDecision.message);
+  if (accountDecision.kind === 'ask' && !(await confirm('Sign with this account on mainnet (real XYM)? [y/N] '))) {
+    throw new Error('Cancelled; nothing was signed or sent');
+  }
   const recipient = await resolveRecipientPublicKey(flags, serverUrl, network, qslData);
   const recipientPublicKey = recipient.publicKey;
 
@@ -300,6 +334,15 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     feeMultiplier: params.feeMultiplier,
   });
   assertTotalFeeWithinLimit(aggregate.fee + hashLock.fee, limits);
+  // An account that can't pay would have its hash lock refused by the node, possibly only after the
+  // server reported success; stop here instead (TODO-058 (2)). The server's answer is untrusted, so
+  // this only ever stops early.
+  assertBalanceCovers(
+    await getBalance(serverUrl, accountAddress(facade, sender.keyPair.publicKey)),
+    accountAddressHex(facade, sender.keyPair.publicKey),
+    params.hashLockMicroXym + aggregate.fee + hashLock.fee,
+    'the hash lock plus fees',
+  );
 
   const approvalDeadlineUtc = networkTimestampToIso(facade, aggregate.deadline);
   const saved: SavedSubmission = {
@@ -412,7 +455,10 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
     flags['key-env'] ?? 'SENDER_PRIVATE_KEY',
     "Issuing station's private key (signs the request only)",
   );
-  const sender = accountFromPrivateKey(getFacade(saved.network), senderPrivateKey);
+  const resubmitFacade = getFacade(saved.network);
+  const sender = accountFromPrivateKey(resubmitFacade, senderPrivateKey);
+  // Said out loud like create's, so a stale key in the environment is noticed (TODO-058).
+  report(`Signing the request with account ${accountAddress(resubmitFacade, sender.keyPair.publicKey)}.`);
   let result;
   try {
     result = await submitQslCard(serverUrl, submission, sender.keyPair);
@@ -699,6 +745,13 @@ async function runClaim(positional: string[], flags: Record<string, string>): Pr
     feeMultiplier: BigInt(String(params.feeMultiplier)),
   });
   assertTotalFeeWithinLimit(built.fee, limits);
+  // An unfunded account's claim is refused by the node (TODO-058 (2)); stop before asking.
+  assertBalanceCovers(
+    await getBalance(serverUrl, accountAddress(facade, account.keyPair.publicKey)),
+    accountAddressHex(facade, account.keyPair.publicKey),
+    built.fee,
+    'the claim fee',
+  );
   report(
     `Claim ${callsign} for account ${accountAddress(facade, account.keyPair.publicKey)} ` +
       `on ${network}, for a fee of up to ${formatXym(built.fee)}.`,
@@ -717,62 +770,70 @@ async function runClaim(positional: string[], flags: Record<string, string>): Pr
   console.log(displaySafe(JSON.stringify(result, null, 2)));
   // Announcing is not confirming: the node can still refuse the claim (in the TODO-002 run an
   // unfunded account's claim failed at once with Failure_Core_Insufficient_Balance, while this
-  // reported only "announced"). Wait until the server's lookup lists it (TODO-054).
-  // Only the server's lookup can be asked, so a refusal shows up as "never listed", not as its
-  // reason (a status endpoint for that is TODO-058).
-  report('Waiting for the claim to be listed (usually within a minute; Ctrl-C stops waiting, not the claim)...');
-  let truncated = false;
-  let listed: boolean;
+  // reported only "announced"). Follow the transaction's status until it is confirmed or refused,
+  // so a refusal shows its reason (TODO-054, TODO-058 (1)).
+  report('Waiting for the claim to be confirmed (usually within a minute; Ctrl-C stops waiting, not the claim)...');
+  // A property, not a `let`: TypeScript can't see the closure assign it, and would narrow a `let`.
+  const latest: { outcome: AnnouncedOutcome } = { outcome: { kind: 'unknown' } };
+  let settled: boolean;
   try {
-    listed = await pollUntil(
+    settled = await pollUntil(
       async () => {
-        const result = await lookupCallsign(serverUrl, callsign, AbortSignal.timeout(CLAIM_WAIT_REQUEST_TIMEOUT_MS));
-        truncated = result.truncated === true;
-        return checkedClaims(facade, network, callsign, result).claims.some(
-          (claim) => claim.publicKey === ownPublicKey,
+        latest.outcome = announcedOutcome(
+          await getTransactionStatus(serverUrl, built.hash, AbortSignal.timeout(CLAIM_WAIT_REQUEST_TIMEOUT_MS)),
         );
+        return latest.outcome.kind === 'confirmed' || latest.outcome.kind === 'failed';
       },
       {
         attempts: CLAIM_WAIT_ATTEMPTS,
         intervalMs: CLAIM_WAIT_INTERVAL_MS,
-        // The lookup budget is shared with everyone's lookup and create --to-callsign: stop
-        // polling at once when the server says it is busy, rather than adding to the load.
+        // Stop at once when the server says it is busy, rather than adding to the load. (A 404 —
+        // the node does not know the hash yet — is just "not yet", like any other failed poll.)
         isFatal: (error) => error instanceof SymqslApiError && error.status === 429,
       },
     );
   } catch (error) {
     if (!(error instanceof SymqslApiError && error.status === 429)) throw error;
     report(
-      `The server is busy (too many lookups), so the claim's progress cannot be checked now; the claim itself ` +
-        `was sent. Check later with: ${CLI} lookup ${callsign}`,
+      `The server is busy, so the claim's progress cannot be checked now; the claim itself was sent. ` +
+        `Check later with: ${CLI} lookup ${callsign}`,
     );
     process.exitCode = 1;
     return;
   }
-  if (listed) {
+  // The server reports these; a hostile one could say either falsely, which the messages admit.
+  const final = latest.outcome;
+  if (settled && final.kind === 'confirmed') {
     report(
-      `The server's lookup now lists this account for ${callsign}. (A server could say so falsely; you can check ` +
-        "the account's metadata on a node or explorer of your choice.)",
+      `The server reports the claim confirmed. Check it with: ${CLI} lookup ${callsign} (or the account's ` +
+        'metadata on a node or explorer of your choice).',
     );
     return;
   }
+  if (settled && final.kind === 'failed') {
+    const hint = failureHint(final.code);
+    report(
+      `The server reports that the node REFUSED the claim: ${final.code}${hint ? ` (${hint})` : ''}. A refused ` +
+        `claim records nothing and costs no fee. Fix the cause and claim again (if in doubt, first check with: ` +
+        `${CLI} lookup ${callsign}).`,
+    );
+    process.exitCode = 1;
+    return;
+  }
   report(
-    `WARNING: the claim is not listed after ${(CLAIM_WAIT_ATTEMPTS * CLAIM_WAIT_INTERVAL_MS) / 60_000} minutes. It may ` +
-      `still be on its way, or the node may have refused it — most often because the account has too little XYM ` +
-      `for the fee.` +
-      (truncated ? ' (The server says its list for this callsign is incomplete, which can also hide the claim.)' : '') +
-      `\nCheck later with: ${CLI} lookup ${callsign}\nIf it never appears, fund the account and claim again.`,
+    `WARNING: the claim is not confirmed after ${(CLAIM_WAIT_ATTEMPTS * CLAIM_WAIT_INTERVAL_MS) / 60_000} minutes. ` +
+      `It may still be on its way.\nCheck later with: ${CLI} lookup ${callsign}`,
   );
   process.exitCode = 1;
 }
 
 /**
- * How long `claim` waits for its claim to be listed: 6 x 20 s, about four blocks' time. Kept
- * sparse because each poll spends the server's process-wide lookup budget (CALLSIGN_LOOKUP_PER_MINUTE).
+ * How long `claim` waits for its claim to settle: 8 x 15 s, about four blocks' time. Each poll is
+ * one read from the server's shared read budget.
  */
-const CLAIM_WAIT_ATTEMPTS = 6;
-const CLAIM_WAIT_INTERVAL_MS = 20_000;
-/** A lookup that has not answered by then counts as "not yet", so a stalled server cannot hang the wait. */
+const CLAIM_WAIT_ATTEMPTS = 8;
+const CLAIM_WAIT_INTERVAL_MS = 15_000;
+/** A poll that has not answered by then counts as "not yet", so a stalled server cannot hang the wait. */
 const CLAIM_WAIT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Lists the accounts claiming a callsign (a `/` designator is reduced to the base callsign first). */
@@ -809,6 +870,7 @@ async function runRegister(flags: Record<string, string>): Promise<void> {
   const facade = getFacade(network);
   const account = accountFromPrivateKey(facade, privateKey);
   const publicKeyHex = account.keyPair.publicKey.toString();
+  report(`Registering account ${accountAddress(facade, account.keyPair.publicKey)}.`);
 
   assertServerNetwork(await getNetworkParams(serverUrl), network);
   const challenge = await registerAccountChallenge(serverUrl, publicKeyHex);
@@ -902,6 +964,9 @@ async function main(): Promise<void> {
   if (flags.yes !== undefined && command !== 'approve' && command !== 'claim') {
     throw new Error('--yes is only valid for approve and claim (create always enforces its spending limits)');
   }
+  if (flags['expect-account'] !== undefined && command !== 'create') {
+    throw new Error('--expect-account is only valid for create');
+  }
   if (flags['accept-unverified'] !== undefined && command !== 'create') {
     throw new Error('--accept-unverified is only valid for create (with --to-callsign)');
   }
@@ -931,7 +996,7 @@ async function main(): Promise<void> {
           '      [--key-env NAME] [--server <url>]\n' +
           '      [--max-fee-xym <xym>] [--max-hash-lock-xym <xym>]\n' +
           '      [--max-hash-lock-duration-blocks <n>] [--min-hash-lock-duration-blocks <n>]\n' +
-          '      [--submission-file <path>]\n' +
+          '      [--submission-file <path>] [--expect-account <address>]\n' +
           `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>]\n` +
           `  ${CLI} approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n` +
           `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
@@ -953,6 +1018,9 @@ async function main(): Promise<void> {
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
           'when the ADIF record omits it. --format adif on `get` only works once the card is approved.\n' +
+          '\n`create` and `claim` first check the account can pay (as the server reports its balance).\n' +
+          'On mainnet, `create` with a key from the environment asks you to confirm the signing account, or\n' +
+          'needs --expect-account <that address> where there is no terminal to ask on.\n' +
           '\n`create` refuses to submit if the server-supplied parameters would exceed its spending limits\n' +
           '(defaults: 1 XYM total fees, 10 XYM hash lock, lock duration 1440-5760 blocks); relax them with\n' +
           'the --max-*/--min-* flags only for a server you trust.\n' +
@@ -963,7 +1031,8 @@ async function main(): Promise<void> {
           'signed). Each is checked the same way approve checks it; anything failing is reported, not listed.\n' +
           'It is best-effort (a busy account may see a truncation warning); approve <hash> always works.\n' +
           '\n`claim` publishes your callsign on your own account so others can address cards to you with\n' +
-          '--to-callsign (costs a fee only). `lookup` lists the accounts claiming a callsign. A claim is\n' +
+          '--to-callsign (costs a fee only; it waits until the claim is confirmed, or shows why the node\n' +
+          'refused it). `lookup` lists the accounts claiming a callsign. A claim is\n' +
           'self-asserted: anyone can claim any callsign, so create --to-callsign shows the key it resolves\n' +
           'to as UNVERIFIED and uses it only after you confirm (or with --accept-unverified); it refuses\n' +
           'when several accounts claim the callsign, and when the key differs from one you accepted (check\n' +

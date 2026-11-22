@@ -114,7 +114,7 @@ npm run client -- register
 
 リポジトリを複製してCLIを使う場合は、`npm install`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22と26で確認）。
 
-署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていれば、尋ねずにその鍵を使い、そのことを表示します（`create`・`resubmit`・`register`・`claim`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）。`create`・`approve`・`claim`は署名に使うアカウントのアドレスも表示するので、意図したアカウントか確かめてください（以前の作業で設定したままの環境変数が残っていると、別のアカウントで署名されます）。また、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていれば、尋ねずにその鍵を使い、そのことを表示します（`create`・`resubmit`・`register`・`claim`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）。`create`・`approve`・`claim`・`resubmit`・`register`は署名に使うアカウントのアドレスも表示するので、意図したアカウントか確かめてください（以前の作業で設定したままの環境変数が残っていると、別のアカウントで署名されます。メインネットでは、`create`が環境変数の鍵で署名してよいかを尋ねます。端末が無い場合は`--expect-account <アドレス>`が必要です）。`create`と`claim`は、送る前にアカウントの残高が費用に足りるかを確かめます。また、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
 `create`・`resubmit`・`approve`・`claim`は、SYMBOLトランザクションへの署名（`resubmit`は署名済みの内容を送り直すだけ）に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
