@@ -262,7 +262,10 @@ function isAllZero(bytes: Buffer): boolean {
  * Reserved fields and padding must be zero, and (for a fresh submission) no cosignatures may follow.
  * Throws {@link MalformedPayloadError} on any inconsistency.
  */
-export function embeddedTransactions(parsed: ParsedTransactionPayload): EmbeddedTransactionSummary[] {
+export function embeddedTransactions(
+  parsed: ParsedTransactionPayload,
+  options: { allowCosignatures?: boolean } = {},
+): EmbeddedTransactionSummary[] {
   if (!isAggregate(parsed.type) || parsed.version !== 3) {
     throw new MalformedPayloadError('not a version 3 aggregate transaction');
   }
@@ -274,8 +277,16 @@ export function embeddedTransactions(parsed: ParsedTransactionPayload): Embedded
     throw new MalformedPayloadError('aggregate reserved field is not zero');
   }
   const end = AGGREGATE_EMBEDDED_OFFSET + bytes.readUInt32LE(AGGREGATE_PAYLOAD_SIZE_OFFSET);
-  if (end !== bytes.length) {
-    throw new MalformedPayloadError('aggregate payload size does not match the payload (no cosignatures expected yet)');
+  if (
+    options.allowCosignatures === true
+      ? end > bytes.length || (bytes.length - end) % COSIGNATURE_SIZE !== 0
+      : end !== bytes.length
+  ) {
+    throw new MalformedPayloadError(
+      options.allowCosignatures === true
+        ? 'aggregate payload size does not leave whole cosignatures after the embedded transactions'
+        : 'aggregate payload size does not match the payload (no cosignatures expected yet)',
+    );
   }
   const result: EmbeddedTransactionSummary[] = [];
   const hashes: Buffer[] = [];
@@ -359,4 +370,82 @@ export function embeddedTransactions(parsed: ParsedTransactionPayload): Embedded
     throw new MalformedPayloadError('embedded transactions do not match the signed transactions hash');
   }
   return result;
+}
+
+export interface ParsedCosignature {
+  version: bigint;
+  /** Uppercase hex. */
+  signerPublicKey: string;
+  signature: Buffer;
+}
+
+/**
+ * The cosignatures after a v3 aggregate's embedded transactions (call {@link embeddedTransactions}
+ * with `allowCosignatures` first: it checks the layout and the Merkle root). Each is version (8),
+ * signer (32), signature (64); its signature is over the aggregate's 32-byte hash.
+ */
+export function aggregateCosignatures(parsed: ParsedTransactionPayload): ParsedCosignature[] {
+  const { bytes } = parsed;
+  const start = AGGREGATE_EMBEDDED_OFFSET + bytes.readUInt32LE(AGGREGATE_PAYLOAD_SIZE_OFFSET);
+  if (start > bytes.length || (bytes.length - start) % COSIGNATURE_SIZE !== 0) {
+    throw new MalformedPayloadError('aggregate cosignatures are malformed');
+  }
+  const result: ParsedCosignature[] = [];
+  for (let offset = start; offset < bytes.length; offset += COSIGNATURE_SIZE) {
+    result.push({
+      version: bytes.readBigUInt64LE(offset),
+      signerPublicKey: bytes
+        .subarray(offset + 8, offset + 8 + PUBLIC_KEY_SIZE)
+        .toString('hex')
+        .toUpperCase(),
+      signature: bytes.subarray(offset + 8 + PUBLIC_KEY_SIZE, offset + COSIGNATURE_SIZE),
+    });
+  }
+  return result;
+}
+
+/** Verifies a cosignature over an aggregate hash (uppercase or lowercase hex). */
+export function verifyCosignature(cosignature: ParsedCosignature, aggregateHash: string): boolean {
+  return verifyEd25519(cosignature.signerPublicKey, Buffer.from(aggregateHash, 'hex'), cosignature.signature);
+}
+
+export interface TopLevelTransfer {
+  version: number;
+  network: number;
+  /** The raw 24-byte recipient address (uppercase hex). */
+  recipientAddress: string;
+  mosaicCount: number;
+  message: Buffer;
+}
+
+/**
+ * The body of a top-level (not embedded) transfer: recipient (24), message size (2), mosaic count
+ * (1), reserved (1 + 4), mosaics (16 each), message. Reserved fields must be zero and the sizes must
+ * add up exactly. Throws {@link MalformedPayloadError} otherwise.
+ */
+export function topLevelTransfer(parsed: ParsedTransactionPayload): TopLevelTransfer {
+  if (parsed.type !== TRANSACTION_TYPE.transfer) throw new MalformedPayloadError('not a transfer transaction');
+  const { bytes } = parsed;
+  const body = HEADER_SIZE + COMMON_BODY_SIZE;
+  const mosaicsOffset = body + ADDRESS_SIZE + 2 + 1 + 1 + 4;
+  if (bytes.length < mosaicsOffset) throw new MalformedPayloadError('transfer is too short');
+  if (!isAllZero(bytes.subarray(body + ADDRESS_SIZE + 3, mosaicsOffset))) {
+    throw new MalformedPayloadError('transfer reserved fields are not zero');
+  }
+  const messageSize = bytes.readUInt16LE(body + ADDRESS_SIZE);
+  const mosaicCount = bytes[body + ADDRESS_SIZE + 2];
+  const messageOffset = mosaicsOffset + mosaicCount * MOSAIC_SIZE;
+  if (messageOffset + messageSize !== bytes.length) {
+    throw new MalformedPayloadError('transfer size does not match its mosaics and message');
+  }
+  return {
+    version: parsed.version,
+    network: bytes[VERSION_OFFSET + 1],
+    recipientAddress: bytes
+      .subarray(body, body + ADDRESS_SIZE)
+      .toString('hex')
+      .toUpperCase(),
+    mosaicCount,
+    message: bytes.subarray(messageOffset, messageOffset + messageSize),
+  };
 }

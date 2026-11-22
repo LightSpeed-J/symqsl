@@ -1,5 +1,6 @@
 import type { KeyPair } from 'symbol-sdk/symbol';
 import type { QslCardView } from '../src/qsl/types.js';
+import type { ConfirmedAttestationFields, ConfirmedRevocationFields } from './attestationBuilder.js';
 import { displaySafeLine } from './displaySafe.js';
 import type { BalanceAnswer, TransactionStatusAnswer } from './chainStatus.js';
 import { buildSignedHeaders } from './httpSignature.js';
@@ -271,4 +272,49 @@ export function getTransactionStatus(
 /** An account's network-currency balance, as `GET /balances/:address` reports it (TODO-058). */
 export function getBalance(baseUrl: string, address: string): Promise<BalanceAnswer> {
   return apiRequest(baseUrl, `/balances/${encodeURIComponent(address)}`);
+}
+
+export interface SubmitDirectoryTransactionResult {
+  transactionHash: string;
+  callsign: string;
+  state: string;
+}
+
+/** Submits an attestation the station has cosigned, request-signed with the station's key (TODO-023). */
+export function submitAttestation(
+  baseUrl: string,
+  signedAttestationPayload: string,
+  keyPair: KeyPair,
+): Promise<SubmitDirectoryTransactionResult> {
+  const body = JSON.stringify({ signedAttestationPayload: JSON.parse(signedAttestationPayload) as SignedPayloadJson });
+  const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/attestations', body, keyPair });
+  return apiRequest(baseUrl, '/callsigns/attestations', { method: 'POST', body, headers });
+}
+
+/** Submits an attestor's revocation, request-signed with the attestor's key (TODO-023). */
+export function submitRevocation(
+  baseUrl: string,
+  signedRevocationPayload: string,
+  keyPair: KeyPair,
+): Promise<SubmitDirectoryTransactionResult> {
+  const body = JSON.stringify({ signedRevocationPayload: JSON.parse(signedRevocationPayload) as SignedPayloadJson });
+  const headers = buildSignedHeaders({ method: 'POST', path: '/callsigns/revocations', body, keyPair });
+  return apiRequest(baseUrl, '/callsigns/revocations', { method: 'POST', body, headers });
+}
+
+/** One attestor's attestations of and revocations to one station. Untrusted: verify every entry. */
+export interface AttestationLookupResult {
+  attestations: ConfirmedAttestationFields[];
+  attestationsTruncated: boolean;
+  revocations: ConfirmedRevocationFields[];
+  revocationsTruncated: boolean;
+}
+
+export function lookupAttestations(
+  baseUrl: string,
+  stationPublicKey: string,
+  attestorPublicKey: string,
+): Promise<AttestationLookupResult> {
+  const query = new URLSearchParams({ station: stationPublicKey, attestor: attestorPublicKey });
+  return apiRequest(baseUrl, `/callsigns/attestations?${query.toString()}`, undefined, SLOW_READ_TIMEOUT_MS);
 }

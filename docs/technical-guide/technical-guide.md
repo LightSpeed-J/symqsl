@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.20.0 |
+| バージョン | 0.21.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
@@ -67,8 +67,8 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 | `AUTH_REPLAY_WINDOW_SECONDS` | リクエスト署名の`created`タイムスタンプの許容クロックスキュー（秒）。ノンスキャッシュのTTLの基準にもなる。正の整数でなければ起動時にエラーになる | `60` |
 | `ACCOUNT_REGISTRY_DB_PATH` | アカウントレジストリのSQLiteファイルパス。親ディレクトリは自動作成される。Dockerで永続化する場合は`/app/data`をボリュームマウントすること（[アーキテクチャ設計書 4.2節](../architecture/architecture.md#42-コンテナ構成)参照） | `./data/accounts.sqlite` |
 | `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
-| `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`で共有）は、署名検証済みなら公開鍵単位、未検証なら接続元IP単位。同じ値を、`POST /accounts`系と`GET /callsigns/:callsign`の接続元IP単位の上限（それぞれ別の枠）にも使う。正の整数でなければ起動時にエラーになる | `30` |
-| `SIGNED_REQUESTS_PER_IP_PER_MINUTE` | 署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`）の、接続元IP単位の1分あたりの上限。`RATE_LIMIT_FREE_PER_MINUTE`に加えて確かめる（新しい署名の鍵は費用をかけずに作れるため、公開鍵単位の上限だけでは1つの接続元を抑えられない）。署名の検証より先に消費するため、`AUTH_MODE=required`で`401`になるリクエストも消費する。超えると`429`。正の整数でなければ起動時にエラーになる | `10` |
+| `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`で共有）は、署名検証済みなら公開鍵単位、未検証なら接続元IP単位。同じ値を、`POST /accounts`系と`GET /callsigns/:callsign`の接続元IP単位の上限（それぞれ別の枠）にも使う。正の整数でなければ起動時にエラーになる | `30` |
+| `SIGNED_REQUESTS_PER_IP_PER_MINUTE` | 署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）の、接続元IP単位の1分あたりの上限。`RATE_LIMIT_FREE_PER_MINUTE`に加えて確かめる（新しい署名の鍵は費用をかけずに作れるため、公開鍵単位の上限だけでは1つの接続元を抑えられない）。署名の検証より先に消費するため、`AUTH_MODE=required`で`401`になるリクエストも消費する。超えると`429`。正の整数でなければ起動時にエラーになる | `10` |
 | `QSL_CREATIONS_PER_MINUTE` | `POST /qsl`の、サーバー全体での1分あたりの受付数の上限。キャッシュした値だけでできる事前検証を通ったリクエストだけが消費する（1件あたり、Symbolノードへの読み取り3回と中継）。超えると`429`。正の整数でなければ起動時にエラーになる | `30` |
 | `QSL_APPROVALS_PER_MINUTE` | `POST /qsl/:hash/approve`の、サーバー全体での1分あたりの受付数の上限。コサインの署名の検証を通ったリクエストだけが消費する（1件あたりアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
 | `READS_PER_IP_PER_MINUTE` | `GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`の、接続元IP単位の1分あたりの上限（5つで共通の枠。1回あたりSymbolノードへの問い合わせ1回程度。CLIの`claim`は1回あたり残高の読み取り1回と状態の問い合わせ最大8回、`create`は残高の読み取り1回を使う）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
@@ -79,8 +79,8 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 | `TRUST_PROXY` | リバースプロキシの配下で運用する場合の、Expressの`trust proxy`の設定（プロキシの段数、例: `1`、またはプロキシのアドレス）。直接公開する場合は設定しない。プロキシの配下で設定しないと、全利用者が接続元IP単位のレート制限・同時実行数の枠を共有する（署名付きのリクエスト全体、`POST /qsl`の同時実行数、`GET /network/params`・`GET /qsl/:hash`等の読み取り、`GET /qsl/pending`、`POST /accounts`等）。実際より多い段数を設定すると、利用者が`X-Forwarded-For`を偽って、これらすべての接続元IP単位の制限を回避できる。設定する場合は、アプリのポートにプロキシからだけ届くようにする（プロキシを経ずに届くと、同じように`X-Forwarded-For`を偽れる）。接続元のアドレスがIPアドレスでない場合（`X-Forwarded-For`の偽りの値が使われた場合等）、サーバーは`[rate-limit] client address "…" is not an IP address; check TRUST_PROXY`という警告を一度だけログに出す（`src/auth/clientKey.ts`） | （未設定） |
 | `PENDING_LIST_PER_MINUTE` | `GET /qsl/pending`の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大63回問い合わせるため）。`address`の形式が正しく、同時実行の枠を確保できた呼び出しだけが消費する。超えると`429`。正の整数でなければ起動時にエラーになる | `20` |
 | `PENDING_LIST_PER_IP_PER_MINUTE` | `GET /qsl/pending`の、接続元IP単位の1分あたりの呼び出し回数の上限（全体の上限より先に確かめる）。`PENDING_LIST_PER_MINUTE`より十分小さくしないと、1つの接続元が全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `5` |
-| `CALLSIGN_LOOKUP_PER_MINUTE` | `GET /callsigns/:callsign`（コールサインの自己申告の一覧、TODO-049）の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大11回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
-| `CALLSIGN_CLAIMS_PER_MINUTE` | `POST /callsigns/claims`（コールサインの自己申告、TODO-049）の、サーバー全体での1分あたりの受付数の上限。形の検証を通った申告だけが消費する（1件あたり、Symbolノードへの問い合わせ2回とアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる | `30` |
+| `CALLSIGN_LOOKUP_PER_MINUTE` | `GET /callsigns/:callsign`（コールサインの自己申告の一覧、TODO-049）の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大11回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる。`GET /callsigns/attestations`（1回で最大12回の問い合わせ、TODO-023）もこの枠を共有する | `60` |
+| `CALLSIGN_CLAIMS_PER_MINUTE` | `POST /callsigns/claims`（コールサインの自己申告、TODO-049）の、サーバー全体での1分あたりの受付数の上限。形の検証を通った申告だけが消費する（1件あたり、Symbolノードへの問い合わせ2回とアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる。`POST /callsigns/attestations`・`POST /callsigns/revocations`（第三者による証明と取り消し、TODO-023）もこの枠を共有する | `30` |
 | `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` | `POST /callsigns/claims`の、接続元IP単位の1分あたりの受付数の上限（全体の上限より先に確かめる）。有効な申告は使い捨ての鍵で費用をかけずに作れるため、`CALLSIGN_CLAIMS_PER_MINUTE`より十分小さくしないと、1つの接続元が全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `3` |
 | `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する。`true`・`false`（大文字・小文字は区別しない）以外の値は起動時にエラーになる。localhost以外へ公開する場合は§5のTLSの注意を参照 | `true` |
 
@@ -92,7 +92,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 
 ### 2.4 CLIクライアントの単独パッケージのビルドと公開（TODO-047）
 
-CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の5ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`・`src/directory/callsign.ts`）をJavaScriptにしたものと、実行時の依存一式である。開発用ツールは含まない。
+CLIクライアントは、サーバーとは別に、npmのパッケージ`symqsl`（`packaging/cli/package.json`）として配布できる。中身は`client/`と、それが使う`src/`の6ファイル（`src/qsl/{message,types}.ts`・`src/http/{signatureBase,contentDigest}.ts`・`src/directory/{callsign,attestation}.ts`）をJavaScriptにしたものと、実行時の依存一式である。開発用ツールは含まない。
 
 ```bash
 npm ci
@@ -220,3 +220,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.19.4 | 2026-11-22 | §2.2: `docker run`の例を`-p 127.0.0.1:3000:3000`にし、`.env`の`HOST`がイメージの設定を上書きする注意を追記。§2.3: `HOST`（既定`127.0.0.1`、TODO-061）を追加し、`PORT`・`HASH_LOCK_AMOUNT_XYM`・`HASH_LOCK_DURATION_BLOCKS`の起動時の検証（TODO-035 (2)）を追記。テストが手元の`.env`を読まないこと（TODO-056）を§2.1に追記 |
 | 0.19.5 | 2026-11-22 | §4: `claim`の拒否の理由の表示と、`create`・`claim`の残高の確認による停止の行を追加（TODO-058） |
 | 0.20.0 | 2026-11-22 | §2.3: サーバー全体の上限の公平な配分（TODO-062）と、残るリスクを書き換え |
+| 0.21.0 | 2026-11-22 | §2.3: 第三者による証明の送信・一覧（TODO-023）が、申告・検索の枠を共有することを追記 |

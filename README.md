@@ -76,8 +76,8 @@ npm run client -- create \
 
 # Issuing station: or address the card by the contacted station's callsign, if that station has
 # claimed it (see claim below). The key it resolves to is only that station's own, UNVERIFIED
-# claim: it is shown and used only after you confirm (or with --accept-unverified), and nothing is
-# chosen when several accounts claim the callsign
+# claim: it is shown and used only after you confirm (or with --accept-unverified) unless an attestor
+# you trust has attested it (see attest below), and nothing is chosen when several accounts claim it
 npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
 
 # Issuing station: you can also create one from an ADIF file exported by your logging software
@@ -112,6 +112,14 @@ npm run client -- claim JA1ZZZ
 
 # Anyone: list the accounts claiming a callsign (all unverified self-claims)
 npm run client -- lookup JA1ABC
+
+# Callsign attestations (optional): an attestor (a club, ...) makes one for a station, the station
+# checks and cosigns it. Claims attested by an attestor you chose to trust count as attested
+npm run client -- attest create --station-public-key <station's public key> --callsign JA1ABC \
+  --valid-until 2027-12-31T23:59:59Z --method license-document   # attestor
+npm run client -- attest cosign symqsl-attestation-JA1ABC-XXXXXXXX.json      # station
+npm run client -- attestors add <attestor's public key> --name "Example Club"  # any user
+npm run client -- attest check JA1ABC
 
 # Optional: register your public key in the account registry (only the free tier exists today, but
 # you can register ahead of future higher tiers; unregistered keys get the free-tier rate limit)

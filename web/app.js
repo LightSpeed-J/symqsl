@@ -13,11 +13,28 @@ function element(tag, text, className) {
   return node;
 }
 
+// Our own bilingual texts ("日本語 / English"): the English part goes in a lang="en" span so screen
+// readers pronounce it as English (TODO-045). Only for the page's own strings — server text still
+// goes through element() alone. Both parts are set with textContent.
+function bilingual(tag, text, className) {
+  const node = element(tag, undefined, className);
+  const split = String(text).indexOf(' / ');
+  if (split < 0) {
+    node.textContent = displaySafe(String(text));
+    return node;
+  }
+  const english = document.createElement('span');
+  english.lang = 'en';
+  english.textContent = displaySafe(String(text).slice(split + 3));
+  node.append(displaySafe(String(text).slice(0, split + 3)), english);
+  return node;
+}
+
 function table(rows) {
   const tableNode = document.createElement('table');
   for (const [label, value] of rows) {
     if (value === undefined || value === null || value === '') continue;
-    const header = element('th', label);
+    const header = bilingual('th', label);
     header.scope = 'row';
     const row = document.createElement('tr');
     row.append(header, element('td', value));
@@ -93,19 +110,19 @@ async function lookUp(isLatest) {
   const output = document.getElementById('lookup-result');
   const hash = document.getElementById('lookup-hash').value.trim();
   if (!HASH_PATTERN.test(hash)) {
-    output.replaceChildren(element('p', 'IDは64桁の16進数です。 / The ID must be 64 hex digits.', 'error'));
+    output.replaceChildren(bilingual('p', 'IDは64桁の16進数です。 / The ID must be 64 hex digits.', 'error'));
     return;
   }
-  output.replaceChildren(element('p', '問い合わせ中… / Loading…', 'note'));
+  output.replaceChildren(bilingual('p', '問い合わせ中… / Loading…', 'note'));
   let card;
   try {
     card = await getJson(`/qsl/${hash}`);
   } catch (error) {
     if (!isLatest()) return;
-    output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    output.replaceChildren(bilingual('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
     if (error.status === 409) {
       output.prepend(
-        element(
+        bilingual(
           'p',
           'このIDの記録は、symqslのQSLカード（発行局と交信相手局の双方が署名したもの）ではありません。 / This ID is not a symqsl QSL card (one signed by both the issuing and the contacted station).',
           'warning',
@@ -127,7 +144,7 @@ async function lookUp(isLatest) {
   );
   if (card.state === 'approved') {
     output.append(
-      element(
+      bilingual(
         'p',
         'ブロックチェーンが保証するのは、上の2つのアカウントがこの内容に署名したことです。コールサインは発行局の自己申告で、symqslは検証していません。 / The blockchain attests that the two accounts above signed this content. The callsigns are the issuer’s own claim; symqsl does not verify them.',
         'note',
@@ -135,7 +152,7 @@ async function lookUp(isLatest) {
     );
   } else if (card.state === 'awaiting_approval') {
     output.append(
-      element(
+      bilingual(
         'p',
         '承認はCLIで行ってください / Approve with the CLI: npm run client -- approve ' + card.aggregateTransactionHash,
         'note',
@@ -146,14 +163,14 @@ async function lookUp(isLatest) {
 
 async function listPending(isLatest) {
   const output = document.getElementById('pending-result');
-  output.replaceChildren(element('p', '問い合わせ中… / Loading…', 'note'));
+  output.replaceChildren(bilingual('p', '問い合わせ中… / Loading…', 'note'));
   const address = document.getElementById('pending-address').value.trim();
   let list;
   try {
     list = await getJson(`/qsl/pending?${new URLSearchParams({ address })}`);
   } catch (error) {
     if (isLatest()) {
-      output.replaceChildren(element('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+      output.replaceChildren(bilingual('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
     }
     return;
   }
@@ -162,7 +179,7 @@ async function listPending(isLatest) {
   output.replaceChildren();
   if (truncated) {
     output.append(
-      element(
+      bilingual(
         'p',
         '一覧が不完全な可能性があります。発行局からIDを受け取り、CLIの approve <ID> で承認してください。 / This list may be incomplete; ask the issuer for the ID and run approve <ID> with the CLI.',
         'warning',
@@ -170,12 +187,12 @@ async function listPending(isLatest) {
     );
   }
   if (!Array.isArray(cards) || cards.length === 0) {
-    output.append(element('p', '承認待ちのQSLカードは見つかりませんでした。 / No pending QSL cards found.'));
+    output.append(bilingual('p', '承認待ちのQSLカードは見つかりませんでした。 / No pending QSL cards found.'));
     return;
   }
   for (const card of cards) {
     const box = element('div', undefined, 'card');
-    box.append(element('p', '未検証 / UNVERIFIED', 'warning'));
+    box.append(bilingual('p', '未検証 / UNVERIFIED', 'warning'));
     const data = decodeMessage(card.message);
     box.append(
       table([
@@ -186,7 +203,7 @@ async function listPending(isLatest) {
     );
     if (data === undefined) {
       box.append(
-        element(
+        bilingual(
           'p',
           '内容を読み取れません。QSLカードとして承認できない可能性が高い記録です。 / The content could not be decoded; this is most likely not an approvable QSL card.',
           'error',
@@ -194,7 +211,7 @@ async function listPending(isLatest) {
       );
     } else {
       box.append(
-        element(
+        bilingual(
           'p',
           '自局が発行したカードなら、相手局の承認待ちです（自局での操作は不要です）。自局宛てなら、CLIで確認・承認してください / If you issued this card, it is waiting for the other station (nothing for you to do). If it is addressed to you, verify and approve with the CLI: npm run client -- approve ' +
             card.aggregateTransactionHash,

@@ -75,6 +75,24 @@ export function getConfirmedTransaction(hash: string): Promise<Record<string, un
   return restRequest(`/transactions/confirmed/${hash}`);
 }
 
+export interface ConfirmedTransactionPage {
+  /** Untrusted shape: each element is checked by the caller. */
+  data?: unknown[];
+}
+
+/**
+ * One page of confirmed transactions matching `filter` (the gateway's `/transactions/confirmed`
+ * query: e.g. `type`, `signerPublicKey`, `recipientAddress` — base32 only — and `embedded`),
+ * newest first.
+ */
+export function searchConfirmedTransactions(
+  filter: Record<string, string>,
+  pageSize: number,
+): Promise<ConfirmedTransactionPage> {
+  const query = new URLSearchParams({ ...filter, pageSize: String(pageSize), order: 'desc' });
+  return restRequest(`/transactions/confirmed?${query.toString()}`);
+}
+
 export interface PartialTransactionPage {
   data?: { meta?: { hash?: unknown } }[];
 }

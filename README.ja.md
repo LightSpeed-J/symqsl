@@ -73,7 +73,8 @@ npm run client -- create \
 
 # 発行局: 相手局がコールサインを申告していれば（下記のclaim）、コールサインで宛先を指定できる。
 # 引いた公開鍵は相手局自身の「未検証」の申告にすぎないため、表示して確認を求め、同意した場合
-# （または--accept-unverified）だけ使う。複数のアカウントが申告している場合は選ばない
+# （または--accept-unverified）だけ使う（自分が信用する証明者の証明があれば確認なしに使う。下記のattest）。
+# 複数のアカウントが申告している場合は選ばない
 npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
 
 # 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）。
@@ -104,6 +105,14 @@ npm run client -- claim JA1ZZZ
 
 # 誰でも: コールサインを申告しているアカウントを一覧（すべて未検証の自己申告）
 npm run client -- lookup JA1ABC
+
+# コールサインの証明（任意）: 証明者（クラブ等）が局のための証明を作り、局が確かめて連署する。
+# 信用する証明者を自分で登録すると、その証明のある申告が「証明済み」になる
+npm run client -- attest create --station-public-key <局の公開鍵> --callsign JA1ABC \
+  --valid-until 2027-12-31T23:59:59Z --method license-document   # 証明者
+npm run client -- attest cosign symqsl-attestation-JA1ABC-XXXXXXXX.json      # 局
+npm run client -- attestors add <証明者の公開鍵> --name "Example Club"        # 利用者
+npm run client -- attest check JA1ABC
 
 # 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
 # 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）

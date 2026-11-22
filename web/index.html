@@ -10,20 +10,26 @@
   <body>
     <header>
       <h1>symqsl</h1>
-      <p>SYMBOLブロックチェーン上のQSLカードの閲覧 / Browse QSL cards on the SYMBOL blockchain</p>
+      <p>
+        SYMBOLブロックチェーン上のQSLカードの閲覧 / <span lang="en">Browse QSL cards on the SYMBOL blockchain</span>
+      </p>
       <p class="note">
         このページは閲覧専用です。QSLカードの作成・承認はできず、秘密鍵を入力する場所もありません。作成・承認はCLIクライアントで行ってください。
-        / This page is read-only: it cannot create or approve cards and never asks for a private key. Use the CLI client
-        to create or approve.
+        /
+        <span lang="en"
+          >This page is read-only: it cannot create or approve cards and never asks for a private key. Use the CLI
+          client to create or approve.</span
+        >
       </p>
     </header>
 
     <main>
       <section aria-labelledby="lookup-heading">
-        <h2 id="lookup-heading">QSLカードの参照 / Look up a QSL card</h2>
+        <h2 id="lookup-heading">QSLカードの参照 / <span lang="en">Look up a QSL card</span></h2>
         <form id="lookup-form">
           <label for="lookup-hash"
-            >QSLカードのID（トランザクションハッシュ、64桁の16進数） / Card ID (transaction hash, 64 hex digits)</label
+            >QSLカードのID（トランザクションハッシュ、64桁の16進数） /
+            <span lang="en">Card ID (transaction hash, 64 hex digits)</span></label
           >
           <input
             id="lookup-hash"
@@ -33,33 +39,40 @@
             required
             pattern="[0-9a-fA-F]{64}"
           />
-          <button type="submit">参照 / Look up</button>
+          <button type="submit">参照 / <span lang="en">Look up</span></button>
         </form>
         <div id="lookup-result" aria-live="polite"></div>
       </section>
 
       <section aria-labelledby="pending-heading">
-        <h2 id="pending-heading">このアドレスが関わる承認待ち / Pending cards involving this address</h2>
+        <h2 id="pending-heading">
+          このアドレスが関わる承認待ち / <span lang="en">Pending cards involving this address</span>
+        </h2>
         <form id="pending-form">
           <label for="pending-address"
-            >SYMBOLアドレス（39文字、ハイフン区切りも可） / SYMBOL address (39 characters, hyphens allowed)</label
+            >SYMBOLアドレス（39文字、ハイフン区切りも可） /
+            <span lang="en">SYMBOL address (39 characters, hyphens allowed)</span></label
           >
           <input
             id="pending-address"
+            aria-describedby="pending-note"
             name="address"
             autocomplete="off"
             spellcheck="false"
             required
             pattern="[A-Za-z2-7\-]{39,}"
           />
-          <button type="submit">一覧 / List</button>
+          <button type="submit">一覧 / <span lang="en">List</span></button>
         </form>
-        <p class="note">
+        <p class="note" id="pending-note">
           このアドレス宛てのカードだけでなく、このアドレスが発行したカードや、第三者が作ったQSLカード風の記録も表示されます。ここに表示される内容は検証されていません。承認する前に、必ずCLIの<code>approve</code>で確認してください（CLIは、承認対象が自局宛てのQSLカードだけを含むことを検証します）。一覧は取りこぼしがありうるベストエフォートです。
-          / This lists not only cards addressed to this address but also cards it issued and QSL-like entries made by
-          third parties. Entries shown here are NOT verified. Always approve with the CLI's <code>approve</code>, which
-          checks that the card is nothing but a QSL card addressed to you. The list is best-effort and may be
-          incomplete.
+          /
+          <span lang="en"
+            >This lists not only cards addressed to this address but also cards it issued and QSL-like entries made by
+            third parties. Entries shown here are NOT verified. Always approve with the CLI's <code>approve</code>,
+            which checks that the card is nothing but a QSL card addressed to you. The list is best-effort and may be
+            incomplete.</span
+          >
         </p>
         <div id="pending-result" aria-live="polite"></div>
       </section>

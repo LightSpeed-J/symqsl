@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.20.0 |
+| バージョン | 0.21.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
@@ -36,6 +36,8 @@ src/
   directory/
     callsign.ts          コールサインの正規形・基本のコールサイン・メタデータのキー・自己申告の値の符号化と厳格な復号（client/も利用、純粋関数、§6.8参照）
     directoryService.ts  自己申告の検証・中継と、コールサインの自己申告の一覧（§6.8参照）
+    attestation.ts       証明・取り消しの値の符号化と厳格な復号、証明のキー（client/も利用、純粋関数、§6.10）
+    attestationService.ts 証明・取り消しの検証・中継と、証明と取り消しの一覧（§6.10）
   symbol/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクション・アカウントメタデータ・アカウント情報の取得を含む）
     networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・メッセージの最大長・ネットワーク識別子・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
@@ -61,6 +63,10 @@ client/
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
   apiClient.ts            symqsl APIへのfetchラッパー（時間制限と応答の大きさの上限。§3）
   outbox.ts               送ったカードの手元の記録（TODO-059。§6.9）
+  attestationBuilder.ts   第三者による証明・取り消しの組み立てと検証（TODO-023。§6.10）
+  attestationJudgment.ts  証明済みかの判断（純粋関数。§6.10）
+  attestationCheck.ts     証明と取り消しの照会と判断
+  trustedAttestors.ts     信用する証明者の手元の記録
   calendar.ts             確かめる日時の予定のファイル（.ics）の作成（純粋関数。TODO-060 (4)）
   ownerOnlyFile.ts        手元の記録のファイルの安全な読み書き（knownCallsigns.ts・outbox.tsが共有）
   chainStatus.ts          残高が費用に足りるかの確認と、アナウンスしたトランザクションの状態の解釈（純粋関数。TODO-058）
@@ -226,7 +232,7 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 
 ### 6.8 コールサインの対応表の第1段階（`src/directory/`・`client/callsignResolution.ts`、TODO-049）
 
-[設計検討書](../architecture/design-study-log-matching-and-directory.md) 3章のうち、自己申告（3.3節）と、自己申告だけによる`create --to-callsign`の解決（3.6節の、証明が無い場合の行）を実装する。第三者による証明（3.4・3.5節）は、証明を作るツールと一緒に後の段階で実装する。そのため現時点では、解決した公開鍵は常に「未検証」である。
+[設計検討書](../architecture/design-study-log-matching-and-directory.md) 3章のうち、自己申告（3.3節）と、自己申告だけによる`create --to-callsign`の解決（3.6節の、証明が無い場合の行）を実装する。第三者による証明（3.4・3.5節）は§6.10で実装した（2026-11-22）。信用する証明者が無ければ、解決した公開鍵は常に「未検証」である。
 
 - **`directory/callsign.ts`**（`client/`と共有、純粋関数、`symbol-sdk`非依存）: 正規形`canonicalCallsign`（英字と数字だけ、両方を含む3〜16文字。英小文字だけを大文字にし、全角や他の文字体系の文字は拒否する）、基本のコールサイン`baseCallsign`（判断事項D3の規則。`/`で区切った最大3つの部分のうち、数字の後に英字で終わる完全なコールサインで正規形のものを候補とし、1つならそれ、複数なら最も長いもの。同じ長さで並べば`undefined`で、自動の照合・解決をしない。テスト用の例は`callsign.test.ts`）、`metadataKey`（`symbol-sdk` v3の`metadataGenerateKey`と同じ算出。`callsign.test.ts`が照合する）、自己申告の値の符号化と厳格な復号（`decodeCallsignClaimStrict`。項目は`type`・`network`・`callsign`のちょうど3つで、再符号化で同じバイト列になること）。
 - **`symbol/transactionPayload.ts`**: 埋め込みのアカウントメタデータ（種類`0x4144`）を`kind: 'accountMetadata'`として読む（記録先のアドレス、キー、値の長さの差分〔符号付き16ビット〕、値）。
@@ -249,6 +255,18 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - 依頼文は相手局のシェルに貼り付けられるものなので、サーバーのURLは`shareableServerUrl`を通ったものだけを載せる。条件は、`http:`・`https:`で、利用者名・パスワード・クエリ・フラグメントが無く、元の文字列が`PLAIN_SERVER_URL`（ホストは英数字・`.`・`-`か角括弧のIPv6、任意のポート、パスは英数字と`.`・`_`・`~`・`/`・`-`だけ）に合うこと（シェルが解釈する文字や改行を含まない）、かつ発行局の手元や構内のアドレスでないこと（最善の判定: `localhost`〔末尾の`.`も含む〕、`.localhost`・`.local`・`.lan`・`.internal`・`.home.arpa`で終わる名前、ドットの無い名前、`0.*`・`10.*`・`100.64〜127.*`・`127.*`・`169.254.*`・`172.16〜31.*`・`192.168.*`・`224.*`以上〔マルチキャスト・予約・ブロードキャスト〕、`::`で始まるIPv6〔ループバック・IPv4射影等〕・`64:ff9b:`〔NAT64〕・マルチキャスト・リンクローカル・サイトローカル・ユニークローカル）。IPv6のアドレスを含むURLは、角括弧がzshでグロブとして扱われるため、単一引用符で囲んで示す（許す文字に`'`は含まれない）。満たさない場合は、依頼文のコマンドに`--server`を付けない（security-criticの指摘）。相手局は、READMEの節の手順で自分のパソコンにサーバーを動かし、CLIの既定の`http://localhost:3000`で承認する（どのサーバーも同じチェーンにつながるため。公開テストネットサーバーはまだ無い、TODO-031の(c)）。発行局には、サーバーを依頼に含めなかった旨を案内する。発行局自身の`get`のコマンドでは、手元のアドレスはそのまま示すが、安全な文字でないURLは`<the server you used>`とする。
 - カードのIDが16進数64桁でない場合は、依頼文を出さない（`create`ではありえず、`resubmit`はファイルの読み込みで拒否する。念のための防御）。`resubmit`のファイルの読み込み（`parseSavedSubmission`）は、2つのハッシュが16進数64桁であることと、承認期限が日時として読めることも確かめる。承認期限が日時として読めない場合は、その文字列を示さず（「作成時に表示された期限」とする）、確かめる日時も出さない。
 - `get`（`--format json`）は、状態が`awaiting_approval`のとき、`GET /network/params`と`GET /qsl/:hash/pending`を読み、承認期限を`serverReportedApprovalDeadlineUtc`として出力に加え、標準エラー出力に「この日時を過ぎると、表示にかかわらず確定しない。信頼すべきは`create`が送信時に表示した期限」の旨を出す。期限の値はサーバーが報告したもので、表示にだけ使う（署名には使わない。項目名でもそれを示す）。ネットワークの時刻の起点はネットワークごとに違うため、変換は純粋関数`pendingDeadlineUtc`で行い、サーバーのネットワークが`--network`（既定はテストネット）と違う場合（付けるべき`--network`を示す）、期限が20桁以下の10進数でない場合、日時にできない値の場合、読み取りに失敗した場合は、期限を出さずに理由を出す（`get`自体は失敗させない）。`get`の出力のJSONは、`pending`と同じく`displaySafe`でエスケープする（発行局が書いた内容を寛容に復号したものを含むため）。`displaySafe`はU+FFFFを超える文字（国旗の絵文字のタグ文字等）をサロゲートペアの`\uXXXX`2つで書くため、エスケープした後もJSONとして読める（qa-criticの指摘で、`\u{…}`の形から改めた。`web/display.js`も同じ）。
+
+### 6.10 第三者による証明（`src/directory/attestation*.ts`・`client/attestation*.ts`・`client/trustedAttestors.ts`、TODO-023）
+
+[設計検討書](../architecture/design-study-log-matching-and-directory.md) 3.4〜3.7節を実装する（`log`系のコマンドへの表示は、TODO-048の実装の時に行う）。
+
+- **共有の純粋関数（`src/directory/attestation.ts`、client/とサーバーが共有、symbol-sdkに依存しない）**: 証明の値（`encodeAttestation`・`decodeAttestationStrict`。項目は`type`・`network`・`callsign`・`method`〔1〜64文字の表示できるASCII〕・`validUntil`〔秒までのRFC 3339のUTC、`canonicalUtcSeconds`〕の順で固定し、再符号化でバイト列が一致することを求める）、取り消しのメッセージ（`encodeRevocation`・`decodeRevocationStrict`）、証明のキー（`attestationKey`: `metadataKey("symqsl/attestation/v1:" + コールサイン + ":" + validUntil)`）、取り消しが効く時刻（`revocationEffectiveMs`: `effectiveFrom`と、確定の時刻の30日前の遅いほう）。JSONの解析エラーでは、解析器のメッセージ（相手のバイト列を引用する）を使わない。
+- **組み立てと検証（`client/attestationBuilder.ts`）**: 許される唯一の形を`createAttestationAggregate`が作る（バージョン3のアグリゲートコンプリート、署名者は証明者、埋め込みは証明者が署名した`account_metadata_transaction_v1`ちょうど1本で、記録先は局のアドレス、キーは`attestationKey`、値の長さの差分は値の長さ）。証明者の`buildAttestationRequest`、局の連署の前の`checkAttestationRequest`、確定済みの証明の`verifyConfirmedAttestation`は、すべてこれで組み立て直す。`checkAttestationRequest`は、要求のファイル（`symqsl-attestation-request-v1`）の項目と、**局自身の公開鍵**から組み立て直し、そのハッシュがファイルのハッシュと一致し、証明者の署名が検証できる場合だけ受け入れる（埋め込みの追加、宛先の差し替え、値・手数料・期限の改ざんは、ハッシュが変わる）。手数料は、局の連署1つ分を見込んで`applyFee(…, 1)`で設定し、証明者が払う。期限は5時間後（`maxTransactionLifetime`の6時間以内）。`cosignAttestation`は`facade.cosignTransaction`で連署を加え、`attachSignature`で中継するペイロードを作る。取り消しは、証明者から局のアドレスへの、モザイクの無い`transfer_transaction_v1`（`buildRevocationTransfer`、期限2時間）。`verifyConfirmedAttestation`は、サーバーが返した項目から組み立て直してハッシュを照合し、証明者の署名と、局の連署（ちょうど1つ、局≠証明者）を検証する。`verifyConfirmedRevocation`は、宛先を判断する局のアドレスとして組み立て直し、ハッシュと署名を検証する。確定の時刻は、ブロックのネットワークの時刻をUnixの時刻に直して持つ。サーバーが報告する確定の時刻は、署名された期限より後や、期限の48時間より前、手元の時刻の10分より先なら、その要素を採らない（取り消しの確定の時刻を未来に偽って、効く時刻を先送りさせないため）。確定の高さと、確定したこと自体はサーバーの報告であり、第2段階（複数のサーバー・状態証明）までは、漏えいした証明者の鍵で作った証明を、打ち切りの高さより前に確定したと偽られうる（打ち切りの高さは、誠実なサーバーに対してだけ働く）。返ってきた取り消しのうち、メッセージが取り消しの形で始まる（`looksLikeRevocation`: `0x00`に続く`{"type":"symqsl-revoke-v1"`）もので、その証明者の打ち切りの高さ以下のものが検証できない場合と、証明・取り消しの一覧が打ち切られた場合は、その証明者の照会を不完全として扱う。証明者から局への普通の転送（XYMの送付、メモ等）は、取り消しではないため無視する（無視しないと、証明者がXYMを送っただけで、その局の証明が二度と使えなくなる。サーバーも同じ規則で除く）。取り消しが証明を打ち消すかは、高さと確定の時刻の両方で、証明のほうが後と言える場合だけ打ち消さない（高さはサーバーの報告にすぎないため）。判断する時刻が有限の値でなければ、何も証明済みとしない。
+- **判断（`client/attestationJudgment.ts`、純粋関数`judgeAttestation`）**: 設計検討書 3.5節の1〜4。信用する証明者であり、検証済みで、確定の高さが判断する高さ（確定したカードではその高さ。現在の判断では制限なし）と証明者の打ち切りの高さ以下で、判断する時刻が`validUntil`以前であり、その時刻以前に効く取り消し（打ち切りの高さ以下のもの）が無いこと。取り消しの一覧が不完全なら、何も「証明済み」としない。
+- **照会（`client/attestationCheck.ts`の`checkAttestations`）**: 信用する証明者（最大10）ごとに`GET /callsigns/attestations`を呼び、各要素を検証してから判断する。読めなかった・不完全だった証明者は`unknown`として表示する。
+- **信用する証明者（`client/trustedAttestors.ts`）**: ネットワークごとのファイル（`$XDG_CONFIG_HOME/symqsl/trusted-attestors-<network>.json`、`SYMQSL_TRUSTED_ATTESTORS_FILE`）に、公開鍵・名前（1〜40文字の表示できるASCII）・任意の打ち切りの高さを持つ。`ownerOnlyFile.ts`で読み書きする（他者が書き込めるファイルは拒否する。鍵を紛れ込ませると、偽の対応が「証明済み」に見えるため）。
+- **CLI（`client/cli.ts`）**: `attest create`（証明者。要求のファイルを`wx`で書く。手数料の上限を確かめる）、`attest cosign <ファイル>`（局。鍵を先に読み、`checkAttestationRequest`を通ったものだけ、証明者のアドレス・コールサイン・有効期限・方法を表示し、確認〔`--yes`で省略〕の後に連署して`POST /callsigns/attestations`へ送る。期限切れのファイルは拒否する）、`attest revoke`（証明者。確認の後に`POST /callsigns/revocations`へ送る）、`attest check <コールサイン>`（自己申告ごとに判断を表示する）、`attestors list|add|remove`。`create --to-callsign`は、信用する証明者がある場合、自己申告ごとに現在の時点で判断し、`decideRecipient`に証明済みの公開鍵を渡す。証明済みがちょうど1件で、申告の一覧も証明の照会も不完全でなければ（照会に失敗した・打ち切られた証明者があれば不完全）、確認なしで使い、送信の後に記録する。ただし、以前に受け入れた鍵と違う場合は、証明があっても拒否する（初回の利用時に信用する方式を、証明が上書きしないため。漏えいした証明者の鍵や、サーバーが取り消しを隠した局の古い鍵で、宛先を黙って変えられないようにする。security-criticの指摘）。2件以上か、1件でも一覧・照会が不完全なら拒否する。0件なら従来どおり。`pending`の一覧と、承認待ちのカードの`get`には、証明の判断を表示しない（カードごとに証明者の数だけ照会が要り、サーバーの枠を使い切るため。承認の判断の場である`approve`で表示する）。`approve`は、発行局の公開鍵と`fromCallsign`の基本のコールサインを現在の時点で、`get`（承認済みのカード）は、発行局と`fromCallsign`、承認局と`toCallsign`を、確定の高さと時刻（`GET /qsl/:hash`の`confirmedAtHeight`・`confirmedAtTimestamp`）で判断して表示する。信用する証明者が無ければ、従来の「未検証」の注記だけを表示する。承認済みのカードで、サーバーが使える確定の時刻を返さない場合は、判断せずに「未検証」と表示する。取り消しは、それより前に確定した証明だけを打ち消す（取り消しの後に、同じ証明者が新しい有効期限で作り直した証明は有効。短縮の後の延長のため）。照会の失敗は、そう表示するだけで、コマンドを失敗させない。
+- **サーバー（`src/directory/attestationService.ts`・`src/routes/callsigns.ts`）**: `assertAttestationShape`・`assertRevocationShape`は、外部設計書3.14・3.15節の項目を、キャッシュした値だけで確かめる（連署の解析は`transactionPayload.ts`の`embeddedTransactions(…, { allowCosignatures: true })`・`aggregateCosignatures`・`verifyCosignature`、最上位の転送は`topLevelTransfer`）。その後、申告と共有の全体の枠を使い、`assertClaimFeeAndDeadline`で手数料と期限を確かめて中継する。`lookupAttestations`は、ノードの`/transactions/confirmed`を、証明者が署名した埋め込みのアカウントメタデータ（`type=16708&embedded=true&signerPublicKey=`）と、証明者から局への転送（`type=16724&signerPublicKey=&recipientAddress=<base32>`）について1ページずつ読み、前者は記録先が局のものだけ、そのアグリゲートを最大10件取得して、組み立て直しに要る項目だけを返す（形の合わないものは除く）。`GET /callsigns/attestations`は、`/:callsign`より先に登録する。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -287,7 +305,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 ### 7.5 レート制限（`src/auth/rateLimiter.ts`・`fairShareLimiter.ts`・`clientKey.ts`）
 
-固定60秒ウィンドウのカウンタ（`FixedWindowRateLimiter`）。署名検証済みなら署名者の`keyid`、そうでなければ接続元をキーにする。`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`で1つのインスタンス（予算、`RATE_LIMIT_FREE_PER_MINUTE`）を共有する。これに加えて、署名付きのリクエストはすべて、接続元IP単位の別のインスタンス（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`、既定10回/分）でも制限する（ミドルウェアが、署名の検証より先に確かめる。§7.6）。新しい署名の鍵は費用をかけずに作れるため、`keyid`単位の予算だけでは1つの接続元からの量を抑えられないためである（security-critic、G6のレビュー、2026-11-15、High）。
+固定60秒ウィンドウのカウンタ（`FixedWindowRateLimiter`）。署名検証済みなら署名者の`keyid`、そうでなければ接続元をキーにする。`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`で1つのインスタンス（予算、`RATE_LIMIT_FREE_PER_MINUTE`）を共有する。これに加えて、署名付きのリクエストはすべて、接続元IP単位の別のインスタンス（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`、既定10回/分）でも制限する（ミドルウェアが、署名の検証より先に確かめる。§7.6）。新しい署名の鍵は費用をかけずに作れるため、`keyid`単位の予算だけでは1つの接続元からの量を抑えられないためである（security-critic、G6のレビュー、2026-11-15、High）。
 
 接続元ごとの制限（レート制限・同時実行数の上限のすべて）のキーは、`src/auth/clientKey.ts`の`clientKey(req)`が`req.ip`から求める。IPv4ならそのアドレス、IPv6ならアドレスの上位64ビット（`xxxx:xxxx:xxxx:xxxx::/64`の形。`::`の省略と埋め込みのIPv4の末尾を展開してから切り出す）、IPv4射影アドレスは表記（`::ffff:a.b.c.d`、`0:0:0:0:0:ffff:1.2.3.4`、`::ffff:0102:0304`等）を問わずそのIPv4のアドレス、ゾーンID（`%`以降）は除く。`req.ip`が無ければ`unknown`。`req.ip`がIPアドレスでなければ、その文字列をそのままキーにし、`[rate-limit] client address "…" is not an IP address; check TRUST_PROXY`という警告をプロセスにつき一度だけログに出す（`TRUST_PROXY`が実際より多い段数を信頼しているか、アプリのポートにプロキシを経ずに届き、偽りの`X-Forwarded-For`が使われた場合にしか起こらないため）。IPv6では1つの利用者に/64がまるごと割り当てられることが多く、アドレス単位では、アドレスを替えるだけで新しい枠を得られるためである（security-critic、G6のレビューのラウンド2、Medium）。`POST /accounts`（登録・確認の両方）は別のインスタンスで接続元をキーにして制限する（チャレンジテーブルの肥大化・Ed25519検証コストの両方を防ぐため。当初`POST /accounts/:challengeId/confirm`にはこのガードが無く、`POST /accounts`とインスタンスも共有していなかった＝実質無制限だった箇所を`security-critic`初回レビューで指摘され是正、TODO-028ラウンド1、High/Low）。`free`ティアしか存在しない現時点では、ティアごとの上限差は実装していない。このほかのレート制限のインスタンス（`READS_PER_IP_PER_MINUTE`、`QSL_CREATIONS_PER_MINUTE`、`QSL_APPROVALS_PER_MINUTE`、`GET /qsl/pending`・`/callsigns`の各上限）は§6の各節を参照。`checkAndConsume`は期限切れウィンドウのエントリを掃除する（`NonceCache`と同様のsweep-on-access。掃除しないと、送信元を使い捨てられる攻撃者が異なるキーを送り続けるだけでプロセスのメモリを無制限に消費できてしまう。`security-critic`初回レビュー、TODO-028ラウンド1、Medium）が、`NonceCache`とは異なり**毎回ではなく最大でも`windowMs`に1回**に絞っている（`lastSweptAtMs`で直近の掃除時刻を記録）。`NonceCache`の掃除対象は「整形が正しく・時刻窓内で・実際に有効な署名を持つ」リクエストのみが辿り着く`record()`で増えるため増加速度に自然な歯止めがあるのに対し、このレート制限は生のHTTPリクエストなら誰でも（未認証なら接続元単位で）到達するため歯止めが無い。毎呼び出しで全件走査する実装にすると、多数の異なる送信元IPを使うだけでリクエストごとのコストがO(現在のマップサイズ)まで膨らみ、「無制限のメモリ消費」という元の問題を「イベントループを専有するO(n²)のDoS」という質的に悪化した問題に置き換えてしまう（`security-critic`ラウンド2レビューで指摘・是正、TODO-028）。
 
@@ -295,7 +313,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 ### 7.6 段階的導入（`AUTH_MODE`、`src/auth/middleware.ts`）
 
-`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。ミドルウェアは、まず署名の検証より先に、接続元単位の予算（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を消費する。そのため、`401`になるリクエストもこの予算を消費する（リクエストが消費するのは自分の接続元の予算だけであり、署名の不正なリクエストも、ダイジェストと署名の検証の処理の前に量を抑えられる。security-critic、G6のレビューのラウンド2）。検証の後に、`keyid`〔未検証なら接続元〕単位の予算を消費する（`401`で拒否したリクエストはこちらを消費しない）（§7.5）。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
+`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。ミドルウェアは、まず署名の検証より先に、接続元単位の予算（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を消費する。そのため、`401`になるリクエストもこの予算を消費する（リクエストが消費するのは自分の接続元の予算だけであり、署名の不正なリクエストも、ダイジェストと署名の検証の処理の前に量を抑えられる。security-critic、G6のレビューのラウンド2）。検証の後に、`keyid`〔未検証なら接続元〕単位の予算を消費する（`401`で拒否したリクエストはこちらを消費しない）（§7.5）。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
 
 ## 8. エラーハンドリング方針
 
@@ -387,3 +405,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.18.0 | 2026-11-22 | TODO-058: §1に`src/routes/chain.ts`・`src/symbol/chainReads.ts`・`client/chainStatus.ts`を追加。§6.8に、`claim`の状態の追跡と拒否の理由の表示、`create`・`claim`の残高の確認、メインネットで環境変数の鍵を使う`create`の確認、`--to-callsign`の食い違いの事前の確認、`resubmit`・`register`のアドレスの表示、`--expect-account`、新しい読み取りのサーバー側の処理を追記 |
 | 0.19.0 | 2026-11-22 | §6.9: 送ったカードの手元の記録と`outbox`（TODO-059）、`--ics`（TODO-060 (4)）、`client/ownerOnlyFile.ts`を追記。§1に`outbox.ts`・`calendar.ts`・`ownerOnlyFile.ts`を追加 |
 | 0.20.0 | 2026-11-22 | TODO-062: §1に`fairShareLimiter.ts`と`clientKey.ts`の予約の単位を追加。§7.5にサーバー全体の上限の公平な配分（`FairShareRateLimiter`・`reserveKey`）を追記。§6.7の全体の上限の記述を更新 |
+| 0.21.0 | 2026-11-22 | §6.10（第三者による証明、TODO-023）を追加し、§1に関係するモジュールを追加 |

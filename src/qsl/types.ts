@@ -47,6 +47,8 @@ export interface QslCardView {
   state: QslCardState;
   /** Block height at which the card was confirmed on-chain, present only once approved. */
   confirmedAtHeight?: string;
+  /** Network timestamp (ms since the network's epoch) of the confirming block, present only once approved. */
+  confirmedAtTimestamp?: string;
   data?: QslCardData;
   /** Public key (uppercase hex) of the account that signed the card, present only once approved.
    * This — not `data.fromCallsign`, which is self-declared — is what the chain attests. */

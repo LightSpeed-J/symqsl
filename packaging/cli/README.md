@@ -33,7 +33,7 @@ npx symqsl@<version> lookup <callsign> --server https://<symqsl server>
 
 Run `npx symqsl@<version>` with no command for the full list (including `resubmit`, `register` and `--to-callsign`).
 
-Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`) ask for the private key with a masked
+Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`, `attest create|cosign|revoke`) ask for the private key with a masked
 prompt. If the environment variable they read (`SENDER_PRIVATE_KEY`, or `COSIGNER_PRIVATE_KEY` for `approve`) is set,
 they use that key without asking and say so, and every one of them shows the address of the account that will sign:
 check it is the one you meant (on mainnet, `create` asks before signing with a key from the environment, or needs

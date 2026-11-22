@@ -11,6 +11,7 @@ import './auth/requestContext.js'; // side effect: Express.Request augmentation 
 import { config } from './config.js';
 import { getNetworkParams, type relayQslCard, type SubmissionContext } from './qsl/qslService.js';
 import type { ClaimSubmissionContext, lookupCallsign } from './directory/directoryService.js';
+import type { lookupAttestations } from './directory/attestationService.js';
 import { createAccountsRouter } from './routes/accounts.js';
 import { createCallsignsRouter } from './routes/callsigns.js';
 import { createChainRouter } from './routes/chain.js';
@@ -60,6 +61,10 @@ export interface CreateAppOverrides {
   relayCallsignClaim?: (payloadJson: string) => Promise<void>;
   /** Tests only: replaces the Symbol-node lookup behind GET /callsigns/:callsign. */
   lookupCallsign?: typeof lookupCallsign;
+  /** Tests only: replaces announcing a validated attestation or revocation. */
+  relayDirectoryTransaction?: (payloadJson: string) => Promise<void>;
+  /** Tests only: replaces the Symbol-node reads behind GET /callsigns/attestations. */
+  lookupAttestations?: typeof lookupAttestations;
   /** Tests only: replace the Symbol-node reads behind GET /transactions/:hash/status and GET /balances/:address. */
   getTransactionStatus?: typeof getTransactionStatusView;
   getCurrencyBalance?: typeof getCurrencyBalance;
@@ -193,6 +198,8 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       claimContextProvider: overrides.claimContextProvider,
       relay: overrides.relayCallsignClaim,
       lookup: overrides.lookupCallsign,
+      relayDirectoryTransaction: overrides.relayDirectoryTransaction,
+      lookupAttestations: overrides.lookupAttestations,
       claimRateLimiter: new FixedWindowRateLimiter(
         overrides.callsignClaimsPerIpPerMinute ?? config.callsignClaimsPerIpPerMinute,
       ),

@@ -16,7 +16,7 @@ import {
 } from './approvalNotice.js';
 import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js';
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
-import type { QslCardData } from '../src/qsl/types.js';
+import type { QslCardData, QslCardView } from '../src/qsl/types.js';
 import {
   adifBandFor,
   adifBandForFrequency,
@@ -37,6 +37,8 @@ import {
   submitCallsignClaim,
   SymqslApiError,
   submitApproval,
+  submitAttestation,
+  submitRevocation,
   submitQslCard,
   getBalance,
   getTransactionStatus,
@@ -59,6 +61,18 @@ import {
 } from './submissionFile.js';
 import { keyComesFromEnvironment, readPrivateKey } from './keyInput.js';
 import { mainnetAccountDecision } from './signingAccount.js';
+import { consentModeError, isYes } from './consent.js';
+import {
+  ATTESTATION_DEADLINE_HOURS,
+  buildAttestationRequest,
+  buildRevocationTransfer,
+  checkAttestationRequest,
+  cosignAttestation,
+  parseAttestationRequest,
+} from './attestationBuilder.js';
+import { canonicalUtcSeconds } from '../src/directory/attestation.js';
+import { checkAttestations, describeAttestation } from './attestationCheck.js';
+import { distrustAttestor, loadTrustedAttestors, trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
 import { checkRemindersIcs } from './calendar.js';
 import { loadOutbox, outboxPath, prunable, recordSentCard, removeFromOutbox, type CardState } from './outbox.js';
 import { pollUntil } from './pollUntil.js';
@@ -229,6 +243,28 @@ async function resolveRecipientPublicKey(
     );
   }
   const knownPath = knownCallsignsPath(network);
+  // Which claims an attestor the user trusts attests right now (TODO-023). Without trusted
+  // attestors nothing is asked, and every claim stays unverified.
+  const facade = getFacade(network);
+  const trusted = loadTrustedAttestors(trustedAttestorsPath(network));
+  const attested: string[] = [];
+  let attestationsIncomplete = false;
+  if (trusted.length > 0) {
+    for (const claim of claims) {
+      const check = await checkAttestations({
+        serverUrl,
+        facade,
+        network,
+        stationPublicKey: claim.publicKey,
+        callsign,
+        at: { timeMs: Date.now() },
+        trusted,
+      });
+      report(`${claim.address}: ${describeAttestation(callsign, check)}`);
+      if (check.attestedBy.length > 0) attested.push(claim.publicKey);
+      if (check.unknown.length > 0) attestationsIncomplete = true;
+    }
+  }
   const decision = decideRecipient({
     toCallsign: callsign,
     cardToCallsign: qslData.toCallsign,
@@ -240,8 +276,20 @@ async function resolveRecipientPublicKey(
     acceptUnverified,
     interactive: process.stdin.isTTY === true,
     cli: CLI,
+    attested,
+    attestationsIncomplete,
   });
   if (decision.kind === 'refuse') throw new Error(decision.message);
+  if (decision.kind === 'attested') {
+    const { claim } = decision;
+    report(`${callsign} resolves to account ${claim.address} (public key ${claim.publicKey}), attested (see above).`);
+    if (decision.unattestedOthers > 0) {
+      report(
+        `NOTE: ${decision.unattestedOthers} other account(s) also claim ${callsign} without an attestation you trust.`,
+      );
+    }
+    return { publicKey: claim.publicKey, accepted: { path: knownPath, callsign, publicKey: claim.publicKey } };
+  }
   if (decision.kind === 'explicit') {
     decision.warnings.forEach(report);
     const publicKey = decision.publicKey.toUpperCase();
@@ -687,9 +735,8 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
     throw new Error('approve requires exactly one <aggregateTransactionHash> (note: --yes takes no value)');
   }
   const assumeYes = flags.yes === 'true';
-  if (!assumeYes && !process.stdin.isTTY) {
-    throw new Error('approve needs an interactive terminal to confirm the QSO, or --yes to skip confirmation');
-  }
+  const consentError = consentModeError({ what: 'approve', assumeYes, interactive: process.stdin.isTTY === true });
+  if (consentError !== undefined) throw new Error(consentError);
   const cosignerPrivateKey = await readPrivateKey(
     flags['key-env'] ?? 'COSIGNER_PRIVATE_KEY',
     "Contacted station's private key",
@@ -728,7 +775,18 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   ).toString();
   console.error(`QSL card ${aggregateTransactionHash}`);
   console.error(`Issued by account ${issuerAddress} (public key ${pending.signerPublicKey}).`);
-  console.error("Note: fromCallsign is the issuer's own claim; symqsl does not verify it belongs to that account.");
+  if (
+    !(await reportCallsignAttestation(
+      serverUrl,
+      network,
+      pending.signerPublicKey,
+      qslData.fromCallsign,
+      'fromCallsign',
+      { timeMs: Date.now() },
+    ))
+  ) {
+    console.error("Note: fromCallsign is the issuer's own claim; symqsl does not verify it belongs to that account.");
+  }
   console.error(
     `Approve before ${networkTimestampToIso(facade, BigInt(pending.deadline))} (the card expires after that).`,
   );
@@ -745,7 +803,7 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
 async function confirm(prompt: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
-    return /^y(?:es)?$/i.test((await rl.question(prompt)).trim());
+    return isYes(await rl.question(prompt));
   } finally {
     rl.close();
   }
@@ -864,9 +922,8 @@ async function runClaim(positional: string[], flags: Record<string, string>): Pr
   const network = selectNetwork(flags);
   const limits = spendingLimitsFromFlags(flags);
   const assumeYes = flags.yes === 'true';
-  if (!assumeYes && !process.stdin.isTTY) {
-    throw new Error('claim needs an interactive terminal to confirm, or --yes to skip confirmation');
-  }
+  const consentError = consentModeError({ what: 'claim', assumeYes, interactive: process.stdin.isTTY === true });
+  if (consentError !== undefined) throw new Error(consentError);
   const params = await getNetworkParams(serverUrl);
   assertServerNetwork(params, network);
   if (!/^\d+$/.test(String(params.feeMultiplier))) throw new Error('Server returned an invalid feeMultiplier');
@@ -1040,6 +1097,85 @@ async function runRegister(flags: Record<string, string>): Promise<void> {
   console.log(JSON.stringify(result, null, 2));
 }
 
+/**
+ * Prints whether `callsign` (as written on a card, `/` designators allowed) is attested for
+ * `publicKey` at `at` by an attestor the user trusts (TODO-023, design study §3.7). Returns false
+ * when nothing was checked (no trusted attestors, or no base callsign), so the caller can print its
+ * usual "unverified" note instead. A failure to check only says so: it never fails the command.
+ */
+async function reportCallsignAttestation(
+  serverUrl: string,
+  network: SymbolNetwork,
+  publicKey: string,
+  callsign: unknown,
+  label: string,
+  at: { timeMs: number; height?: bigint },
+): Promise<boolean> {
+  const trusted = loadTrustedAttestors(trustedAttestorsPath(network));
+  if (trusted.length === 0) return false;
+  const base = typeof callsign === 'string' ? baseCallsign(callsign) : undefined;
+  if (base === undefined) {
+    report(`${label} ${quoted(callsign)}: its base callsign cannot be told, so it is not checked (UNVERIFIED).`);
+    return true;
+  }
+  try {
+    const check = await checkAttestations({
+      serverUrl,
+      facade: getFacade(network),
+      network,
+      stationPublicKey: publicKey,
+      callsign: base,
+      at,
+      trusted,
+    });
+    report(`${label}: ${describeAttestation(base, check)}`);
+  } catch (error) {
+    report(
+      `${label} ${base}: attestations could not be checked (${error instanceof Error ? error.message : 'error'}); UNVERIFIED.`,
+    );
+  }
+  return true;
+}
+
+/**
+ * For an approved card, whether its callsigns were attested for the signing keys when the card was
+ * confirmed (design study §3.7: judged at the confirmation's height and time).
+ */
+async function reportApprovedCardAttestations(
+  serverUrl: string,
+  network: SymbolNetwork,
+  card: QslCardView,
+): Promise<void> {
+  if (
+    card.state !== 'approved' ||
+    !card.data ||
+    card.issuerPublicKey === undefined ||
+    card.approverPublicKey === undefined
+  ) {
+    return;
+  }
+  const height = card.confirmedAtHeight;
+  const timestamp = card.confirmedAtTimestamp;
+  const timeMs =
+    height !== undefined && timestamp !== undefined && /^\d{1,20}$/.test(height) && /^\d{1,20}$/.test(timestamp)
+      ? getFacade(network)
+          .network.toDatetime(new NetworkTimestamp(BigInt(timestamp)))
+          .getTime()
+      : Number.NaN;
+  // A missing, malformed or future confirmation time can't be judged at: say so rather than nothing.
+  if (height === undefined || !Number.isFinite(timeMs) || timeMs > Date.now()) {
+    if (loadTrustedAttestors(trustedAttestorsPath(network)).length > 0) {
+      report(
+        'The server gave no usable confirmation time, so attestations were not checked; the callsigns are UNVERIFIED.',
+      );
+    }
+    return;
+  }
+  const at = { height: BigInt(height), timeMs };
+  await reportCallsignAttestation(serverUrl, network, card.issuerPublicKey, card.data.fromCallsign, 'fromCallsign', at);
+  await reportCallsignAttestation(serverUrl, network, card.approverPublicKey, card.data.toCallsign, 'toCallsign', at);
+}
+
 async function runGet(positional: string[], flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const aggregateTransactionHash = positional[0];
@@ -1066,6 +1202,7 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
     if (card.state !== 'awaiting_approval') {
       // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
       console.log(displaySafe(JSON.stringify(card, null, 2)));
+      await reportApprovedCardAttestations(serverUrl, network, card);
       return;
     }
     // The rule is "the deadline decides" (user guide §6), so show it while the card is pending
@@ -1113,11 +1250,265 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   process.stdout.write(qslCardDataToAdifRecord(card.data));
 }
 
+/**
+ * Third-party attestations (TODO-023, design study §3.4/§3.5):
+ * - `attest create` (attestor): signs an attestation of a station's key for a callsign, written to
+ *   a request file for the station.
+ * - `attest cosign <file>` (station): checks the request rebuilds to exactly an attestation of its
+ *   own account, shows it, and cosigns and sends it.
+ * - `attest revoke` (attestor): sends a revocation transfer.
+ * - `attest check <callsign>`: judges each account claiming the callsign against the trusted attestors.
+ */
+async function runAttest(positional: string[], flags: Record<string, string>): Promise<void> {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const network = selectNetwork(flags);
+  const facade = getFacade(network);
+  const [action, ...rest] = positional;
+  switch (action) {
+    case 'create': {
+      const station = flags['station-public-key'];
+      const callsign = flags.callsign;
+      const validUntil = flags['valid-until'];
+      const method = flags.method;
+      if (!station || !callsign || !validUntil || !method) {
+        throw new Error('attest create needs --station-public-key, --callsign, --valid-until and --method');
+      }
+      if (!/^[0-9a-fA-F]{64}$/.test(station)) throw new Error('--station-public-key must be 64 hex digits');
+      const canonical = canonicalCallsign(callsign);
+      canonicalUtcSeconds(validUntil, '--valid-until');
+      if (Date.parse(validUntil) <= Date.now()) throw new Error('--valid-until must be in the future');
+      const out = flags.out ?? `symqsl-attestation-${canonical}-${station.slice(0, 8).toUpperCase()}.json`;
+      if (pathTaken(out)) throw new Error(`${out} already exists; choose another --out`);
+      const limits = spendingLimitsFromFlags(flags);
+      const params = await getNetworkParams(serverUrl);
+      assertServerNetwork(params, network);
+      if (!/^\d+$/.test(String(params.feeMultiplier))) throw new Error('Server returned an invalid feeMultiplier');
+      const attestor = accountFromPrivateKey(
+        facade,
+        await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', "Attestor's private key"),
+      );
+      report(`Attesting as account ${accountAddress(facade, attestor.keyPair.publicKey)}.`);
+      const request = buildAttestationRequest({
+        facade,
+        network,
+        attestorKeyPair: attestor.keyPair,
+        stationPublicKeyHex: station,
+        callsign: canonical,
+        method,
+        validUntil,
+        feeMultiplier: BigInt(String(params.feeMultiplier)),
+      });
+      // The fee is paid by the attestor (the aggregate's signer); check it like any other.
+      assertTotalFeeWithinLimit(BigInt(request.fee), limits);
+      writeFileSync(out, `${JSON.stringify(request, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      report(
+        `Wrote ${out}. Send it to the station; it must run "${CLI} attest cosign ${out}" within ` +
+          `${ATTESTATION_DEADLINE_HOURS} hours (the transaction's deadline). The fee (up to ${formatXym(BigInt(request.fee))}) ` +
+          'is paid from your account when it is confirmed.',
+      );
+      return;
+    }
+    case 'cosign': {
+      const file = rest[0];
+      if (!file || rest.length !== 1) throw new Error('attest cosign needs exactly one <attestation request file>');
+      const assumeYes = flags.yes === 'true';
+      const consentError = consentModeError({
+        what: 'attest cosign',
+        assumeYes,
+        interactive: process.stdin.isTTY === true,
+      });
+      if (consentError !== undefined) throw new Error(consentError);
+      const request = parseAttestationRequest(readFileSync(file, 'utf8'));
+      assertServerNetwork(await getNetworkParams(serverUrl), network);
+      const stationAccount = accountFromPrivateKey(
+        facade,
+        await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', "Station's private key"),
+      );
+      report(`Cosigning as account ${accountAddress(facade, stationAccount.keyPair.publicKey)}.`);
+      const checked = checkAttestationRequest({
+        facade,
+        network,
+        stationPublicKey: stationAccount.keyPair.publicKey,
+        request,
+      });
+      if (!checked.ok) throw new Error(`Refusing to cosign ${file}: ${checked.reason}`);
+      const deadline = BigInt(request.deadline);
+      const now = BigInt(facade.now().timestamp);
+      if (deadline <= now) {
+        throw new Error(`${file} has expired (its deadline has passed); ask the attestor for a new one`);
+      }
+      // Beyond the network's 6h maxTransactionLifetime the node would refuse it anyway.
+      if (deadline > now + 6n * 3_600_000n) {
+        throw new Error(`${file} has a deadline more than 6 hours ahead, which the network refuses; ask for a new one`);
+      }
+      const attestorAddress = accountAddress(facade, new PublicKey(request.attestorPublicKey));
+      report(`Attestor: account ${attestorAddress} (public key ${request.attestorPublicKey}).`);
+      report(
+        `It attests that your account is the station ${checked.attestation.callsign} until ` +
+          `${checked.attestation.validUntil} (method: ${quoted(checked.attestation.method)}).`,
+      );
+      report(
+        'Cosigning records this on your account and is your own consent to it; nothing else is in the ' +
+          'transaction (checked), and the attestor pays the fee.',
+      );
+      if (!assumeYes && !(await confirm('Cosign this attestation? [y/N] '))) {
+        throw new Error('Cancelled; nothing was signed or sent');
+      }
+      const payload = cosignAttestation(facade, checked, stationAccount.keyPair);
+      const result = await submitAttestation(serverUrl, payload, stationAccount.keyPair);
+      if (result.transactionHash !== checked.hash) {
+        throw new Error(
+          `The server reported a different transaction hash than the one cosigned here (${checked.hash})`,
+        );
+      }
+      console.log(displaySafe(JSON.stringify(result, null, 2)));
+      report(
+        `Sent. Check it in a minute or two with: ${CLI} attest check ${checked.attestation.callsign}${networkFlag(network)}`,
+      );
+      return;
+    }
+    case 'revoke': {
+      const station = flags['station-public-key'];
+      const callsign = flags.callsign;
+      if (!station || !callsign) throw new Error('attest revoke needs --station-public-key and --callsign');
+      const effectiveFrom = flags['effective-from'] ?? `${new Date().toISOString().slice(0, 19)}Z`;
+      canonicalUtcSeconds(effectiveFrom, '--effective-from');
+      const assumeYes = flags.yes === 'true';
+      const consentError = consentModeError({
+        what: 'attest revoke',
+        assumeYes,
+        interactive: process.stdin.isTTY === true,
+      });
+      if (consentError !== undefined) throw new Error(consentError);
+      const limits = spendingLimitsFromFlags(flags);
+      const params = await getNetworkParams(serverUrl);
+      assertServerNetwork(params, network);
+      if (!/^\d+$/.test(String(params.feeMultiplier))) throw new Error('Server returned an invalid feeMultiplier');
+      const attestor = accountFromPrivateKey(
+        facade,
+        await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', "Attestor's private key"),
+      );
+      report(`Revoking as account ${accountAddress(facade, attestor.keyPair.publicKey)}.`);
+      const built = buildRevocationTransfer({
+        facade,
+        attestorKeyPair: attestor.keyPair,
+        stationPublicKeyHex: station,
+        revocation: { network, callsign: canonicalCallsign(callsign), effectiveFrom },
+        feeMultiplier: BigInt(String(params.feeMultiplier)),
+      });
+      assertTotalFeeWithinLimit(built.fee, limits);
+      report(
+        `Revoke your attestations of ${canonicalCallsign(callsign)} for public key ${station.toUpperCase()} from ` +
+          `${effectiveFrom} (at most 30 days before it is confirmed), for a fee of up to ${formatXym(built.fee)}. ` +
+          'A revocation can not be undone.',
+      );
+      if (!assumeYes && !(await confirm('Send this revocation? [y/N] '))) {
+        throw new Error('Cancelled; nothing was signed or sent');
+      }
+      const result = await submitRevocation(serverUrl, built.payloadJson, attestor.keyPair);
+      console.log(displaySafe(JSON.stringify(result, null, 2)));
+      return;
+    }
+    case 'check': {
+      const raw = rest[0];
+      if (!raw || rest.length !== 1) throw new Error('attest check needs exactly one <callsign>');
+      const callsign = baseCallsign(raw);
+      if (callsign === undefined) throw new Error(`Cannot tell the base callsign of "${raw}"`);
+      assertServerNetwork(await getNetworkParams(serverUrl), network);
+      const trusted = loadTrustedAttestors(trustedAttestorsPath(network));
+      if (trusted.length === 0) {
+        report(
+          `You trust no attestors on ${network} yet; add one with: ${CLI} attestors add <public key> --name <name>`,
+        );
+      }
+      const lookup = await lookupCallsign(serverUrl, callsign);
+      const { claims, rejected } = checkedClaims(facade, network, callsign, lookup);
+      if (rejected > 0) report(`WARNING: ${rejected} entries from the server did not hold up and were ignored.`);
+      if (lookup.truncated) report('WARNING: the list of claims may be incomplete.');
+      if (claims.length === 0) report(`No account claims ${callsign}.`);
+      const rows = [];
+      for (const claim of claims) {
+        const check = await checkAttestations({
+          serverUrl,
+          facade,
+          network,
+          stationPublicKey: claim.publicKey,
+          callsign,
+          at: { timeMs: Date.now() },
+          trusted,
+        });
+        rows.push({
+          ...claim,
+          status: check.attestedBy.length > 0 ? 'attested' : 'unverified-self-claim',
+          attestedBy: check.attestedBy.map((by) => ({
+            attestor: by.attestor.name,
+            method: by.method,
+            validUntil: by.validUntil,
+          })),
+          ...(check.revoked.length > 0 ? { revokedBy: check.revoked.map((r) => r.attestor.name) } : {}),
+          ...(check.unknown.length > 0 ? { notChecked: check.unknown.map((a) => a.name) } : {}),
+        });
+      }
+      console.log(displaySafe(JSON.stringify({ callsign, claims: rows }, null, 2)));
+      return;
+    }
+    default:
+      throw new Error('attest needs one of: create, cosign <file>, revoke, check <callsign>');
+  }
+}
+
+/** The attestors this user trusts (TODO-023): `attestors list | add <public key> --name <n> [--cutoff-height <h>] | remove <public key>`. */
+function runAttestors(positional: string[], flags: Record<string, string>): void {
+  const network = selectNetwork(flags);
+  const path = trustedAttestorsPath(network);
+  const [action, key] = positional;
+  switch (action ?? 'list') {
+    case 'list':
+      console.log(
+        displaySafe(
+          JSON.stringify(
+            loadTrustedAttestors(path).map((attestor) => ({
+              ...attestor,
+              cutoffHeight: attestor.cutoffHeight?.toString(),
+            })),
+            null,
+            2,
+          ),
+        ),
+      );
+      return;
+    case 'add': {
+      if (!key || !flags.name) throw new Error('attestors add needs <public key> and --name <name>');
+      const cutoff = flags['cutoff-height'];
+      if (cutoff !== undefined && !/^\d{1,20}$/.test(cutoff)) throw new Error('--cutoff-height must be a block height');
+      trustAttestor(path, {
+        publicKey: key,
+        name: flags.name,
+        ...(cutoff === undefined ? {} : { cutoffHeight: BigInt(cutoff) }),
+      });
+      report(
+        `Trusting ${quoted(flags.name)} (${key.toUpperCase()}) on ${network}: its attestations now make callsigns ` +
+          'ATTESTED for you. Only trust a key you got from the attestor itself.' +
+          (cutoff === undefined ? '' : ` Its attestations and revocations after height ${cutoff} are ignored.`),
+      );
+      return;
+    }
+    case 'remove':
+      if (!key) throw new Error('attestors remove needs <public key>');
+      report(distrustAttestor(path, key) ? 'Removed.' : 'That attestor was not trusted.');
+      return;
+    default:
+      throw new Error(
+        'attestors needs one of: list, add <public key> --name <name> [--cutoff-height <h>], remove <public key>',
+      );
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { flags, positional } = parseArgs(rest);
-  if (flags.yes !== undefined && command !== 'approve' && command !== 'claim') {
-    throw new Error('--yes is only valid for approve and claim (create always enforces its spending limits)');
+  if (flags.yes !== undefined && command !== 'approve' && command !== 'claim' && command !== 'attest') {
+    throw new Error('--yes is only valid for approve, claim and attest (create always enforces its spending limits)');
   }
   if (flags.ics !== undefined && command !== 'create' && command !== 'resubmit') {
     throw new Error('--ics is only valid for create and resubmit');
@@ -1151,6 +1542,10 @@ async function main(): Promise<void> {
       return runLookup(positional, flags);
     case 'outbox':
       return runOutbox(flags);
+    case 'attest':
+      return runAttest(positional, flags);
+    case 'attestors':
+      return runAttestors(positional, flags);
     default:
       console.error(
         'Usage:\n' +
@@ -1162,6 +1557,11 @@ async function main(): Promise<void> {
           '      [--submission-file <path>] [--expect-account <address>] [--ics <file.ics>]\n' +
           `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>] [--ics <file.ics>]\n` +
           `  ${CLI} outbox [--prune] [--server <url>]\n` +
+          `  ${CLI} attest create --station-public-key <hex> --callsign <call> --valid-until <UTC> --method <text> [--out <file>]\n` +
+          `  ${CLI} attest cosign <request file> [--yes]\n` +
+          `  ${CLI} attest revoke --station-public-key <hex> --callsign <call> [--effective-from <UTC>] [--yes]\n` +
+          `  ${CLI} attest check <callsign>\n` +
+          `  ${CLI} attestors [list | add <public key> --name <name> [--cutoff-height <h>] | remove <public key>]\n` +
           `  ${CLI} approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n` +
           `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
           `  ${CLI} register [--key-env NAME] [--server <url>]\n` +
@@ -1206,6 +1606,10 @@ async function main(): Promise<void> {
           'with the station, then pass it with --recipient-public-key together with --to-callsign; it is then\n' +
           'recorded as the new key once sent). On mainnet, --accept-unverified only\n' +
           're-uses a key you accepted before; a first use needs your interactive yes.\n' +
+          '\n`attest` handles third-party attestations of a callsign claim: an attestor (a club, an award\n' +
+          'manager...) signs one for a station, the station checks and cosigns it. A claim counts as\n' +
+          'ATTESTED only for attestors you trust (`attestors add`); create --to-callsign then uses it without\n' +
+          'asking, and approve/get show it. Without trusted attestors every claim stays unverified.\n' +
           '\n`register` activates a free-tier account registry entry for a public key (optional — an\n' +
           'unregistered key already gets the free-tier default rate limit; register is only needed ahead\n' +
           'of a future higher-quota tier).',

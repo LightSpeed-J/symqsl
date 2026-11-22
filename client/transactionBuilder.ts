@@ -55,7 +55,7 @@ export interface CosignatureJson {
  * aggregate's fee against its size *with* cosignatures, so leaving them out could make a fully
  * approved card unconfirmable and forfeit its bond (TODO-033, security-critic finding).
  */
-function applyFee(transaction: sc.Transaction, feeMultiplier: bigint, cosignatureCount = 0): void {
+export function applyFee(transaction: sc.Transaction, feeMultiplier: bigint, cosignatureCount = 0): void {
   transaction.fee = new sc.Amount(calculateTransactionFee(transaction, Number(feeMultiplier), cosignatureCount));
 }
 

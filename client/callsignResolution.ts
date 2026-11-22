@@ -79,6 +79,8 @@ export type RecipientDecision =
   /** `remember`: the explicit key is among the claims, so it becomes the accepted key once sent. */
   | { kind: 'explicit'; publicKey: string; warnings: string[]; remember: boolean }
   | { kind: 'unverified'; claim: CheckedClaim; seenBefore: boolean; consent: 'flag' | 'ask' }
+  /** Attested by an attestor the user trusts (TODO-023): used without asking. */
+  | { kind: 'attested'; claim: CheckedClaim; unattestedOthers: number }
   | { kind: 'refuse'; message: string };
 
 function describeClaims(claims: CheckedClaim[]): string {
@@ -142,6 +144,10 @@ export function decideRecipient(input: {
   interactive: boolean;
   /** The command prefix to suggest in messages (`npm run client --` or `npx --no-install symqsl`). */
   cli: string;
+  /** Public keys (uppercase hex) among `claims` that a trusted attestor attests now (TODO-023). */
+  attested?: readonly string[];
+  /** True when some claim's attestations could not be fully checked (a lookup failed or was cut short). */
+  attestationsIncomplete?: boolean;
 }): RecipientDecision {
   const callsign = input.toCallsign;
   const mismatch = toCallsignMismatch(callsign, input.cardToCallsign);
@@ -155,6 +161,42 @@ export function decideRecipient(input: {
       ? []
       : [`WARNING: --recipient-public-key is not among the keys claiming ${callsign}; using it as given.`];
     return { kind: 'explicit', publicKey: input.explicitPublicKey, warnings, remember: backed };
+  }
+  // Design study §3.6: exactly one attested claim is used without asking; several are never
+  // chosen automatically; an incomplete list can't prove there is only one.
+  const attested = input.claims.filter((claim) => input.attested?.includes(claim.publicKey) === true);
+  if (attested.length > 1) {
+    return {
+      kind: 'refuse',
+      message:
+        `${callsign} is attested for more than one account; pick one with --recipient-public-key after checking ` +
+        `with the station:\n${describeClaims(attested)}`,
+    };
+  }
+  if (attested.length === 1 && (input.truncated || input.attestationsIncomplete === true)) {
+    return {
+      kind: 'refuse',
+      message:
+        `${callsign} is attested for ${attested[0].address}, but the list of claims or the attestation checks were ` +
+        'incomplete, so another account may be attested too. Try again later, or pass --recipient-public-key ' +
+        'after checking with the station.',
+    };
+  }
+  if (attested.length === 1) {
+    const [claim] = attested;
+    // An attestation never overrides the key the user accepted before (trust on first use, design
+    // study §3.6): a leaked attestor key, or a station's old key whose revocation a server hides,
+    // would otherwise redirect cards silently (security-critic, TODO-023).
+    if (input.previousPublicKey !== undefined && input.previousPublicKey !== claim.publicKey) {
+      return {
+        kind: 'refuse',
+        message:
+          `${callsign} is attested for a DIFFERENT key (${claim.publicKey}) than the one you accepted before ` +
+          `(${input.previousPublicKey}). Check the key with the station, then pass it with --recipient-public-key ` +
+          'together with --to-callsign; it is recorded as the new key once the card is sent.',
+      };
+    }
+    return { kind: 'attested', claim, unattestedOthers: input.claims.length - 1 };
   }
   const resolution = resolveFromClaims(input.claims, input.truncated);
   if (resolution.kind === 'none') {

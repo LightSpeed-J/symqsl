@@ -13,7 +13,13 @@ import {
   relayCallsignClaim,
   type ClaimSubmissionContext,
 } from '../directory/directoryService.js';
-import { requestBody, requirePayloadObject, ValidationError } from './validation.js';
+import {
+  assertAttestationShape,
+  assertRevocationShape,
+  lookupAttestations,
+  relayDirectoryTransaction,
+} from '../directory/attestationService.js';
+import { requestBody, requireHexKey, requirePayloadObject, ValidationError } from './validation.js';
 import { CANONICAL_CALLSIGN_PATTERN } from '../directory/callsign.js';
 
 /**
@@ -43,12 +49,69 @@ export function createCallsignsRouter(deps: {
   lookupRateLimiter: FixedWindowRateLimiter;
   /** Process-wide per-minute budget for `GET /callsigns/:callsign`, across all callers. */
   lookupGlobalRateLimiter: FairShareRateLimiter;
+  /** Overridable so tests can check what would be relayed for attestations and revocations. */
+  relayDirectoryTransaction?: (payloadJson: string) => Promise<void>;
+  /** Overridable so tests can answer `GET /callsigns/attestations` without a Symbol node. */
+  lookupAttestations?: typeof lookupAttestations;
 }): Router {
   const router = Router();
   const networkContext = deps.claimContextProvider ?? currentClaimNetworkContext;
   const timingContext = deps.claimContextProvider ?? currentClaimTimingContext;
   const relay = deps.relay ?? relayCallsignClaim;
   const lookup = deps.lookup ?? lookupCallsign;
+  const relayDirectory = deps.relayDirectoryTransaction ?? relayDirectoryTransaction;
+  const attestations = deps.lookupAttestations ?? lookupAttestations;
+
+  // Attestations and revocations (TODO-023) share the claims' budgets: like a claim, each is one
+  // well-formed transaction to check and announce. The order is the same as for claims: the
+  // per-IP budget, the shape against cached values, the global budget, then fresh fee/time.
+  router.post('/attestations', deps.requireSignedRequest, async (req, res, next) => {
+    try {
+      if (!deps.claimRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
+      const payloadJson = requirePayloadObject(
+        requestBody(req.body).signedAttestationPayload,
+        'signedAttestationPayload',
+      );
+      const checked = assertAttestationShape(payloadJson, await networkContext(), req.auth?.keyid);
+      if (!deps.claimGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
+      const attestation = assertClaimFeeAndDeadline(checked, await timingContext(), 'signedAttestationPayload');
+      await relayDirectory(payloadJson);
+      res.status(202).json({ ...attestation, state: 'announced' });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/revocations', deps.requireSignedRequest, async (req, res, next) => {
+    try {
+      if (!deps.claimRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
+      const payloadJson = requirePayloadObject(
+        requestBody(req.body).signedRevocationPayload,
+        'signedRevocationPayload',
+      );
+      const checked = assertRevocationShape(payloadJson, await networkContext(), req.auth?.keyid);
+      if (!deps.claimGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
+      const revocation = assertClaimFeeAndDeadline(checked, await timingContext(), 'signedRevocationPayload');
+      await relayDirectory(payloadJson);
+      res.status(202).json({ ...revocation, state: 'announced' });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Registered before `/:callsign`, which would otherwise take "attestations" as a callsign.
+  // Charged like a callsign lookup (up to 12 node requests per call).
+  router.get('/attestations', async (req, res, next) => {
+    try {
+      if (!deps.lookupRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
+      const station = requireHexKey(req.query.station, 'station').toUpperCase();
+      const attestor = requireHexKey(req.query.attestor, 'attestor').toUpperCase();
+      if (!deps.lookupGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
+      res.json(await attestations(station, attestor));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.post('/claims', deps.requireSignedRequest, async (req, res, next) => {
     try {

@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.14.1 (2026-11-22) |
+| Translated from | [`external-design.md`](external-design.md) version 0.15.0 (2026-11-22) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -19,7 +19,7 @@
 
 ### 1.1 Authentication
 
-Requests to `POST /qsl`, `POST /qsl/:hash/approve` and `POST /callsigns/claims` carry the headers below, signed by the client with its own SYMBOL account key (the same key used to sign QSL transactions; keys are not separated). The server's `AUTH_MODE` environment variable (default `observation`) selects the rollout phase (see [architecture §7.2](../architecture/architecture.md#72-認証方式)): with `observation` (the default) the verification result is only logged, and requests without the headers still pass. With `required`, missing or invalid headers are rejected with 401. `GET /qsl/:hash`, `GET /network/params`, `GET /callsigns/:callsign` and the other GET routes never require authentication, in any phase.
+Requests to `POST /qsl`, `POST /qsl/:hash/approve`, `POST /callsigns/claims`, `POST /callsigns/attestations` and `POST /callsigns/revocations` carry the headers below, signed by the client with its own SYMBOL account key (the same key used to sign QSL transactions; keys are not separated). The server's `AUTH_MODE` environment variable (default `observation`) selects the rollout phase (see [architecture §7.2](../architecture/architecture.md#72-認証方式)): with `observation` (the default) the verification result is only logged, and requests without the headers still pass. With `required`, missing or invalid headers are rejected with 401. `GET /qsl/:hash`, `GET /network/params`, `GET /callsigns/:callsign` and the other GET routes never require authentication, in any phase.
 
 **Request headers**
 
@@ -50,7 +50,7 @@ If verification fails, the server returns `401` (see §4). The response never sa
 **Rate limits on signed requests**: requests to these endpoints spend from two budgets; beyond either, the server returns `429`.
 
 - A per-source-IP budget (`SIGNED_REQUESTS_PER_IP_PER_MINUTE`, default 10 per minute), spent by every request before the verification above (with `AUTH_MODE=required`, a request that gets `401` spends it too). A new signing key costs nothing to make, so a per-signer budget alone does not bound what one source can send; and requests with a bad signature are bounded too, before any verification work.
-- A per-signer budget (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 per minute; per source IP when the signature could not be verified), spent after the verification above (with `AUTH_MODE=required`, only by requests that passed it; with `observation`, by all of them), shared by the three endpoints.
+- A per-signer budget (`RATE_LIMIT_FREE_PER_MINUTE`, default 30 per minute; per source IP when the signature could not be verified), spent after the verification above (with `AUTH_MODE=required`, only by requests that passed it; with `observation`, by all of them), shared by the five signed endpoints.
 
 **What "per source IP" means**: every "per source IP" limit in this document is keyed by the client's IPv4 address, or by the first 64 bits (the /64 prefix) of its IPv6 address. IPv4-mapped addresses (`::ffff:a.b.c.d`) count as IPv4. An IPv6 user is often given a whole /64 range, so keying on the full address would let one user gain budget just by changing address. Behind a reverse proxy, the source is the one derived through the `TRUST_PROXY` setting ([technical guide §2.3](../technical-guide/technical-guide.md#23-設定項目), Japanese).
 
@@ -102,6 +102,9 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 | GET | `/callsigns/:callsign` | List the self-claims for a callsign (unverified; §3.11) |
 | GET | `/transactions/:hash/status` | Status of a transaction (§3.12) |
 | GET | `/balances/:address` | An account's currency balance (§3.13) |
+| POST | `/callsigns/attestations` | Send a third-party attestation (§3.14) |
+| POST | `/callsigns/revocations` | Send a revocation (§3.15) |
+| GET | `/callsigns/attestations` | One attestor's attestations of and revocations to one station (§3.16) |
 | GET | `/` (and `/app.js`, `/display.js`, `/style.css`) | Read-only browser page (not part of the API; disabled with `WEB_UI_ENABLED=false`; TODO-031) |
 
 ### 3.1 GET /health
@@ -314,6 +317,7 @@ Only a request that passes these spends from the server-wide per-minute budget (
 | `aggregateTransactionHash` | string | The transaction hash looked up |
 | `state` | `"awaiting_approval"` \| `"approved"` \| `"rejected_or_expired"` | The card's state |
 | `confirmedAtHeight` | string | Block height at confirmation (only when `state` is `approved`) |
+| `confirmedAtTimestamp` | string | Network timestamp (ms since the network's epoch) of the confirming block (only when `state` is `approved`; used to judge attestations at that moment, TODO-023) |
 | `data` | [QslCardData](#2-data-definition-qslcarddata) | The card's contents (only when `state` is `approved`) |
 | `issuerPublicKey` | string | Public key of the account that signed (issued) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
 | `approverPublicKey` | string | Public key of the account that cosigned (approved) the QSL card (64 hex digits, uppercase; only when `state` is `approved`) |
@@ -337,6 +341,7 @@ Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per m
   "aggregateTransactionHash": "8F3A...E1",
   "state": "approved",
   "confirmedAtHeight": "1234567",
+  "confirmedAtTimestamp": "127979221418",
   "issuerPublicKey": "3B6A...DA29",
   "approverPublicKey": "9A49...6B24",
   "data": {
@@ -488,7 +493,7 @@ Each element of `cards` has the same fields as the §3.8 response. If there are 
 
 Called by the CLI client's `claim` command (stage 1 of TODO-049; [design study](../architecture/design-study-log-matching-and-directory.md) §3.3, requirements FR-7). Receives, already signed, the transaction with which a station writes its own callsign on its own SYMBOL account (a self-claim), and announces it to the Symbol node. No hash lock is needed; the only cost is the fee.
 
-**A self-claim is not verified.** Anyone can claim any callsign, so a self-claim does not show that the station operates that callsign. Third-party attestations (design study §3.4–3.5) come in a later stage.
+**A self-claim is not verified.** Anyone can claim any callsign, so a self-claim does not show that the station operates that callsign. The CLI treats a mapping as "attested" only when an attestor the user trusts has attested it (§3.14–§3.16, design study §3.4–3.5).
 
 Subject to the authentication in §1.1. Before announcing, the server checks all of the following and refuses anything else with `400` (so it cannot be used to relay arbitrary transactions):
 
@@ -584,6 +589,78 @@ No authentication. It uses the read budgets like §3.12.
 `amount` is a decimal string in the currency's smallest unit (micro-XYM). The CLI checks that `address` is its own address and `amount` is decimal, and stops without sending anything if the balance is short. The value is reported by the server; the CLI uses it only to stop early (if a server overstates it, the node simply refuses the transaction).
 
 **Errors**: `400` if the address is malformed, `429` if a rate limit is exceeded, `502` if the node does not answer or answers unexpectedly (a fixed text; the node's error body is not passed on).
+
+### 3.14 POST /callsigns/attestations — send a third-party attestation
+
+Called by the CLI's `attest cosign` (TODO-023; [design study](../architecture/design-study-log-matching-and-directory.md) §3.4, requirements FR-7). It receives an attestation that an attestor (a club, an award manager, ...) built and signed and the station cosigned, and announces it to the Symbol node. An attestation is account metadata the attestor writes to the station's account; it cannot be recorded without the station's cosignature (the station's own consent). The attestor pays the fee.
+
+Subject to §1.1's authentication; the request signer is the cosigning station. Before announcing, the server checks all of the following and refuses anything else with `400` (it does not judge what is "attested": the CLI does that locally against the attestors its user trusts, §3.16).
+
+1. A version 3 aggregate complete whose network byte is the server's network, with a valid attestor (aggregate signer) signature.
+2. Exactly one embedded version 1 account metadata transaction, signed by the attestor and written to an account other than the attestor's.
+3. The value strictly decodes as an attestation (`0x00` followed by the UTF-8 JSON `{"type":"symqsl-attestation-v1","network":"<testnet|mainnet>","callsign":"<canonical>","method":"<1-64 printable ASCII>","validUntil":"<RFC 3339 UTC to the second, e.g. 2027-11-14T23:59:59Z>"}`, exactly in this form including key order and whitespace), with `network` the server's network.
+4. The metadata key equals `metadataGenerateKey("symqsl/attestation/v1:" + callsign + ":" + validUntil)`, as a new entry (one key per validity, never an update).
+5. Exactly one version 0 cosignature, whose signer's address is the target address, with a valid signature over the aggregate hash.
+6. When the request signature was verified, its signer is the cosigning station.
+7. Fee and deadline as in §3.10 item 6.
+
+The order of checks and the budgets are as in §3.10, shared with §3.10's claims (`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`, `CALLSIGN_CLAIMS_PER_MINUTE`).
+
+**Request body**: `{ "signedAttestationPayload": { "payload": "<hex signed transaction, including the cosignature>" } }`
+
+**Response (202 Accepted)**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationPublicKey": "...", "callsign": "JA1ABC", "validUntil": "2027-11-14T23:59:59Z", "state": "announced" }`
+
+**Errors**: `400` if a check fails, `401` on authentication failure under `AUTH_MODE=required`, `429` if a rate limit is exceeded.
+
+### 3.15 POST /callsigns/revocations — send a revocation
+
+Called by the CLI's `attest revoke` (TODO-023; design study §3.4). It receives a mosaic-free transfer the attestor sends to the station's address (a revocation) and announces it. A revocation can't be removed later and, unlike metadata, can't be overwritten.
+
+Subject to §1.1's authentication; the request signer is the attestor. The server checks all of the following and refuses anything else with `400`.
+
+1. A version 1 transfer whose network byte is the server's network, with a valid signature.
+2. No mosaics; the recipient is an address on the server's network, not the signer's own.
+3. The message strictly decodes as a revocation (`0x00` followed by the UTF-8 JSON `{"type":"symqsl-revoke-v1","network":"<testnet|mainnet>","callsign":"<canonical>","effectiveFrom":"<RFC 3339 UTC to the second>"}`), with `network` the server's network.
+4. When the request signature was verified, its signer is the transfer's signer.
+5. Fee and deadline as in §3.10 item 6.
+
+`effectiveFrom` never reaches back more than 30 days before the revocation's confirmation (an earlier value counts as 30 days before; the CLI applies this). Budgets are shared with §3.10.
+
+**Request body**: `{ "signedRevocationPayload": { "payload": "<hex signed transaction>" } }`
+
+**Response (202 Accepted)**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationAddress": "<48 hex digits>", "callsign": "JA1ABC", "state": "announced" }`
+
+**Errors**: as in §3.14.
+
+### 3.16 GET /callsigns/attestations?station=&attestor= — list attestations and revocations
+
+Called by the CLI to find one attestor's attestations of and revocations to one station (TODO-023; by `create --to-callsign`, `approve`, `get` and `attest check`, only when the user trusts attestors via `attestors add`). `station` and `attestor` are public keys (64 hex digits). The server reads one page (100 entries) each of the node's confirmed transactions:
+
+- the attestor's embedded account metadata transactions written to the station's address; each aggregate is then fetched (at most 10) and only the fields needed to rebuild it are returned. The node's search can't filter by station, so this reads the attestor's newest 100 entries (for all stations): for an attestor of many stations, older attestations may not be seen (`attestationsTruncated` is then `true`, and the CLI shows that attestor as not checked);
+- the attestor's top-level transfers to the station's address whose message starts like a revocation (`0x00` followed by `{"type":"symqsl-revoke-v1"`) — revocation candidates; ordinary transfers such as XYM payments are left out. If a candidate is malformed, `revocationsTruncated` is `true`.
+
+No authentication. It uses §3.11's budgets (the per-source `RATE_LIMIT_FREE_PER_MINUTE` and the server-wide `CALLSIGN_LOOKUP_PER_MINUTE`); one call costs up to 12 Symbol node requests.
+
+**Response (200 OK)**
+
+```json
+{
+  "attestations": [
+    { "hash": "...", "height": "3910058", "timestamp": "127979221418", "signerPublicKey": "<attestor>", "signature": "...",
+      "maxFee": "20000", "deadline": "...", "cosignatures": [ { "version": "0", "signerPublicKey": "<station>", "signature": "..." } ],
+      "value": "007B22...7D" }
+  ],
+  "attestationsTruncated": false,
+  "revocations": [
+    { "hash": "...", "height": "...", "timestamp": "...", "signerPublicKey": "<attestor>", "signature": "...", "maxFee": "...", "deadline": "...", "message": "007B22...7D" }
+  ],
+  "revocationsTruncated": false
+}
+```
+
+`timestamp` is the network time of the confirming block. **The server chooses what is listed**, so the CLI rebuilds each entry in the one allowed shape, checks its hash, and uses it only if the attestor's signature and the station's cosignature (for a revocation, the attestor's signature) verify locally. Attestations can't be forged, but a server can hide attestations or revocations (design study §3.8; the first-stage residual risk accepted in decision D2). If the revocation list is incomplete (`revocationsTruncated`), the CLI treats nothing from that attestor as attested.
+
+**Errors**: `400` if a public key is malformed, `429` if a rate limit is exceeded.
 
 ## 4. Error responses
 

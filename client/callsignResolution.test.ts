@@ -170,6 +170,25 @@ describe('decideRecipient', () => {
     return decision.message;
   };
 
+  it('uses exactly one attested claim without asking, even among unattested ones (TODO-023)', () => {
+    expect(
+      decideRecipient({ ...base, claims: [claimA, claimB], attested: [claimB.publicKey], interactive: false }),
+    ).toEqual({ kind: 'attested', claim: claimB, unattestedOthers: 1 });
+  });
+
+  it('refuses several attested claims, or one when the list or its checks were incomplete', () => {
+    const both = [claimA.publicKey, claimB.publicKey];
+    expect(refusal({ ...base, claims: [claimA, claimB], attested: both })).toContain('more than one account');
+    expect(refusal({ ...base, truncated: true, attested: [claimA.publicKey] })).toContain('incomplete');
+    expect(refusal({ ...base, attested: [claimA.publicKey], attestationsIncomplete: true })).toContain('incomplete');
+  });
+
+  it('never lets an attestation replace a key accepted before (TOFU)', () => {
+    expect(refusal({ ...base, attested: [claimA.publicKey], previousPublicKey: claimB.publicKey })).toContain(
+      'attested for a DIFFERENT key',
+    );
+  });
+
   it('accepts a single claim as unverified, asking unless --accept-unverified was given', () => {
     expect(decideRecipient(base)).toEqual({ kind: 'unverified', claim: claimA, seenBefore: false, consent: 'ask' });
     expect(decideRecipient({ ...base, acceptUnverified: true, interactive: false })).toEqual({

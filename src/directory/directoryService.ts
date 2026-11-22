@@ -191,17 +191,18 @@ export function assertCallsignClaimShape(
 }
 
 /** The rest of {@link assertCallsignClaimSubmission}: the fee and deadline, against fresh node data. */
-export function assertClaimFeeAndDeadline(
-  checked: ShapeCheckedCallsignClaim,
+export function assertClaimFeeAndDeadline<T = ValidatedCallsignClaim>(
+  checked: { claim: T; fee: bigint; size: number; deadline: bigint },
   context: ClaimTimingContext,
-): ValidatedCallsignClaim {
+  field = 'signedClaimPayload',
+): T {
   if (checked.fee < BigInt(checked.size) * context.minFeeMultiplier) {
-    throw new InvalidCallsignClaimError('signedClaimPayload fee is below the network minimum for its size');
+    throw new InvalidCallsignClaimError(`${field} fee is below the network minimum for its size`);
   }
   const now = context.networkTimeMs;
   if (checked.deadline <= now || checked.deadline > now + context.maxTransactionLifetimeMs) {
     throw new InvalidCallsignClaimError(
-      'signedClaimPayload deadline is in the past or beyond the network maximum ahead of network time (check the client clock)',
+      `${field} deadline is in the past or beyond the network maximum ahead of network time (check the client clock)`,
     );
   }
   return checked.claim;

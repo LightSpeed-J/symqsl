@@ -595,10 +595,14 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
 
   if (status.group === 'confirmed') {
     const confirmed = await getConfirmedTransaction(aggregateTransactionHash);
+    // The confirming block's network timestamp, for judging callsign attestations at that moment
+    // (TODO-023); left out unless it is a plain decimal.
+    const timestamp = (confirmed.meta as { timestamp?: unknown } | undefined)?.timestamp;
     return {
       aggregateTransactionHash,
       state: 'approved',
       confirmedAtHeight: status.height,
+      ...(typeof timestamp === 'string' && /^\d{1,20}$/.test(timestamp) ? { confirmedAtTimestamp: timestamp } : {}),
       ...extractConfirmedQslCard(confirmed, aggregateTransactionHash),
     };
   }

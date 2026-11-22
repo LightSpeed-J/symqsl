@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.14.1 |
+| バージョン | 0.15.0 |
 | 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
@@ -19,7 +19,7 @@
 
 ### 1.1 認証
 
-`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims` へのリクエストは、クライアントが自身のSYMBOLアカウント鍵（QSLトランザクション署名に使うものと同じ鍵。鍵の分離はしない）で署名した以下のヘッダーを送る。サーバーの`AUTH_MODE`環境変数（既定`observation`）が段階的導入のどのフェーズかを決める（詳細は[アーキテクチャ設計書 7.2節](../architecture/architecture.md#72-認証方式)を参照）: `observation`（既定値）では検証結果をログ出力するのみで、ヘッダーを付けないリクエストも通る。`required`に切り替えると、ヘッダーの欠落・不正は401で拒否される。`GET /qsl/:hash`・`GET /network/params`・`GET /callsigns/:callsign`等のGET系はいずれのフェーズでも認証不要。
+`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations` へのリクエストは、クライアントが自身のSYMBOLアカウント鍵（QSLトランザクション署名に使うものと同じ鍵。鍵の分離はしない）で署名した以下のヘッダーを送る。サーバーの`AUTH_MODE`環境変数（既定`observation`）が段階的導入のどのフェーズかを決める（詳細は[アーキテクチャ設計書 7.2節](../architecture/architecture.md#72-認証方式)を参照）: `observation`（既定値）では検証結果をログ出力するのみで、ヘッダーを付けないリクエストも通る。`required`に切り替えると、ヘッダーの欠落・不正は401で拒否される。`GET /qsl/:hash`・`GET /network/params`・`GET /callsigns/:callsign`等のGET系はいずれのフェーズでも認証不要。
 
 **リクエストヘッダー**
 
@@ -50,7 +50,7 @@ Signature: sig1=:<base64署名>:
 **署名付きのリクエストのレート制限**: これらのエンドポイントへのリクエストは、次の2つの枠を消費する。どちらかを超えると`429`を返す。
 
 - 接続元IP単位の枠（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`、既定10回/分）。上記の検証より先に、すべてのリクエストが消費する（`AUTH_MODE=required`で`401`になるリクエストも、この枠を消費する）。新しい署名の鍵は費用をかけずに作れるため、署名者単位の枠だけでは1つの接続元からの量を抑えられないためである。また、署名の不正なリクエストも、検証の処理の前に量を抑えるためである。
-- 署名者単位の枠（`RATE_LIMIT_FREE_PER_MINUTE`、既定30回/分。署名が検証できなかったリクエストは接続元IP単位）。上記の検証の後に消費する（`AUTH_MODE=required`では検証に通ったものだけ、`observation`ではすべて）。3つのエンドポイントで共有する。
+- 署名者単位の枠（`RATE_LIMIT_FREE_PER_MINUTE`、既定30回/分。署名が検証できなかったリクエストは接続元IP単位）。上記の検証の後に消費する（`AUTH_MODE=required`では検証に通ったものだけ、`observation`ではすべて）。署名付きの5つのエンドポイントで共有する。
 
 **接続元IP単位の意味**: 本書の「接続元IP単位」「接続元IPあたり」の制限はすべて、接続元がIPv4ならそのアドレスを、IPv6ならアドレスの上位64ビット（/64のプレフィックス）を単位とする。IPv4射影アドレス（`::ffff:a.b.c.d`）はIPv4として扱う。IPv6では1つの利用者に/64のアドレス範囲がまるごと割り当てられることが多く、アドレス単位では、アドレスを替えるだけで枠を増やせるためである。リバースプロキシの配下では、`TRUST_PROXY`の設定で求めた接続元を使う（[技術者向けの文書 §2.3](../technical-guide/technical-guide.md#23-設定項目)）。
 
@@ -102,6 +102,9 @@ QSLカードの記録本体。CLIクライアントがトランザクション�
 | GET | `/callsigns/:callsign` | コールサインの自己申告の一覧（未検証。3.11節） |
 | GET | `/transactions/:hash/status` | トランザクションの状態（3.12節） |
 | GET | `/balances/:address` | アカウントの通貨の残高（3.13節） |
+| POST | `/callsigns/attestations` | 第三者による証明の送信（3.14節） |
+| POST | `/callsigns/revocations` | 証明の取り消しの送信（3.15節） |
+| GET | `/callsigns/attestations` | ある証明者による、ある局への証明と取り消しの一覧（3.16節） |
 | GET | `/`（および`/app.js`・`/display.js`・`/style.css`） | 閲覧用のWebページ（APIではない。`WEB_UI_ENABLED=false`で無効。TODO-031） |
 
 ### 3.1 GET /health
@@ -314,6 +317,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 | `aggregateTransactionHash` | string | 対象のトランザクションハッシュ |
 | `state` | `"awaiting_approval"` \| `"approved"` \| `"rejected_or_expired"` | カードの状態 |
 | `confirmedAtHeight` | string | 確定ブロック高（`state`が`approved`の場合のみ） |
+| `confirmedAtTimestamp` | string | 確定したブロックのネットワークの時刻（ネットワークの起点からのミリ秒。`state`が`approved`の場合のみ。証明をその時点で判断するため。TODO-023） |
 | `data` | [QslCardData](#2-データ定義-qslcarddata) | カードの記録内容（`state`が`approved`の場合のみ） |
 | `issuerPublicKey` | string | QSLカードに署名した（発行した）アカウントの公開鍵（64桁の16進数、大文字。`state`が`approved`の場合のみ） |
 | `approverPublicKey` | string | QSLカードにコサインした（承認した）アカウントの公開鍵（64桁の16進数、大文字。`state`が`approved`の場合のみ） |
@@ -337,6 +341,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
   "aggregateTransactionHash": "8F3A...E1",
   "state": "approved",
   "confirmedAtHeight": "1234567",
+  "confirmedAtTimestamp": "127979221418",
   "issuerPublicKey": "3B6A...DA29",
   "approverPublicKey": "9A49...6B24",
   "data": {
@@ -488,7 +493,7 @@ QSLカードの形でないものと、取得の間にプールから消えた�
 
 CLIクライアントの`claim`コマンドが呼び出す（TODO-049の第1段階。[設計検討書](../architecture/design-study-log-matching-and-directory.md) 3.3節、要求仕様書FR-7）。局が、自局のSYMBOLアカウントに自局のコールサインを書くトランザクション（自己申告）を、署名済みの形で受け取り、Symbolノードへアナウンスする。ハッシュロックは要らず、費用は手数料だけである。
 
-**自己申告は検証されていない**。誰でも任意のコールサインを申告できるため、自己申告はその局がそのコールサインの運用者であることを示さない。第三者による証明（設計検討書 3.4・3.5節）は今後の段階で扱う。
+**自己申告は検証されていない**。誰でも任意のコールサインを申告できるため、自己申告はその局がそのコールサインの運用者であることを示さない。利用者が信用する証明者による証明（3.14〜3.16節、設計検討書 3.4・3.5節）がある場合に限り、CLIは「証明済み」と扱う。
 
 1.1節の認証の対象である。サーバーは、アナウンスの前に次をすべて確かめ、満たさないものは`400`で拒否する（任意のトランザクションの中継に使われないようにするため）。
 
@@ -585,6 +590,78 @@ CLIクライアントの`create`と`claim`が、署名したトランザクシ�
 
 **エラー**: アドレスの形式が不正な場合は`400`、レート制限を超えた場合は`429`、ノードが応答しないか想定外の応答を返した場合は`502`（固定の文で、ノードのエラーの本文は返さない）。
 
+### 3.14 POST /callsigns/attestations — 第三者による証明の送信
+
+CLIクライアントの`attest cosign`が呼び出す（TODO-023。[設計検討書](../architecture/design-study-log-matching-and-directory.md) 3.4節、要求仕様書FR-7）。証明者（クラブ、アワードの運営者等）が組み立てて署名し、局が連署した証明を受け取り、Symbolノードへアナウンスする。証明は、証明者が局のアカウントに書くアカウントメタデータであり、局の連署（局自身の同意）が無いと記録できない。手数料は証明者が払う。
+
+1.1節の認証の対象であり、リクエストの署名者は連署した局である。サーバーは、アナウンスの前に次をすべて確かめ、満たさないものは`400`で拒否する（何が「証明済み」かは判断しない。それは、利用者が信用する証明者に照らして、CLIが手元で判断する〔3.16節〕）。
+
+1. バージョン3のアグリゲートコンプリートで、ネットワークのバイトが接続先のネットワークのものであり、証明者（アグリゲートの署名者）の署名が正しい。
+2. 埋め込みのトランザクションが、バージョン1のアカウントメタデータちょうど1本であり、その署名者が証明者で、記録先が証明者以外のアカウントである。
+3. 値が証明として厳格に復号できる（先頭の`0x00`に続くUTF-8のJSON `{"type":"symqsl-attestation-v1","network":"<testnet|mainnet>","callsign":"<正規形>","method":"<1〜64文字の表示できるASCII>","validUntil":"<秒までのRFC 3339のUTC。例: 2027-11-14T23:59:59Z>"}`。項目の順序・空白を含めてこの形のとおり）。`network`は接続先のネットワーク。
+4. メタデータのキーが`metadataGenerateKey("symqsl/attestation/v1:" + コールサイン + ":" + validUntil)`と一致し、新規の記録である（有効期限ごとに別のキーとし、更新はしない）。
+5. 連署がちょうど1つで、バージョン0、署名者のアドレスが記録先のアドレスであり、アグリゲートのハッシュへの署名が正しい。
+6. リクエストの署名が検証された場合は、その署名者が連署した局である。
+7. 手数料と期限は3.10節の6と同じ。
+
+確かめる順序と上限は3.10節と同じで、3.10節の申告と枠を共有する（`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_MINUTE`）。
+
+**リクエストボディ**: `{ "signedAttestationPayload": { "payload": "<16進数の、連署を含む署名済みトランザクション>" } }`
+
+**レスポンス（202 Accepted）**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationPublicKey": "...", "callsign": "JA1ABC", "validUntil": "2027-11-14T23:59:59Z", "state": "announced" }`
+
+**エラー**: 検証を満たさない場合は`400`、`AUTH_MODE=required`で認証に失敗した場合は`401`、レート制限を超えた場合は`429`。
+
+### 3.15 POST /callsigns/revocations — 証明の取り消しの送信
+
+CLIクライアントの`attest revoke`が呼び出す（TODO-023。設計検討書 3.4節）。証明者が、局のアドレスに宛てて送る、モザイクの無い転送（取り消し）を受け取り、アナウンスする。取り消しは後から消せず、メタデータのように上書きされない。
+
+1.1節の認証の対象であり、リクエストの署名者は証明者である。サーバーは次をすべて確かめ、満たさないものは`400`で拒否する。
+
+1. バージョン1の転送で、ネットワークのバイトが接続先のネットワークのものであり、署名が正しい。
+2. モザイクが無く、宛先が接続先のネットワークのアドレスで、署名者自身ではない。
+3. メッセージが取り消しとして厳格に復号できる（`0x00`に続くUTF-8のJSON `{"type":"symqsl-revoke-v1","network":"<testnet|mainnet>","callsign":"<正規形>","effectiveFrom":"<秒までのRFC 3339のUTC>"}`）。`network`は接続先のネットワーク。
+4. リクエストの署名が検証された場合は、その署名者が転送の署名者である。
+5. 手数料と期限は3.10節の6と同じ。
+
+`effectiveFrom`は、確定の時刻から30日より前には遡らない（遡った値は、確定の時刻の30日前とみなす。判断はCLIが行う）。枠は3.10節と共有する。
+
+**リクエストボディ**: `{ "signedRevocationPayload": { "payload": "<16進数の署名済みトランザクション>" } }`
+
+**レスポンス（202 Accepted）**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationAddress": "<48桁の16進数>", "callsign": "JA1ABC", "state": "announced" }`
+
+**エラー**: 3.14節と同じ。
+
+### 3.16 GET /callsigns/attestations?station=&attestor= — 証明と取り消しの一覧
+
+CLIクライアントが、ある証明者による、ある局への証明と取り消しを調べるために呼び出す（TODO-023。`create --to-callsign`・`approve`・`get`・`attest check`。いずれも、利用者が信用する証明者〔`attestors add`〕がある場合だけ）。`station`と`attestor`は公開鍵（16進数64桁）。サーバーは、ノードの確定済みのトランザクションを次の2つの1ページ（100件）ずつ調べる。
+
+- 証明者が署名した、埋め込みのアカウントメタデータのうち、記録先が局のアドレスのもの。そのアグリゲートを1件ずつ取得し（最大10件）、組み立て直しに要る項目だけを返す。ノードの検索は局で絞り込めないため、読むのは証明者の最新の100件（全ての局について）であり、多数の局を証明している証明者では、古い証明が見えないことがある（その場合は`attestationsTruncated`が`true`になり、CLIはその証明者を「確かめられなかった」と表示する）。
+- 証明者から局のアドレスへの、最上位の転送のうち、メッセージが取り消しの形（`0x00`に続く`{"type":"symqsl-revoke-v1"`）で始まるもの（取り消しの候補。XYMの送付などの普通の転送は除く）。形の合わない候補があれば、`revocationsTruncated`を`true`にする。
+
+認証は不要とする。3.11節と同じ枠（接続元IP単位の`RATE_LIMIT_FREE_PER_MINUTE`と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`）を使う。1回でSymbolノードに最大12回問い合わせる。
+
+**レスポンス（200 OK）**
+
+```json
+{
+  "attestations": [
+    { "hash": "...", "height": "3910058", "timestamp": "127979221418", "signerPublicKey": "<証明者>", "signature": "...",
+      "maxFee": "20000", "deadline": "...", "cosignatures": [ { "version": "0", "signerPublicKey": "<局>", "signature": "..." } ],
+      "value": "007B22...7D" }
+  ],
+  "attestationsTruncated": false,
+  "revocations": [
+    { "hash": "...", "height": "...", "timestamp": "...", "signerPublicKey": "<証明者>", "signature": "...", "maxFee": "...", "deadline": "...", "message": "007B22...7D" }
+  ],
+  "revocationsTruncated": false
+}
+```
+
+`timestamp`は確定したブロックのネットワークの時刻である。**一覧の中身はサーバーが選ぶ**ため、CLIは各要素を、許された唯一の形で組み立て直してハッシュを照合し、証明者の署名と局の連署（取り消しは証明者の署名）を手元で検証したものだけを使う。偽の証明は作れないが、サーバーは証明・取り消しを隠すことができる（設計検討書 3.8節。判断事項D2で受け入れた第1段階の残るリスク）。取り消しの一覧が不完全（`revocationsTruncated`）な場合、CLIはその証明者による証明を「証明済み」としない。
+
+**エラー**: 公開鍵の形式が不正な場合は`400`、レート制限を超えた場合は`429`。
+
 ## 4. エラー応答
 
 すべてのエンドポイントで、エラー時は以下の形式でJSONを返す。
@@ -603,7 +680,7 @@ CLIクライアントの`create`と`claim`が、署名したトランザクシ�
 | 410 | `POST /accounts/:challengeId/confirm`で、チャレンジが有効期限切れの場合（3.7節） |
 | 413 | リクエスト本文が上限（20KB）を超えた場合 |
 | 415 | JSONのリクエスト本文が圧縮されている場合（`identity`以外の`Content-Encoding`が付いている。1章参照）、またはcharsetがUTF-8以外の場合 |
-| 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`RATE_LIMIT_FREE_PER_MINUTE`（他とは別の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`。`POST /callsigns/claims`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE` |
+| 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`RATE_LIMIT_FREE_PER_MINUTE`（他とは別の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`。`POST /callsigns/claims`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE` |
 | 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー。`POST /qsl`で、ハッシュロックのアナウンス後の中継に失敗した場合も`502`を返す。メッセージは次のいずれかで、再送の可否を示す（3.3節）: ハッシュロックの確定を確認できなかった（確定後に再送）、アグリゲートのアナウンスが一時的な失敗で終わった（再送）、ノードがハッシュロックの失敗を報告した（一度も確定していなければ何もロックされていない）、ノードまたは前段のプロキシがアグリゲートを拒否した（このサーバーでの再送は見込みが低く、別のサーバーなら成功しうる） |
 | 503 | `GET /qsl/pending`で、同時に処理する呼び出しが上限（サーバー全体で4件、接続元IPあたり1件）に達している場合（`Retry-After: 10`、3.9節）。または`POST /qsl`で、ハッシュロックの確定待ちをしているリクエストの数が、サーバー全体の上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）、署名者あたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`、既定2）、または接続元IPあたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`、既定2）に達している場合。`Retry-After: 30`ヘッダーを付ける（3.3節） |
 
@@ -677,3 +754,4 @@ sequenceDiagram
 | 0.13.3 | 2026-11-22 | 2章・3.4節: 承認できるカードの条件に、必須項目が空でないことを追加（TODO-035 (7)） |
 | 0.14.0 | 2026-11-22 | 3.12節`GET /transactions/:hash/status`と3.13節`GET /balances/:address`を追加（TODO-058）。CLIの`claim`は確定または拒否まで状態を追い、`create`・`claim`は送る前に残高を確かめる |
 | 0.14.1 | 2026-11-22 | 3.3節: サーバー全体の上限の公平な配分（TODO-062）と、残るリスクを書き換え |
+| 0.15.0 | 2026-11-22 | 3.14〜3.16節（第三者による証明の送信・取り消しの送信・証明と取り消しの一覧、TODO-023）を追加。3.5節に`confirmedAtTimestamp`を追加。3.10節の自己申告の注記を更新 |

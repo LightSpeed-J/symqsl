@@ -19,6 +19,7 @@
     "../src/qsl/types.ts",
     "../src/http/signatureBase.ts",
     "../src/http/contentDigest.ts",
-    "../src/directory/callsign.ts"
+    "../src/directory/callsign.ts",
+    "../src/directory/attestation.ts"
   ]
 }
