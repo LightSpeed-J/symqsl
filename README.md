@@ -6,7 +6,7 @@ A REST API service that uses the SYMBOL blockchain to create, approve, store, an
 
 A QSL card's lifecycle (create → approve → store → reference) maps directly onto a SYMBOL aggregate bonded transaction: a transaction that settles only once it carries both the issuing station's signature and the contacted station's cosignature. See the [project documents](docs/README.md) for the full design.
 
-> **Language note:** the formal project documents under `docs/` are written in Japanese and are the source of truth. English translations currently exist for this README, the [requirements specification](docs/requirements/requirements.en.md), the [API specification (external design)](docs/external-design/external-design.en.md) and the [end-user guide](docs/user-guide/user-guide.en.md); where a translation and the Japanese original disagree, the Japanese original wins.
+> **Language note:** the formal project documents under `docs/` are written in Japanese and are the source of truth. English translations currently exist for this README, the [requirements specification](docs/requirements/requirements.en.md), the [API specification (external design)](docs/external-design/external-design.en.md), the [technical guide](docs/technical-guide/technical-guide.en.md), the [end-user guide](docs/user-guide/user-guide.en.md) and the [card verification procedure for award managers](docs/user-guide/verification-procedure.en.md); where a translation and the Japanese original disagree, the Japanese original wins.
 
 **Before you start (current limitations and plans):** each card must be approved by the contacted station within about 47 hours of creation. Otherwise it expires and the issuer's bond, usually 10 XYM (test XYM on the default testnet), is forfeited. This limit comes from the SYMBOL network (bonded transactions live at most 48 hours), and symqsl cannot extend it. There is no reject, cancel or extend operation and no notification. The issuer must send the card ID to the contacted station themselves (`create` prints a request ready to send), and that station needs the symqsl CLI and a symqsl server on the same network (see "Asked to approve a card?" below; it can run one on its own computer). Planned, not yet implemented, no date: a log-matching workflow (FR-6) where each station records its own log and the other station confirms it by matching, with no bond and no deadline. It will be added beside the current card, and cards created now stay valid. symqsl confirmations do not earn LoTW/DXCC award credit.
 
@@ -160,8 +160,9 @@ See the project documents under [`docs/`](docs/README.md) for the detailed speci
 | [Architecture](docs/architecture/architecture.md) | System structure, deployment, network requirements |
 | [External design](docs/external-design/external-design.md) ([English](docs/external-design/external-design.en.md)) | API specification (interface specification) |
 | [Internal design](docs/internal-design/internal-design.md) | Internal software design |
-| [Technical guide](docs/technical-guide/technical-guide.md) | Installation, deployment, and operations guide |
+| [Technical guide](docs/technical-guide/technical-guide.md) ([English](docs/technical-guide/technical-guide.en.md)) | Installation, deployment, and operations guide |
 | [User guide](docs/user-guide/user-guide.md) ([English](docs/user-guide/user-guide.en.md)) | Preparation and usage for end users |
+| [Verifying a QSL card](docs/user-guide/verification-procedure.md) ([English](docs/user-guide/verification-procedure.en.md)) | How award managers and QSL managers can check a card is genuine themselves |
 
 Ongoing tasks are tracked separately from the project documents, in [`todo/`](todo/TODO.md).
 

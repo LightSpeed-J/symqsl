@@ -153,8 +153,9 @@ npm run client -- register
 | [アーキテクチャ設計書](docs/architecture/architecture.md) | システム構成・デプロイ方法・ネットワーク要件 |
 | [外部設計書](docs/external-design/external-design.md)（[英語版](docs/external-design/external-design.en.md)） | API仕様（インタフェース仕様） |
 | [内部設計書](docs/internal-design/internal-design.md) | ソフトウェア内部設計 |
-| [技術者向けの文書](docs/technical-guide/technical-guide.md) | 導入・デプロイ・運用ガイド |
+| [技術者向けの文書](docs/technical-guide/technical-guide.md)（[英語版](docs/technical-guide/technical-guide.en.md)） | 導入・デプロイ・運用ガイド |
 | [エンドユーザ向けの文書](docs/user-guide/user-guide.md)（[英語版](docs/user-guide/user-guide.en.md)） | 利用者向けの事前準備・操作説明 |
+| [QSLカードの検証手順](docs/user-guide/verification-procedure.md)（[英語版](docs/user-guide/verification-procedure.en.md)） | アワードの運営者・QSLマネージャーが、カードの真正性を自分で確かめる手順 |
 
 進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
 

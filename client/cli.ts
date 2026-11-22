@@ -888,13 +888,11 @@ async function pendingDeadline(
   serverUrl: string,
   aggregateTransactionHash: string,
   network: SymbolNetwork,
+  params: Awaited<ReturnType<typeof getNetworkParams>>,
 ): Promise<{ readonly utc: string } | { readonly reason: string }> {
   try {
-    const [params, pending] = await Promise.all([
-      getNetworkParams(serverUrl),
-      getPendingQslCard(serverUrl, aggregateTransactionHash),
-    ]);
-    // Inside the try too: the server's JSON is unchecked, and a body such as `null` must not crash get.
+    const pending = await getPendingQslCard(serverUrl, aggregateTransactionHash);
+    // Inside the try too: the server's pending JSON is unchecked, and a body such as `null` must not crash get.
     return pendingDeadlineUtc(params.network, network, pending.deadline, (timestamp) =>
       networkTimestampToIso(getFacade(network), timestamp),
     );
@@ -1187,6 +1185,10 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
     throw new Error(`--format must be "json" or "adif" (got "${format}")`);
   }
   const network = selectNetwork(flags);
+  // A card is only evidence on the network the reader accepts: never report a testnet card while the
+  // reader asked about mainnet (verification procedure §3.1, qa-critic TODO-044).
+  const params = await getNetworkParams(serverUrl);
+  assertServerNetwork(params, network);
 
   const card = await getQslCard(serverUrl, aggregateTransactionHash);
   // create names the file after the uppercase hash (symbol-sdk's Hash256.toString()).
@@ -1207,7 +1209,7 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
     }
     // The rule is "the deadline decides" (user guide §6), so show it while the card is pending
     // (TODO-060). Best-effort and as the server reports it; failing to read it never fails `get`.
-    const deadline = await pendingDeadline(serverUrl, aggregateTransactionHash, network);
+    const deadline = await pendingDeadline(serverUrl, aggregateTransactionHash, network, params);
     const shown = 'utc' in deadline ? { ...card, serverReportedApprovalDeadlineUtc: deadline.utc } : card;
     console.log(displaySafe(JSON.stringify(shown, null, 2)));
     report(
