@@ -92,13 +92,13 @@ describe('checkNetworkParams', () => {
 
   it('refuses a server whose node is on a different network than the user chose', () => {
     expect(() => checkNetworkParams({ ...TYPICAL_PARAMS, network: 'mainnet' }, DEFAULT_SPENDING_LIMITS)).toThrow(
-      'on mainnet, but this command is for testnet',
+      'on "mainnet", but this command is for testnet',
     );
     expect(() =>
       checkNetworkParams({ ...TYPICAL_PARAMS, network: 'testnet' }, DEFAULT_SPENDING_LIMITS, 'mainnet'),
-    ).toThrow('on testnet, but this command is for mainnet');
+    ).toThrow('on "testnet", but this command is for mainnet');
     // A server predating the field was testnet-only: fine for testnet, never taken as mainnet.
-    expect(() => checkNetworkParams(TYPICAL_PARAMS, DEFAULT_SPENDING_LIMITS, 'mainnet')).toThrow('on testnet');
+    expect(() => checkNetworkParams(TYPICAL_PARAMS, DEFAULT_SPENDING_LIMITS, 'mainnet')).toThrow('on "testnet"');
     expect(
       checkNetworkParams({ ...TYPICAL_PARAMS, network: 'mainnet' }, DEFAULT_SPENDING_LIMITS, 'mainnet').feeMultiplier,
     ).toBe(100n);

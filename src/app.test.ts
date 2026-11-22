@@ -56,6 +56,19 @@ function buildValidSignatureHeaders(method: string, path: string, body: string):
   };
 }
 
+/**
+ * A relay stub's controls: the stub calls `entered()` and then waits for `held`. `reachedRelay`
+ * resolves once a request is inside the relay (holding its slots), so a test sends its second
+ * request only then — no fixed sleep for a slow CI machine to race (TODO-035 (3)).
+ */
+function relayGate() {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let entered!: () => void;
+  const reachedRelay = new Promise<void>((resolve) => (entered = resolve));
+  return { held, release, entered, reachedRelay };
+}
+
 describe('createApp request body size limit', () => {
   let server: Server | undefined;
 
@@ -390,12 +403,12 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
   });
 
   it('answers 409 to a replay of an in-flight submission, and frees the hash lock once the first settles', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { held, release, entered, reachedRelay } = relayGate();
     const { body, submissionContextProvider } = buildQslSubmission();
     const started = await startServer({
       submissionContextProvider,
       relayQslCard: async (input) => {
+        entered();
         await held;
         return {
           aggregateTransactionHash: input.aggregateTransactionHash,
@@ -407,7 +420,7 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
     const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 
     const first = fetch(`${started.baseUrl}/qsl`, init);
-    await new Promise((resolve) => setTimeout(resolve, 100)); // let the first request reach the relay
+    await reachedRelay;
     const replay = await fetch(`${started.baseUrl}/qsl`, init);
     expect(replay.status).toBe(409);
 
@@ -418,8 +431,7 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
   });
 
   it('answers 503 once one signer holds its per-signer share, while the total cap still has room', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { held, release, entered, reachedRelay } = relayGate();
     const first = buildQslSubmission();
     // Same signer, different card: a distinct hash lock, so it is not a 409 duplicate.
     const second = buildQslSubmission('1'.repeat(64), '2026-09-12T11:00:00Z');
@@ -427,6 +439,7 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
       maxConcurrentQslCreationsPerSigner: 1,
       submissionContextProvider: first.submissionContextProvider,
       relayQslCard: async (input) => {
+        entered();
         await held;
         return {
           aggregateTransactionHash: input.aggregateTransactionHash,
@@ -443,7 +456,7 @@ describe('createApp POST /qsl submission checks (TODO-015)', () => {
       });
 
     const holding = post(first.body);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await reachedRelay;
     const blocked = await post(second.body);
     expect(blocked.status).toBe(503);
 
@@ -538,14 +551,14 @@ describe('createApp limits that a free new signing key cannot escape (G6 review 
   });
 
   it('answers 503 once one source IP holds its share of relays, even for a different signer', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { held, release, entered, reachedRelay } = relayGate();
     const first = buildQslSubmission();
     const other = buildQslSubmission('3'.repeat(64));
     const baseUrl = await start({
       maxConcurrentQslCreationsPerIp: 1,
       submissionContextProvider: first.submissionContextProvider,
       relayQslCard: async (input) => {
+        entered();
         await held;
         return {
           aggregateTransactionHash: input.aggregateTransactionHash,
@@ -554,7 +567,7 @@ describe('createApp limits that a free new signing key cannot escape (G6 review 
       },
     });
     const holding = postJson(`${baseUrl}/qsl`, first.body);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await reachedRelay;
     const blocked = await postJson(`${baseUrl}/qsl`, other.body);
     expect(blocked.status).toBe(503);
     release();

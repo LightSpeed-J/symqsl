@@ -78,7 +78,7 @@ const KNOWN_FIELDS = new Set<string>([...REQUIRED_STRING_FIELDS, ...OPTIONAL_STR
  * Strict decoding for the moment a card is about to be *approved*: the result is exactly what the
  * bytes mean to any reader, or an error. On top of {@link decodeQslMessage} it requires valid UTF-8
  * (no silent U+FFFD), no BOM, the {@link isQslCardData} shape with no unknown fields, printable
- * ASCII outside `comment`, and that re-encoding reproduces the bytes exactly — which also rules out
+ * ASCII outside `comment`, non-blank required fields, and that re-encoding reproduces the bytes exactly — which also rules out
  * duplicate keys (parsers disagree on which one wins) and any whitespace/formatting variance
  * (security-critic finding, TODO-032 round 1, Medium).
  */
@@ -87,7 +87,13 @@ export function decodeQslMessageStrict(bytes: Uint8Array): QslCardData {
     throw new Error('QSL message must start with the plain-text marker byte 0x00');
   }
   const json = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(1));
-  const parsed: unknown = JSON.parse(json);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    // Not the parser's message: it quotes the issuer's bytes, newlines included (TODO-035 (5)).
+    throw new Error('QSL message is not valid JSON');
+  }
   if (!isQslCardData(parsed)) {
     throw new Error('QSL message lacks required QSL card fields or has non-string fields');
   }
@@ -97,6 +103,11 @@ export function decodeQslMessageStrict(bytes: Uint8Array): QslCardData {
     if (field !== 'comment' && !PRINTABLE_ASCII.test(value ?? '')) {
       throw new Error(`QSL message field "${field}" must be printable ASCII`);
     }
+  }
+  // A required field left empty (or blank) identifies nothing; the approver could only guess what
+  // the card confirms (TODO-035 (7)).
+  for (const field of REQUIRED_STRING_FIELDS) {
+    if (parsed[field].trim() === '') throw new Error(`QSL message field "${field}" must not be empty`);
   }
   const reencoded = encodeQslMessage(parsed);
   if (reencoded.length !== bytes.length || reencoded.some((byte, index) => byte !== bytes[index])) {

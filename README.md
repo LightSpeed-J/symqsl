@@ -57,7 +57,7 @@ In a second terminal, in the same folder, run the command from the request:
 npm run client -- approve <card ID from the request>
 ```
 
-- The local server can be reached from other devices on your network (it holds no keys). Stop it with Ctrl-C once you have approved.
+- By default the local server accepts connections from this computer only (it holds no keys). Stop it with Ctrl-C once you have approved.
 - If the command in the request has `--server`, it uses the issuer's server, and you can skip `npm run dev`.
 - If the request is for mainnet (it has `--network mainnet`), your server must point at a mainnet node (`SYMBOL_NODE_URL` in `.env`; mainnet is experimental).
 - `approve` first asks for your private key with a masked prompt (or, if `COSIGNER_PRIVATE_KEY` is set, uses it and says so). It then checks that the card is exactly a QSL card addressed to that key's account, shows the QSO and the issuer's account, and asks whether to approve. Nothing is signed or sent until you answer `y`.

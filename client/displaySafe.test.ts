@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displaySafe } from './displaySafe.js';
+import { displaySafe, displaySafeLine, quoted } from './displaySafe.js';
 
 describe('displaySafe', () => {
   it('escapes bidi overrides and other invisible format characters', () => {
@@ -29,5 +29,31 @@ describe('displaySafe', () => {
     const shown = displaySafe(JSON.stringify(value, null, 2));
     expect(shown).not.toMatch(/[\u202E\u{E0000}-\u{E007F}]/u);
     expect(JSON.parse(shown)).toEqual(value);
+  });
+});
+
+describe('displaySafeLine', () => {
+  it('escapes newlines as well as the characters displaySafe escapes', () => {
+    expect(displaySafeLine('bad\nAPPROVED\u202E', 100)).toBe('bad\\nAPPROVED\\u202e');
+  });
+
+  it('cuts long text short and says how many characters were left out', () => {
+    expect(displaySafeLine('a'.repeat(15), 10)).toBe(`${'a'.repeat(10)}… (5 more characters not shown)`);
+  });
+
+  it('never splits a surrogate pair when cutting, and counts it as one character', () => {
+    expect(displaySafeLine(`${'a'.repeat(9)}😀b`, 10)).toBe(`${'a'.repeat(9)}… (2 more characters not shown)`);
+  });
+
+  it('leaves short text without newlines as it is', () => {
+    expect(displaySafeLine('symqsl GET /qsl/x failed (404)', 100)).toBe('symqsl GET /qsl/x failed (404)');
+  });
+});
+
+describe('quoted', () => {
+  it('quotes a server value on one line', () => {
+    expect(quoted('testnet\nApproved.')).toBe('"testnet\\nApproved."');
+    expect(quoted(undefined)).toBe('undefined');
+    expect(quoted('x'.repeat(300))).toContain('more characters not shown');
   });
 });

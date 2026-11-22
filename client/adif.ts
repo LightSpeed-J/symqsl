@@ -1,4 +1,5 @@
 import type { QslCardData } from '../src/qsl/types.js';
+import { quoted } from './displaySafe.js';
 
 /** One ADIF record's fields, keyed by their (upper-cased) ADIF field name. */
 export type AdifRecord = Record<string, string>;
@@ -100,7 +101,7 @@ function adifDateTimeToIso(qsoDate: string, timeOn: string): string {
 function isoToAdifDateTime(qsoDateTimeUtc: string): { qsoDate: string; timeOn: string } {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(qsoDateTimeUtc);
   if (!match) {
-    throw new Error(`qsoDateTimeUtc is not a recognizable ISO 8601 UTC timestamp: ${qsoDateTimeUtc}`);
+    throw new Error(`qsoDateTimeUtc is not a recognizable ISO 8601 UTC timestamp: ${quoted(qsoDateTimeUtc)}`);
   }
   const [, year, month, day, hour, minute, second] = match;
   return { qsoDate: `${year}${month}${day}`, timeOn: `${hour}${minute}${second}` };

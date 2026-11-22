@@ -1,19 +1,24 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+import {
+  assertAuthMode,
+  envValueOr,
+  parseBoolean,
+  parsePositiveBlocks,
+  parsePort,
+  parsePositiveInteger,
+  parseXymAmount,
+} from './envParsers.js';
 
-function envOr<T>(name: string, fallback: T): string | T {
-  const value = process.env[name];
-  return value === undefined || value === '' ? fallback : value;
-}
+// Tests must not depend on a developer's local .env (e.g. AUTH_MODE=required turned 11 route tests
+// into 401s, TODO-056): under vitest only the real environment and the defaults below apply.
+if (process.env.VITEST === undefined) dotenv.config();
 
-/** For settings where a typo must fail fast rather than silently disable a safety limit (`Number('ten')` is NaN). */
-function positiveIntegerEnv(name: string, fallback: number): number {
-  const raw = envOr(name, String(fallback));
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer (got "${raw}")`);
-  }
-  return value;
-}
+const envOr = <T>(name: string, fallback: T): string | T => envValueOr(process.env, name, fallback);
+const positiveIntegerEnv = (name: string, fallback: number) =>
+  parsePositiveInteger(name, envOr(name, String(fallback)));
+const xymAmountEnv = (name: string, fallback: string) => parseXymAmount(name, envOr(name, fallback));
+const positiveBlocksEnv = (name: string, fallback: string) => parsePositiveBlocks(name, envOr(name, fallback));
+const booleanEnv = (name: string, fallback: boolean) => parseBoolean(name, envOr(name, String(fallback)));
 
 function trustProxyEnv(): string | number | undefined {
   const raw = envOr('TRUST_PROXY', undefined);
@@ -21,28 +26,14 @@ function trustProxyEnv(): string | number | undefined {
   return /^\d+$/.test(raw) ? Number(raw) : raw;
 }
 
-/** Exactly "true" or "false" (any case): a typo such as "0" or "no" must not silently leave a feature on. */
-function booleanEnv(name: string, fallback: boolean): boolean {
-  const raw = envOr(name, String(fallback));
-  const normalized = raw.toLowerCase();
-  if (normalized !== 'true' && normalized !== 'false') {
-    throw new Error(`${name} must be "true" or "false" (got "${raw}")`);
-  }
-  return normalized === 'true';
-}
-
-function assertAuthMode(value: string): 'observation' | 'required' {
-  if (value !== 'observation' && value !== 'required') {
-    throw new Error(`AUTH_MODE must be "observation" or "required" (got "${value}")`);
-  }
-  return value;
-}
-
 export const config = {
-  port: Number(envOr('PORT', 3000)),
+  port: parsePort('PORT', envOr('PORT', '3000')),
+  // Listening address. Defaults to this machine only (TODO-061): a station running a local server
+  // just to approve a card should not offer it to its whole network. The Docker image sets 0.0.0.0.
+  host: envOr('HOST', '127.0.0.1'),
   symbolNodeUrl: envOr('SYMBOL_NODE_URL', 'https://sym-test-01.opening-line.jp:3001'),
-  hashLockAmountXym: Number(envOr('HASH_LOCK_AMOUNT_XYM', 10)),
-  hashLockDurationBlocks: BigInt(envOr('HASH_LOCK_DURATION_BLOCKS', 5760)),
+  hashLockAmountXym: xymAmountEnv('HASH_LOCK_AMOUNT_XYM', '10'),
+  hashLockDurationBlocks: positiveBlocksEnv('HASH_LOCK_DURATION_BLOCKS', '5760'),
   // Server-client HTTP request signature authentication (RFC 9421 subset, TODO-028). "observation"
   // (the safe default) verifies a signature if present but only logs on failure; "required" rejects
   // POST /qsl, POST /qsl/:hash/approve and POST /callsigns/claims requests without a valid one. See docs/architecture/

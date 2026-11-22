@@ -7,7 +7,7 @@ import type { Address } from 'symbol-sdk/symbol';
 import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
 import { approvalNoticeLines, pendingDeadlineUtc, type QsoSummary } from './approvalNotice.js';
-import { displaySafe } from './displaySafe.js';
+import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js';
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import {
@@ -153,7 +153,8 @@ function report(line: string): void {
  * (never `String()`, which can throw on an object with a non-function `toString`).
  */
 function shownValue(value: unknown): string {
-  return typeof value === 'string' ? `"${value}"` : (JSON.stringify(value) ?? 'nothing');
+  // JSON.stringify for strings too: it escapes newlines, so a card's value can't add output lines.
+  return cutShort(JSON.stringify(value) ?? 'nothing', 200);
 }
 
 /** The account address for a public key (the SDK returns `any`; a Symbol facade always yields an `Address`). */
@@ -570,8 +571,9 @@ async function runPending(flags: Record<string, string>): Promise<void> {
   const address = (facade.network.publicKeyToAddress(publicKey) as Address).toString();
 
   const { cards, truncated } = await listPendingQslCards(serverUrl, address);
-  // Everything below comes from issuers or the server, so every line printed is escaped.
-  const report = (line: string) => console.error(displaySafe(line));
+  // Everything below comes from issuers or the server, so every line printed is escaped, newlines
+  // included: each report is one line by design, and none may pass for further CLI output.
+  const report = (line: string) => console.error(displaySafeLine(line, 1000));
   const approvable: {
     aggregateTransactionHash: string;
     issuerAddress: string;
@@ -579,7 +581,12 @@ async function runPending(flags: Record<string, string>): Promise<void> {
     qslData: QslCardData;
   }[] = [];
   for (const card of cards) {
-    if (card.signerPublicKey.toUpperCase() === publicKeyHex.toUpperCase()) continue; // issued by this account
+    if (typeof card.aggregateTransactionHash !== 'string' || !/^[0-9A-Fa-f]{64}$/.test(card.aggregateTransactionHash)) {
+      report('An entry from the server has no well-formed card ID and was skipped.');
+      continue;
+    }
+    if (typeof card.signerPublicKey === 'string' && card.signerPublicKey.toUpperCase() === publicKeyHex.toUpperCase())
+      continue; // issued by this account
     const verification = verifyPendingQslCard({
       facade,
       aggregateTransactionHash: card.aggregateTransactionHash,
@@ -861,7 +868,7 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
 
   if (!card.data) {
     throw new Error(
-      `QSL card ${aggregateTransactionHash} is "${card.state}", not approved — cannot export as ADIF yet`,
+      `QSL card ${aggregateTransactionHash} is ${quoted(card.state)}, not approved — cannot export as ADIF yet`,
     );
   }
   const band = adifBandFor(card.data);
@@ -971,10 +978,15 @@ async function main(): Promise<void> {
   }
 }
 
+/** The longest error message printed in full. */
+const MAX_ERROR_LENGTH = 4000;
+
 main().catch((error: unknown) => {
   // Error text can carry issuer-, server- or node-controlled content (an unknown field name from a
   // pending card's message, a JSON parser excerpt, an HTTP error body), so it gets the same escaping
   // as the QSO display before reaching the terminal (security-critic finding, TODO-032 round 2).
-  console.error(displaySafe(error instanceof Error ? error.message : String(error)));
+  // Untrusted parts are already one line each where they enter a message (server error bodies,
+  // TODO-035 (5)); our own messages may span lines on purpose. The whole is still cut short.
+  console.error(displaySafe(cutShort(error instanceof Error ? error.message : String(error), MAX_ERROR_LENGTH)));
   process.exitCode = 1;
 });

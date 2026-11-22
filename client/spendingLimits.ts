@@ -1,4 +1,5 @@
 import type { NetworkParams } from './apiClient.js';
+import { quoted } from './displaySafe.js';
 import type { SymbolNetwork } from './facade.js';
 
 const MICRO_XYM_PER_XYM = 1_000_000n;
@@ -51,7 +52,9 @@ const UNSIGNED_INTEGER_PATTERN = /^\d+$/;
 /** Parses a decimal XYM amount (at most 6 fractional digits, XYM's divisibility) to micro-XYM, exactly. */
 export function parseXymAmount(value: string, fieldName: string): bigint {
   if (!XYM_AMOUNT_PATTERN.test(value)) {
-    throw new Error(`${fieldName} must be a non-negative XYM amount with at most 6 decimal places (got "${value}")`);
+    throw new Error(
+      `${fieldName} must be a non-negative XYM amount with at most 6 decimal places (got ${quoted(value)})`,
+    );
   }
   const [whole, fraction = ''] = value.split('.');
   return BigInt(whole) * MICRO_XYM_PER_XYM + BigInt(fraction.padEnd(6, '0'));
@@ -59,7 +62,7 @@ export function parseXymAmount(value: string, fieldName: string): bigint {
 
 function parseUnsignedInteger(value: string, fieldName: string): bigint {
   if (!UNSIGNED_INTEGER_PATTERN.test(value)) {
-    throw new Error(`${fieldName} must be a non-negative integer (got "${value}")`);
+    throw new Error(`${fieldName} must be a non-negative integer (got ${quoted(value)})`);
   }
   return BigInt(value);
 }
@@ -126,7 +129,7 @@ export function assertServerNetwork(params: Pick<NetworkParams, 'network'>, expe
   const actual = params.network ?? 'testnet';
   if (actual !== expected) {
     throw new Error(
-      `The server's Symbol node is on ${String(actual)}, but this command is for ${expected} ` +
+      `The server's Symbol node is on ${quoted(actual)}, but this command is for ${expected} ` +
         `(choose the network with --network ${expected === 'testnet' ? 'mainnet' : 'testnet'} only if you meant it)`,
     );
   }

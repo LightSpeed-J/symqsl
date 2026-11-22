@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.19.0 |
-| 最終更新日 | 2026-11-15 |
+| バージョン | 0.20.0 |
+| 最終更新日 | 2026-11-22 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -105,6 +105,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-11-15 | TODO-002の実証で見つかった課題への対応（TODO-054・TODO-055）: `client/adif.ts`（`adifBandFor`・`adifBandForFrequency`）・`client/cli.ts`（`claim`の確定待ち、署名するアカウントの表示、`create`の鍵の入力の順序と中断時の案内、ADIFの警告）・`client/keyInput.ts`・`client/apiClient.ts`・`client/pollUntil.ts`（新設）・テスト・`scripts/build-cli-package.mjs`・CLAUDE.md・内部設計書0.15.0・利用者ガイド0.12.0・`todo/TODO.md` | 2 | ラウンド1: Critical/High 0件。Medium 1件（TODO-054(a)の「失敗を示す」が、一覧に現れないことの推測に留まり、その縮小が記録されていない）・Low 6件（文字列でない`band`で例外、`BAND`と`FREQ`の食い違い、空白入りのバンド名などの未対応、宛先の食い違いの確認が鍵の後、確定待ちがサーバー全体の枠を使う、TODOの未更新）。Mediumと宛先の確認は[TODO-058](../../todo/TODO.md)に分けて記録、ほかは修正。ラウンド2: 全件Resolved、新規指摘なし | 0件→0件 | なし。T1（Critical/High 0件）に到達したため合格 |
 | 2026-11-15 | 公開前の全文書の点検・更新（和文を先行、その後に英文）と、承認期限の運用ルール（公開基準G3）、それを伝えるCLIの変更（TODO-060の(1)〜(3)、TODO-059の一部）: README（日英）・`CONTRIBUTING.md`・`SECURITY.md`・`packaging/cli/README.md`・CLAUDE.md・要求仕様書0.12.3・アーキテクチャ設計書・内部設計書0.16.0・技術者向けの文書0.18.0・利用者ガイド0.13.0（§6新設）・`docs/README.md`・プロジェクト管理文書0.26.0〜0.28.0・`todo/TODO.md`・`client/approvalNotice.ts`（新設）・`client/cli.ts`・`client/submissionFile.ts`・`client/displaySafe.ts`・`web/display.js`・テスト・`scripts/build-cli-package.mjs`・`.claude/agents/docs-steward.md`（新設）。途中で`product-critic`の評価を3回反映（最終チェックの後に、承認を頼まれた局向けのREADMEの節と依頼文の改訂を追加） | 7 | ラウンド1〜3: いずれもCritical/High 0件（Medium・Lowを修正。ラウンド3の後にユーザー判断でCLIを変更）。ラウンド4: High 1件（`get`の出力のJSONが、`displaySafe`がU+FFFFを超える文字を`\u{…}`で書くため、国旗の絵文字等を含むと読めなくなる。`pending`にも以前からあった）、Low 4件。ラウンド5: Critical/High 0件、Low 1件（IPv6のマルチキャスト、修正済み）。ラウンド6（READMEの承認を頼まれた局向けの節と依頼文の改訂）: High 1件（READMEが、`approve`は確認の後に秘密鍵を尋ねると説明していた。実際は最初に尋ねる）、Low 2件。ラウンド7: Critical/High 0件、Medium 1件（「資金の無いアカウントで承認する」は、カードが既に宛先のアカウントを指定しているため承認の時点では従えない。宛先のアカウントの資金を先に移すことの検討と、今後は資金を置かないアカウントの公開鍵を伝えることに改めた）、Low 5件。すべて修正。T1合格 | High 2件→2件（`displaySafe`をサロゲートペアの`\uXXXX`に改め、CLIとWebの両方を修正、JSONの往復のテストを追加。READMEの秘密鍵の入力の順序を実際の順序に改め、依頼文も合わせた） | なし。ラウンド4はCLIの変更後の初回で、T2（3ラウンドでT1に至らない）には該当しない |
 | 2026-11-15 | 公開基準G4の全体レビュー（TODO-006、リポジトリの公開前）: リポジトリ全体（`src/`・`client/`・`web/`・パッケージ・CI・全文書・`todo/`）。ラウンド2以降は、G6の全体レビューと合わせた修正（`register`の署名文の固定、接続元・サーバー全体の受付数の上限、ADIFの読み込みをUTF-8に限る・書き出しで表示できるASCII以外の項目を除く、署名済みファイルを残す、Node.js 22.13以降の明記、`Dockerfile`・CIの強化）と、`docs-steward`による文書の更新 | 3 | ラウンド1: Critical 0件、High 1件（ADIFのファイルがUTF-8でないと、コメントが文字化けしたまま署名される）、Medium 3件（外部設計書の組み立て直しの手順が「テストネット」固定／ADIFの`COMMENT`に日本語を書き出す／憲章のR6が古い）、Low 8件。ラウンド2: Critical/High 0件、Medium 2件（他のクライアントが作ったカードの数値等の項目で`get --format adif`が異常終了／CLIのヘルプが「成功したらファイルを消す」のまま）、Low 4件。ラウンド3: Critical/High/Medium 0件、Low 3件（symbol-sdkで作った連署での検証のテストが無い／IPv4射影アドレスの完全表記／例外による制御）。Lowはすべて修正 | High 1件→1件 | なし |
+| 2026-11-22 | 公開前の小さな修正（バッチA）: TODO-056（テストが`.env`を読まない）・TODO-061（`HOST`）・TODO-035の残り（起動時の設定の検証、テストの固定の待ち時間、信頼できない文字列の1行化、必須項目の空の値の拒否、(9)の実測による判断）と、TODO-058 (5)（`apiRequest`の時間制限と応答の大きさの上限）。コードと、技術者向けの文書・アーキテクチャ設計書・外部設計書（日英）・内部設計書・README（日英）・`CONTRIBUTING.md`・`CLAUDE.md`・`todo/` | 2 | T1合格 | High 1件（`.env.example`の`HOST`が`--env-file`でイメージの`ENV HOST=0.0.0.0`を上書きし、文書どおりのDockerの起動でコンテナに届かない）→ `.env.example`で`HOST`をコメントにし、文書に注意を追記して解消 | なし（ラウンド2のMedium〔`pending`が30秒の時間制限に掛かりうる〕とLowは修正済み。Dockerでの実際の起動の確認は、Dockerが停止していたため未実施〔TODO-061に記録〕） |
 
 ## 9. 変更履歴
 
@@ -129,3 +130,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.17.0 | 2026-11-14 | コールサインの対応表の第1段階の実装の`qa-critic`レビュー（3ラウンド、Critical 1件・High 1件発見・解消、T1合格）の結果を§8に記録 |
 | 0.18.0 | 2026-11-15 | 公開前の全文書の点検・更新、承認期限の運用ルール（G3）とCLIの案内の`qa-critic`レビュー（7ラウンド、High 2件発見・解消、T1合格）の結果を§8に記録 |
 | 0.19.0 | 2026-11-15 | 公開基準G4の全体レビュー（`qa-critic`、3ラウンド、High 1件発見・解消、T1合格）の結果を§8に記録 |
+| 0.20.0 | 2026-11-22 | 公開前の小さな修正（バッチA）の`qa-critic`レビュー（2ラウンド、High 1件発見・解消、T1合格）の結果を§8に記録 |

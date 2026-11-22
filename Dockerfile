@@ -11,6 +11,9 @@ RUN npm run build
 FROM node:26-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# Listen on every interface inside the container (the server's own default is 127.0.0.1, TODO-061);
+# which host interfaces reach it is decided by `docker run -p`.
+ENV HOST=0.0.0.0
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY --from=build /app/dist ./dist

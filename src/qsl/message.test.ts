@@ -108,6 +108,18 @@ describe('decodeQslMessageStrict', () => {
     expect(decodeQslMessageStrict(encodeQslMessage(valid))).toEqual(valid);
   });
 
+  it('rejects a required field that is empty or blank (TODO-035 (7))', () => {
+    expect(() => decodeQslMessageStrict(encodeQslMessage({ ...valid, fromCallsign: '' }))).toThrow(
+      'field "fromCallsign" must not be empty',
+    );
+    expect(() => decodeQslMessageStrict(encodeQslMessage({ ...valid, mode: '  ' }))).toThrow(
+      '"mode" must not be empty',
+    );
+    expect(() => assertApprovableQslCardData({ ...valid, rstSent: '' })).toThrow('must not be empty');
+    // Optional fields may still be empty.
+    expect(decodeQslMessageStrict(encodeQslMessage({ ...valid, comment: '' }))).toEqual({ ...valid, comment: '' });
+  });
+
   it('rejects duplicate keys and non-canonical formatting', () => {
     const json = JSON.stringify(valid);
     expect(() => decodeQslMessageStrict(raw(json.replace('"band":"7MHz"', '"band":"20m","band":"7MHz"')))).toThrow(

@@ -1,5 +1,6 @@
 import type { KeyPair } from 'symbol-sdk/symbol';
 import type { QslCardView } from '../src/qsl/types.js';
+import { displaySafeLine } from './displaySafe.js';
 import { buildSignedHeaders } from './httpSignature.js';
 import type { CosignatureJson, PendingQslCardFields } from './transactionBuilder.js';
 
@@ -14,20 +15,84 @@ export class SymqslApiError extends Error {
   }
 }
 
-async function apiRequest<T>(baseUrl: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-  });
+/** How long a request to the symqsl server may take by default (TODO-058 (5)). */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * `POST /qsl` waits on the server for the hash lock to confirm (up to about a minute) and then
+ * relays the aggregate with retries, so it gets much longer.
+ */
+const QSL_SUBMIT_TIMEOUT_MS = 300_000;
+/**
+ * `GET /qsl/pending` may read up to 3 pages and 60 cards from the node one batch after another
+ * (each node call bounded at 10s), and `GET /callsigns/:callsign` a page plus up to 10 accounts, so
+ * a slow node can take well over the default before the server answers with `truncated`.
+ */
+const SLOW_READ_TIMEOUT_MS = 180_000;
+/** The largest response body read from the server; a hostile server can't make the CLI buffer more. */
+export const MAX_RESPONSE_BYTES = 1024 * 1024;
+/** How much of a server's error body goes into an error message (escaped onto one line). */
+const MAX_ERROR_BODY_LENGTH = 500;
+
+/** Reads at most `MAX_RESPONSE_BYTES` of `response`'s body as UTF-8, or throws. */
+async function readBoundedText(response: Response, what: string): Promise<string> {
+  if (!response.body) return '';
+  // Typed explicitly: the DOM and Node typings of `fetch` disagree on the stream's chunk type.
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel();
+      throw new Error(`${what}: the server's response is larger than ${MAX_RESPONSE_BYTES} bytes; giving up`);
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+export async function apiRequest<T>(
+  baseUrl: string,
+  path: string,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const what = `symqsl ${init?.method ?? 'GET'} ${path}`;
+  // A caller's own signal (e.g. claim's shorter per-poll limit) applies together with the default.
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      signal,
+      headers: { 'Content-Type': 'application/json', ...init?.headers },
+    });
+    text = await readBoundedText(response, what);
+  } catch (error) {
+    if (timeout.aborted) {
+      throw new Error(`${what}: no answer from the server within ${timeoutMs / 1000}s`, { cause: error });
+    }
+    throw error;
+  }
 
   if (!response.ok) {
-    const body = await response.text();
+    // The body is the server's text: one escaped line, cut short, so it can't pass for further CLI
+    // output (TODO-035 (5)).
     throw new SymqslApiError(
       response.status,
-      `symqsl ${init?.method ?? 'GET'} ${path} failed (${response.status}): ${body}`,
+      `${what} failed (${response.status}): ${displaySafeLine(text, MAX_ERROR_BODY_LENGTH)}`,
     );
   }
-  return response.json() as Promise<T>;
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    // Not the parser's message, which would quote the server's text.
+    throw new Error(`${what}: the server's answer is not valid JSON`, { cause: error });
+  }
 }
 
 export interface NetworkParams {
@@ -82,7 +147,7 @@ export function submitQslCard(
     hashLockTransactionHash: input.hashLockTransactionHash,
   });
   const headers = buildSignedHeaders({ method: 'POST', path: '/qsl', body, keyPair });
-  return apiRequest(baseUrl, '/qsl', { method: 'POST', body, headers });
+  return apiRequest(baseUrl, '/qsl', { method: 'POST', body, headers }, QSL_SUBMIT_TIMEOUT_MS);
 }
 
 /** Submits an already built-and-signed approval cosignature for a pending QSL card, also
@@ -109,7 +174,12 @@ export function listPendingQslCards(
   baseUrl: string,
   address: string,
 ): Promise<{ cards: PendingQslCardFields[]; truncated: boolean }> {
-  return apiRequest(baseUrl, `/qsl/pending?${new URLSearchParams({ address }).toString()}`);
+  return apiRequest(
+    baseUrl,
+    `/qsl/pending?${new URLSearchParams({ address }).toString()}`,
+    undefined,
+    SLOW_READ_TIMEOUT_MS,
+  );
 }
 
 export function getQslCard(baseUrl: string, aggregateTransactionHash: string): Promise<QslCardView> {
@@ -162,7 +232,12 @@ export interface CallsignLookupResult {
 
 /** Lists the self-claims for a canonical callsign (TODO-049). Unsigned: claims are public. */
 export function lookupCallsign(baseUrl: string, callsign: string, signal?: AbortSignal): Promise<CallsignLookupResult> {
-  return apiRequest(baseUrl, `/callsigns/${encodeURIComponent(callsign)}`, signal ? { signal } : undefined);
+  return apiRequest(
+    baseUrl,
+    `/callsigns/${encodeURIComponent(callsign)}`,
+    signal ? { signal } : undefined,
+    SLOW_READ_TIMEOUT_MS,
+  );
 }
 
 export interface SubmitCallsignClaimResult {

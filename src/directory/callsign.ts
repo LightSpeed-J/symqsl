@@ -106,9 +106,14 @@ export function decodeCallsignClaimStrict(bytes: Uint8Array): CallsignClaim {
   if (bytes.length === 0 || bytes[0] !== PLAIN_MESSAGE_MARKER) {
     throw new Error('callsign claim must start with the plain-text marker byte 0x00');
   }
-  const parsed: unknown = JSON.parse(
-    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(1)),
-  );
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(1));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Not the parser's message, which would quote the claimant's bytes.
+    throw new Error('callsign claim is not valid JSON');
+  }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('callsign claim is not a JSON object');
   }

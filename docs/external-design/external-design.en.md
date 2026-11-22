@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.13.2 (2026-11-15) |
+| Translated from | [`external-design.md`](external-design.md) version 0.13.3 (2026-11-22) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -82,6 +82,7 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 
 - It contains no fields other than those in the table above.
 - Every field is a string (the string `"14.195"`, not the number `14.195`).
+- Required fields are not empty (an empty or blank value is not allowed; optional fields may be empty).
 - Every field except `comment` uses printable ASCII only (0x20–0x7E); full-width `ＣＷ` or kanji are not allowed. `comment` may contain Japanese and other text.
 
 ## 3. Endpoints
@@ -266,7 +267,7 @@ The exact shape of the rebuilt aggregate is as follows (the reference implementa
 Even after the hash check passes, the CLI client decodes the message strictly and refuses to approve in any of the following cases, so that what is shown never differs from what is actually signed.
 
 - It is not valid UTF-8, or contains a BOM.
-- A required QSL card field (§2) is missing, a field is not a string, or there is a field not in §2.
+- A required QSL card field (§2) is missing or empty (an empty string or blank), a field is not a string, or there is a field not in §2.
 - A field other than `comment` contains characters outside printable ASCII (0x20–0x7E) (to keep out look-alike characters, zero-width characters, and control characters that reorder the display).
 - Re-encoding the decoded content does not reproduce the original message bytes exactly (duplicate keys, extra whitespace, etc.). "Encoding" here means a leading `0x00` byte followed by the UTF-8 of ECMAScript `JSON.stringify` applied to the parsed value (value argument only). Keys stay in parse order, `/` is not escaped, non-ASCII characters are written literally rather than escaped, `"` and `\` become `\"` and `\\`, control characters use the lowercase-hex `\u00XX` form (or the short form, such as `\n`, where one exists), and unpaired surrogates use the lowercase-hex `\udXXX` form (the behaviour of `JSON.stringify` since ES2019). Only §2's field names reach this step, so ECMAScript's rule of ordering integer-like keys first does not apply. A conforming client implemented in another language must match these rules byte for byte (one that does not will refuse genuine cards).
 

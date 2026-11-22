@@ -16,3 +16,31 @@ export function displaySafe(text: string): string {
     return escaped;
   });
 }
+
+/**
+ * `text` cut to at most `maxLength` UTF-16 code units (never inside a surrogate pair), with a note
+ * saying how many characters were left out.
+ */
+export function cutShort(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const kept = text.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, '');
+  return `${kept}… (${Array.from(text.slice(kept.length)).length} more characters not shown)`;
+}
+
+/**
+ * For untrusted text that ends up inside one line of output, such as a server's error response
+ * body (TODO-035 (5)): {@link displaySafe}, plus `\n` escaped too — so a hostile server or issuer
+ * can't make further lines look like the CLI's own output — cut to `maxLength` first.
+ */
+export function displaySafeLine(text: string, maxLength: number): string {
+  return displaySafe(cutShort(text, maxLength)).replace(/\n/g, '\\n');
+}
+
+/**
+ * An untrusted value (from the server, or a card's data) for quoting inside an error message: JSON
+ * (so a string shows in quotes, with newlines escaped) on one escaped line, at most 200 characters.
+ * Use it wherever such a value enters a message, since the CLI's own messages keep their newlines.
+ */
+export function quoted(value: unknown): string {
+  return displaySafeLine(JSON.stringify(value) ?? String(value), 200);
+}
