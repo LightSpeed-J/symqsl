@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Document for end users (verification procedure) |
-| Translated from | [`verification-procedure.md`](verification-procedure.md) version 0.1.0 (2026-11-22) |
+| Translated from | [`verification-procedure.md`](verification-procedure.md) version 0.2.0 (2026-11-23) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`verification-procedure.md`](verification-procedure.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists; other links point to Japanese documents. Commands, options and displayed values are reproduced exactly as the tool uses them.
@@ -51,7 +51,7 @@ There are two ways to check. §3.1 (using the symqsl CLI) is easier and also jud
    npm run client -- attestors add <attestor's public key> --name <display name>
    ```
 
-4. Check the card. If the network of the server's node differs from `--network` (testnet by default), `get` stops without showing anything.
+4. Check the card. If the network of the server's node, or the network the server reports for the card, differs from `--network` (testnet by default), `get` stops without showing anything.
 
    ```bash
    npm run client -- get <card ID> --server http://127.0.0.1:3000
@@ -61,13 +61,14 @@ How to read the output:
 
 - The card is confirmed only when it shows `"state": "approved"`. A card that is `awaiting_approval`, `rejected_or_expired` (it failed, for example by expiring), or gets a `404` (it doesn't exist, or it expired long enough ago that the node no longer keeps its state) does not confirm a contact.
 - `approved` means the server checked that the transaction is confirmed and has the shape in the table in §3.2. A confirmed transaction of a different shape gets a `409` and is not treated as a QSL card.
-- `issuerPublicKey` and `approverPublicKey` are the public keys of the issuing and approving accounts, `confirmedAtHeight` is the height of the block the card was confirmed in, `confirmedAtTimestamp` is when it was confirmed (milliseconds since the network's epoch; §3.2), and `data` is the QSO data.
-- `get` reads the message leniently, so it does not do the strict check in §3.2 (for example, if a field appears twice, it shows the later value). Before accepting the card as evidence, check the message with the steps in §3.2 (making `get` do this is TODO-064). The output of `get --format adif` is not a verification result (it carries neither the attestation judgment nor any warning).
+- `issuerPublicKey` and `approverPublicKey` are the public keys of the issuing and approving accounts, `confirmedAtHeight` is the height of the block the card was confirmed in, `confirmedAtTimestamp` is when it was confirmed (milliseconds since the network's epoch; §3.2), `network` is the network the card was confirmed on, `data` is the QSO data, and `messageHex` is the message's raw bytes.
+- `get` applies §3.2's strict check to `messageHex` and checks that `data` matches those bytes. If not, it shows `WARNING: ... symqsl's approve would not have shown this card as it is ...` (for example, for a message with a field that appears twice). Don't accept such a card until you have checked the message yourself with the steps in §3.2. `get` then makes neither the notes nor the attestation judgment below (so it never shows a leniently read callsign as "attested"), and repeats the warning after the JSON. `get --format adif` does not export such a card.
+- `get` shows notes about the confirmation time, the contact time and the callsigns (lines starting with `WARNING:` or `NOTE:`; what "What an attestation covers" below describes) on standard error. With `--format adif` too, the notes and the attestation judgment go to standard error. The ADIF file itself is not a verification result.
 - If you have registered trusted attestors, a line follows for each of `fromCallsign` and `toCallsign`: either `fromCallsign: ... is ATTESTED for this key by: <display name> ...` (attested) or `... is NOT attested for this key by anyone you trust` (not attested). The judgment is made as of when the card was confirmed (an attestation does not count if the confirmation time is after its expiry, `validUntil`; an attestation valid at that moment stays valid even if it is revoked later, except that a revocation backdated (by up to 30 days) takes effect from the backdated time). A callsign with a suffix such as `/P` is judged by its base callsign (`JA1ABC` for `JA1ABC/P`). If the base callsign can't be told (the `/`-separated parts are ambiguous), `... not checked (UNVERIFIED)` is shown, and if the server returns no usable confirmation time, `... attestations were not checked; the callsigns are UNVERIFIED.` is shown; treat both as not attested. If you have not registered any attestors, no judgment is shown.
 - **What an attestation covers**: "attested" shows only that, **when the card was confirmed**, the base callsign was attested as belonging to that account.
-  - It says nothing about the time of the contact (`qsoDateTimeUtc`). Callsigns can be reissued, so compare `qsoDateTimeUtc` with the confirmation time: don't accept a contact time after the confirmation, and investigate separately a contact time long before it (for example, before the attestation).
-  - A prefix or suffix such as in `3Y0X/JA1ABC` (the operating location or entity) is not covered by the attestation; it is the station's own claim.
-  - Don't accept a card whose `fromCallsign` and `toCallsign` have the same base callsign. One person may hold several callsigns, so also apply your award's rules about contacts with one's own station.
+  - It says nothing about the time of the contact (`qsoDateTimeUtc`). Callsigns can be reissued, so don't accept a contact time after the confirmation (`get` shows `WARNING: the QSO time ... is after the card was confirmed`; for a date and time that does not exist, such as 30 February, `WARNING: qsoDateTimeUtc ... is not a UTC date and time.`), and investigate separately a contact time more than 30 days before it (`NOTE: the card was confirmed ... days after the QSO`).
+  - A prefix or suffix such as in `3Y0X/JA1ABC` (the operating location or entity) is not covered by the attestation; it is the station's own claim (`get` shows `NOTE: ... only the base callsign JA1ABC can be attested`).
+  - Don't accept a card whose `fromCallsign` and `toCallsign` have the same base callsign (`get` shows `WARNING: both callsigns have the base callsign ...`). One person may hold several callsigns, so also apply your award's rules about contacts with one's own station.
 
 **What this method trusts**: the `approved` judgment is made by your local server from what the node it connects to reports. To rule out a node giving a false report, use the steps in §3.2 to check that another, independent node (or a block explorer) gives the same result. The CLI verifies attestation signatures itself, but the list of attestations and revocations, and the confirmation heights, are the node's report (a node can hide a revocation). Cross-check the attestation judgment too, by running `get` again through a local server connected to a node run by a different operator.
 
@@ -150,3 +151,4 @@ The approving account (R) signed the QSO data, including the card's `toCallsign`
 | Date | Translated from | Notes |
 |---|---|---|
 | 2026-11-22 | `verification-procedure.md` 0.1.0 | First English translation (TODO-044). The Japanese change history (§6 of the original) is not translated |
+| 2026-11-23 | `verification-procedure.md` 0.2.0 | Followed 0.2.0 (§3.1 rewritten for the checks `get` now does, TODO-064) |

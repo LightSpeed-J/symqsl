@@ -58,6 +58,14 @@ describe('judgeAttestation (design study §3.5, TODO-023)', () => {
     expect(judge({ trusted: [{ ...trustedA, cutoffHeight: 99n }] }).attestedBy).toEqual([]);
   });
 
+  it('ignores an attestation confirmed after the moment judged at, whatever the reported height (TODO-064 (5))', () => {
+    // A height the server may have misreported as earlier: the signed-deadline-bounded time decides too.
+    expect(judge({ at: { timeMs: T0 - 1, height: 100n } }).attestedBy).toEqual([]);
+    // Judged now (no height): a node clock ahead of ours must not hide a fresh attestation.
+    expect(judge({ at: { timeMs: T0 - 1 } }).attestedBy).toHaveLength(1);
+    expect(judge({ at: { timeMs: T0, height: 100n } }).attestedBy).toHaveLength(1);
+  });
+
   it('is cancelled by a revocation in effect, but not by one taking effect later', () => {
     const now = T0 + 10 * DAY;
     const effective = judge({ revocations: [revocation('2027-01-05T00:00:00Z', now)] });
@@ -77,7 +85,11 @@ describe('judgeAttestation (design study §3.5, TODO-023)', () => {
     const renewal = attestation({ height: 300n, timestampMs: BigInt(T0 + 20 * DAY) });
     const old = revocation('2027-01-05T00:00:00Z', T0 + 5 * DAY, 200n);
     expect(
-      judge({ attestations: [attestation(), renewal], revocations: [old] }).attestedBy.map((by) => by.height),
+      judge({
+        at: { timeMs: T0 + 25 * DAY },
+        attestations: [attestation(), renewal],
+        revocations: [old],
+      }).attestedBy.map((by) => by.height),
     ).toEqual([300n]);
   });
 

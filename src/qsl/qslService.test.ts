@@ -66,16 +66,22 @@ function confirmedAggregateFixture(
     type: 16724,
     signerPublicKey: ISSUER.publicKey.toString(),
     recipientAddress: addressHexOf(APPROVER),
+    network: 152,
     message: Buffer.from(encodeQslMessage(qslData)).toString('hex').toUpperCase(),
     mosaics: [],
   };
   const ack: EmbeddedFixture = {
     type: 16724,
     signerPublicKey: APPROVER.publicKey.toString(),
+    network: 152,
     recipientAddress: addressHexOf(ISSUER),
     mosaics: [],
   };
-  const aggregate: Record<string, unknown> = { type: 16961, signerPublicKey: ISSUER.publicKey.toString() };
+  const aggregate: Record<string, unknown> = {
+    type: 16961,
+    network: 152,
+    signerPublicKey: ISSUER.publicKey.toString(),
+  };
   edit({ aggregate, data, ack });
   aggregate.transactions ??= [{ transaction: data }, { transaction: ack }];
   return { transaction: aggregate };
@@ -83,8 +89,11 @@ function confirmedAggregateFixture(
 
 describe('extractConfirmedQslCard', () => {
   it('decodes a genuine card and reports both accounts', () => {
-    expect(extractConfirmedQslCard(confirmedAggregateFixture(SAMPLE_QSL_DATA))).toEqual({
+    const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA);
+    expect(extractConfirmedQslCard(fixture, 'testnet')).toEqual({
+      network: 'testnet',
       data: SAMPLE_QSL_DATA,
+      messageHex: Buffer.from(encodeQslMessage(SAMPLE_QSL_DATA)).toString('hex').toUpperCase(),
       issuerPublicKey: ISSUER.publicKey.toString(),
       approverPublicKey: APPROVER.publicKey.toString(),
     });
@@ -94,7 +103,7 @@ describe('extractConfirmedQslCard', () => {
     const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ aggregate, data, ack }) => {
       aggregate.transactions = [{ transaction: ack }, { transaction: data }];
     });
-    expect(extractConfirmedQslCard(fixture).data).toEqual(SAMPLE_QSL_DATA);
+    expect(extractConfirmedQslCard(fixture, 'testnet').data).toEqual(SAMPLE_QSL_DATA);
   });
 
   it('accepts base32 recipient addresses as well as raw hex', () => {
@@ -103,7 +112,7 @@ describe('extractConfirmedQslCard', () => {
       data.recipientAddress = (facade.network.publicKeyToAddress(APPROVER.publicKey) as Address).toString();
       ack.recipientAddress = (facade.network.publicKeyToAddress(ISSUER.publicKey) as Address).toString();
     });
-    expect(extractConfirmedQslCard(fixture).data).toEqual(SAMPLE_QSL_DATA);
+    expect(extractConfirmedQslCard(fixture, 'testnet').data).toEqual(SAMPLE_QSL_DATA);
   });
 
   const forgeries: [string, Parameters<typeof confirmedAggregateFixture>[1], string][] = [
@@ -173,6 +182,28 @@ describe('extractConfirmedQslCard', () => {
       ({ data }) => (data.message = '00' + Buffer.from('{"fromCallsign":"JA1ZZZ"}').toString('hex')),
       'not QSL card data',
     ],
+    ['an aggregate on another network', ({ aggregate }) => (aggregate.network = 104), 'not a testnet transaction'],
+    ['an aggregate without a network', ({ aggregate }) => delete aggregate.network, 'not a testnet transaction'],
+    [
+      'an embedded transfer on another network',
+      ({ ack }) => (ack.network = 104),
+      'an embedded transfer is not a testnet transaction',
+    ],
+    ['the QSL data transfer on another network', ({ data }) => (data.network = 104), 'not a testnet transaction'],
+    ['an embedded transfer without a network', ({ ack }) => delete ack.network, 'not a testnet transaction'],
+    [
+      'addresses of another network',
+      ({ data, ack }) => {
+        data.recipientAddress = '68' + (data.recipientAddress as string).slice(2);
+        ack.recipientAddress = '68' + (ack.recipientAddress as string).slice(2);
+      },
+      'not addressed to the approving account',
+    ],
+    [
+      'a message with a non-hex digit',
+      ({ data }) => (data.message = (data.message as string) + 'ZZ'),
+      'the message is not hex',
+    ],
     [
       'a malformed recipient address',
       ({ data }) => (data.recipientAddress = 'not-an-address'),
@@ -181,8 +212,8 @@ describe('extractConfirmedQslCard', () => {
   ];
   it.each(forgeries)('rejects %s with NotAQslCardError (409)', (_name, edit, reason) => {
     const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, edit);
-    expect(() => extractConfirmedQslCard(fixture)).toThrow(NotAQslCardError);
-    expect(() => extractConfirmedQslCard(fixture)).toThrow(reason);
+    expect(() => extractConfirmedQslCard(fixture, 'testnet')).toThrow(NotAQslCardError);
+    expect(() => extractConfirmedQslCard(fixture, 'testnet')).toThrow(reason);
   });
 });
 

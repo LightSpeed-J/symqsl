@@ -105,6 +105,7 @@ const EXPECTED_FILES = [
   'client/attestationJudgment.js',
   'client/calendar.js',
   'client/callsignResolution.js',
+  'client/cardVerification.js',
   'client/chainStatus.js',
   'client/cli.js',
   'client/consent.js',

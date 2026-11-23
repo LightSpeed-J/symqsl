@@ -594,7 +594,10 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
   const status = await getTransactionStatus(aggregateTransactionHash);
 
   if (status.group === 'confirmed') {
-    const confirmed = await getConfirmedTransaction(aggregateTransactionHash);
+    const [confirmed, network] = await Promise.all([
+      getConfirmedTransaction(aggregateTransactionHash),
+      getNetworkIdentifier(),
+    ]);
     // The confirming block's network timestamp, for judging callsign attestations at that moment
     // (TODO-023); left out unless it is a plain decimal.
     const timestamp = (confirmed.meta as { timestamp?: unknown } | undefined)?.timestamp;
@@ -603,7 +606,7 @@ export async function getQslCard(aggregateTransactionHash: string): Promise<QslC
       state: 'approved',
       confirmedAtHeight: status.height,
       ...(typeof timestamp === 'string' && /^\d{1,20}$/.test(timestamp) ? { confirmedAtTimestamp: timestamp } : {}),
-      ...extractConfirmedQslCard(confirmed, aggregateTransactionHash),
+      ...extractConfirmedQslCard(confirmed, network, aggregateTransactionHash),
     };
   }
 
@@ -743,6 +746,7 @@ const PUBLIC_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 interface ConfirmedEmbeddedTransfer {
   type?: unknown;
+  network?: unknown;
   signerPublicKey?: unknown;
   recipientAddress?: unknown;
   message?: unknown;
@@ -763,20 +767,37 @@ interface ConfirmedEmbeddedTransfer {
  *
  * R being an embedded signer of a *confirmed* aggregate already proves R cosigned it (consensus
  * rejects an aggregate missing a required cosignature), so the cosignature list isn't re-checked.
- * The two transfers are told apart by role, not position. The card data is decoded leniently
+ * The two transfers are told apart by role, not position. The aggregate, both transfers and both
+ * addresses must be on the server's node's `network` (TODO-064 (6)): the view then names it, so a
+ * reader can compare it with the network they accept. The card data is decoded leniently
  * ({@link decodeQslMessage}, so not held to the approval-time rules) but must still have the
- * {@link isQslCardData} shape.
+ * {@link isQslCardData} shape; the raw message is returned too (`messageHex`), so a verifier can
+ * apply the strict rules itself (TODO-064 (1)).
  */
 export function extractConfirmedQslCard(
   confirmedTransactionJson: Record<string, unknown>,
+  network: SymbolNetwork,
   aggregateTransactionHash = 'the transaction',
-): { data: QslCardData; issuerPublicKey: string; approverPublicKey: string } {
+): {
+  network: SymbolNetwork;
+  data: QslCardData;
+  messageHex: string;
+  issuerPublicKey: string;
+  approverPublicKey: string;
+} {
   const notAQslCard = (reason: string) =>
     new NotAQslCardError(`Confirmed transaction ${aggregateTransactionHash} is not a symqsl QSL card (${reason})`);
   const transaction = confirmedTransactionJson.transaction as
-    | { type?: unknown; signerPublicKey?: unknown; transactions?: { transaction?: ConfirmedEmbeddedTransfer }[] }
+    | {
+        type?: unknown;
+        network?: unknown;
+        signerPublicKey?: unknown;
+        transactions?: { transaction?: ConfirmedEmbeddedTransfer }[];
+      }
     | undefined;
   if (transaction?.type !== TRANSACTION_TYPE.aggregateBonded) throw notAQslCard('not an aggregate bonded transaction');
+  const networkByte = NETWORK_BYTES[network];
+  if (transaction.network !== networkByte) throw notAQslCard(`not a ${network} transaction`);
   const issuer = transaction.signerPublicKey;
   if (typeof issuer !== 'string' || !PUBLIC_KEY_PATTERN.test(issuer)) throw notAQslCard('malformed signer');
   const embedded = (Array.isArray(transaction.transactions) ? transaction.transactions : []).map(
@@ -789,6 +810,7 @@ export function extractConfirmedQslCard(
   const acknowledgement = embedded.find((entry) => entry !== dataTransfer)!;
   for (const entry of embedded) {
     if (entry.type !== TRANSACTION_TYPE.transfer) throw notAQslCard('an embedded transaction is not a transfer');
+    if (entry.network !== networkByte) throw notAQslCard(`an embedded transfer is not a ${network} transaction`);
     if (entry.mosaics !== undefined && !(Array.isArray(entry.mosaics) && entry.mosaics.length === 0)) {
       throw notAQslCard('an embedded transfer moves mosaics');
     }
@@ -814,14 +836,14 @@ export function extractConfirmedQslCard(
   const acknowledgementRecipient = normalizeAddressHex(acknowledgement.recipientAddress);
   if (dataRecipient === undefined || acknowledgementRecipient === undefined)
     throw notAQslCard('malformed recipient address');
-  // The network byte comes from the data itself; the chain only confirms addresses of its own network.
-  const networkByte = Number.parseInt(dataRecipient.slice(0, 2), 16);
   if (dataRecipient !== publicKeyToAddressHex(approver, networkByte)) {
     throw notAQslCard('the QSL data transfer is not addressed to the approving account');
   }
   if (acknowledgementRecipient !== publicKeyToAddressHex(issuer, networkByte)) {
     throw notAQslCard('the acknowledgement transfer is not addressed to the issuer');
   }
+  // Buffer's hex decoding stops silently at the first bad digit: never pass such bytes on as the card's.
+  if (!HEX_FIELD_PATTERN.test(dataTransfer.message as string)) throw notAQslCard('the message is not hex');
   let data: unknown;
   try {
     data = decodeQslMessage(dataTransfer.message as string);
@@ -832,7 +854,9 @@ export function extractConfirmedQslCard(
   // symqsl card, so 409 rather than a 502 or an "approved" card whose `data` breaks its type.
   if (!isQslCardData(data)) throw notAQslCard('the message is not QSL card data');
   return {
+    network,
     data,
+    messageHex: (dataTransfer.message as string).toUpperCase(),
     issuerPublicKey: issuer.toUpperCase(),
     approverPublicKey: approver.toUpperCase(),
   };

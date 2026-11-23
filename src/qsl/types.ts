@@ -49,7 +49,14 @@ export interface QslCardView {
   confirmedAtHeight?: string;
   /** Network timestamp (ms since the network's epoch) of the confirming block, present only once approved. */
   confirmedAtTimestamp?: string;
+  /** The Symbol network the card was confirmed on (the server's node's), present only once approved
+   * (TODO-064 (6)). A card is evidence only on the network the reader accepts. */
+  network?: 'mainnet' | 'testnet';
   data?: QslCardData;
+  /** The QSL data transfer's raw message bytes (uppercase hex, `00` marker first), present only once
+   * approved. `data` is decoded leniently; a verifier applies the strict rules to these bytes
+   * (TODO-064 (1)). */
+  messageHex?: string;
   /** Public key (uppercase hex) of the account that signed the card, present only once approved.
    * This — not `data.fromCallsign`, which is self-declared — is what the chain attests. */
   issuerPublicKey?: string;

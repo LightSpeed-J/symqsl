@@ -122,11 +122,16 @@ export const MAX_QSL_MESSAGE_BYTES = 1024;
 /**
  * Checks the server's node is on the network the user chose (`--network`, default testnet). Every
  * transaction is signed for one network, and mainnet spends real XYM, so this is never inferred
- * from the server: a server claiming mainnet to a testnet user, or the reverse, is refused. A
- * server that predates the field was testnet-only.
+ * from the server: a server claiming mainnet to a testnet user, or the reverse, is refused, and so
+ * is one that does not say (TODO-064 (7)).
  */
 export function assertServerNetwork(params: Pick<NetworkParams, 'network'>, expected: SymbolNetwork): void {
-  const actual = params.network ?? 'testnet';
+  // A server that does not say which network its node is on is refused, never assumed to be testnet:
+  // a read on the wrong network would pass a card off as evidence there (TODO-064 (7)).
+  const actual = params.network;
+  if (actual === undefined) {
+    throw new Error("The server did not say which Symbol network its node is on (GET /network/params' network)");
+  }
   if (actual !== expected) {
     throw new Error(
       `The server's Symbol node is on ${quoted(actual)}, but this command is for ${expected} ` +

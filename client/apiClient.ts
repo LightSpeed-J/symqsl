@@ -114,7 +114,7 @@ export interface NetworkParams {
   blockGenerationTargetSeconds: number;
   /** Absent from servers older than TODO-037; the client then assumes Symbol's default (1024). */
   maxMessageSize?: number;
-  /** Absent from servers older than mainnet support, which were testnet-only. */
+  /** Absent from servers older than mainnet support; the CLI refuses such a server (TODO-064 (7)). */
   network?: string;
 }
 

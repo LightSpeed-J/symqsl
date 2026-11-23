@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { encodeQslMessage } from '../src/qsl/message.js';
+import type { QslCardData } from '../src/qsl/types.js';
+import { cardVerificationNotes, strictCardData, utcInstantMs } from './cardVerification.js';
+
+const DATA: QslCardData = {
+  fromCallsign: 'JA1ABC',
+  toCallsign: 'JA2XYZ',
+  qsoDateTimeUtc: '2027-01-01T10:00:00Z',
+  band: '7MHz',
+  mode: 'CW',
+  rstSent: '599',
+  rstReceived: '599',
+};
+const hexOf = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex').toUpperCase();
+const DAY = 86_400_000;
+const problemOf = (result: ReturnType<typeof strictCardData>) => ('problem' in result ? result.problem : '');
+const QSO = Date.parse(DATA.qsoDateTimeUtc);
+
+describe('strictCardData (TODO-064 (1))', () => {
+  it('accepts a card whose bytes pass the strict rules and match the decoded data', () => {
+    expect(strictCardData({ data: DATA, messageHex: hexOf(encodeQslMessage(DATA)) })).toEqual({ data: DATA });
+  });
+
+  it('refuses a missing or malformed messageHex', () => {
+    expect(problemOf(strictCardData({ data: DATA }))).toContain('messageHex');
+    expect(problemOf(strictCardData({ data: DATA, messageHex: '00ZZ' }))).toContain('malformed');
+  });
+
+  it('refuses a message that only a lenient reading accepts (a duplicated field)', () => {
+    const json = JSON.stringify(DATA).replace('"band":"7MHz"', '"band":"14MHz","band":"7MHz"');
+    const messageHex = '00' + Buffer.from(json).toString('hex');
+    expect(problemOf(strictCardData({ data: DATA, messageHex }))).toContain('strict rules');
+  });
+
+  it('refuses decoded data that differs from the bytes', () => {
+    const messageHex = hexOf(encodeQslMessage(DATA));
+    expect(problemOf(strictCardData({ data: { ...DATA, band: '14MHz' }, messageHex }))).toContain('differs');
+  });
+});
+
+describe('cardVerificationNotes (TODO-064 (2)–(4))', () => {
+  it('has nothing to say about a plain card confirmed soon after the QSO', () => {
+    expect(cardVerificationNotes(DATA, QSO + DAY)).toEqual([]);
+    expect(cardVerificationNotes(DATA, undefined)).toEqual([]);
+  });
+
+  it('warns about a QSO after the confirmation, and notes one long before it', () => {
+    expect(cardVerificationNotes(DATA, QSO - 1)).toEqual([expect.stringContaining('after the card was confirmed')]);
+    expect(cardVerificationNotes(DATA, QSO + 30 * DAY)).toEqual([]);
+    expect(cardVerificationNotes(DATA, QSO + 31 * DAY)).toEqual([expect.stringContaining('31 days after the QSO')]);
+  });
+
+  it('warns about a QSO time that is not a UTC date and time', () => {
+    expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc: 'yesterday' }, QSO)).toEqual([
+      expect.stringContaining('not a UTC date and time'),
+    ]);
+    expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc: '2027-01-01T10:00:00.5Z' }, QSO + DAY)).toEqual([]);
+  });
+
+  it('warns about dates and times that do not exist, which Date.parse would roll over', () => {
+    expect(utcInstantMs('0050-01-01T00:00Z')).toBe(Date.parse('0050-01-01T00:00Z'));
+    for (const qsoDateTimeUtc of [
+      '2027-02-30T10:00:00Z',
+      '2027-02-29T10:00Z',
+      '2027-01-01T24:00:00Z',
+      '2027-01-01T10:60Z',
+    ]) {
+      expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc }, QSO)).toEqual([
+        expect.stringContaining('not a UTC date and time'),
+      ]);
+    }
+    expect(
+      cardVerificationNotes({ ...DATA, qsoDateTimeUtc: '2028-02-29T10:00Z' }, Date.parse('2028-03-01T00:00Z')),
+    ).toEqual([]);
+  });
+
+  it('notes prefixes and suffixes, and callsigns without a single base', () => {
+    expect(cardVerificationNotes({ ...DATA, fromCallsign: '3Y0X/JA1ABC' }, undefined)).toEqual([
+      expect.stringContaining('only the base callsign JA1ABC can be attested'),
+    ]);
+    expect(cardVerificationNotes({ ...DATA, toCallsign: 'JA2XYZ/JA3XYZ' }, undefined)).toEqual([
+      expect.stringContaining('no single base callsign'),
+    ]);
+  });
+
+  it('takes a lowercase callsign for what it is, not a prefix or suffix', () => {
+    expect(cardVerificationNotes({ ...DATA, fromCallsign: 'ja1abc' }, undefined)).toEqual([]);
+  });
+
+  it('warns when both sides have the same base callsign', () => {
+    const notes = cardVerificationNotes({ ...DATA, toCallsign: 'JA1ABC/P' }, undefined);
+    expect(notes).toContainEqual(expect.stringContaining('both callsigns have the base callsign JA1ABC'));
+  });
+});

@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.22.1 |
-| 最終更新日 | 2026-11-22 |
+| バージョン | 0.22.2 |
+| 最終更新日 | 2026-11-23 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -174,6 +174,8 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | `429`（`"Rate limit exceeded"`）が返る | 接続元IP単位・署名者単位・サーバー全体のいずれかのレート制限を超えた（[外部設計書 4章](../external-design/external-design.md#4-エラー応答)。§2.3の各上限） | 1分ほど待って再試行する。正常な利用で頻発する場合は、該当する上限を引き上げる。リバースプロキシの配下で全利用者に起こる場合は、`TRUST_PROXY`の設定を確認する。`POST /qsl`・`POST /qsl/:hash/approve`や、`approve`・`create`の最初の問い合わせ（`GET /qsl/:hash/pending`・`GET /network/params`）で続く場合は、サーバー全体の枠が使い切られている可能性がある（§2.3の残るリスク）。承認する局は、別のサーバーや自分で起動したサーバーで承認できる |
 | CLIの`create`が`"... is not valid UTF-8 (Shift_JIS or another encoding?) ..."`で終了する | `--adif-file`または`--qsl-data`のファイルがUTF-8でない（ロギングソフトがShift_JISで出力したADIF等）。誤った文字のまま署名して恒久的な記録にしないため、拒否する | ロギングソフトの出力の設定、または`iconv -f SHIFT_JIS -t UTF-8`等でUTF-8に変換してから`create`をやり直す（何も送信されていないため、費用はかからない） |
 | CLIの`get --format adif`が`"WARNING: ... left out: ADIF (.adi) fields can only hold printable ASCII ..."`を表示する | カードの項目（日本語のコメント、制御文字等）に、表示可能なASCII文字以外が含まれる。または、他のクライアントが作ったカードで、項目の値が文字列でない（数値・配列・オブジェクト）。ADIF（.adi）には書けないため、その項目を出力しない | 必要なら、`get`（`--format adif`無し）のJSONで全項目を確認する |
+| CLIが`"The server did not say which Symbol network its node is on ..."`で止まる | サーバーの`GET /network/params`の応答に`network`が無い（古いサーバー、またはsymqslでないサーバー）。CLIは、ネットワークの分からないサーバーを使わない（TODO-064） | サーバーを更新する。または、別のサーバーを`--server`で指定する |
+| CLIの`get`が`"WARNING: ... symqsl's approve would not have shown this card as it is ..."`を表示する、または`--format adif`で`"Not exported as ADIF: ..."`で止まる | カードのメッセージが、承認時の厳密な規則を満たさない（他のクライアントが作ったカード等）。または、サーバーの`data`がメッセージのバイト列と一致しない（TODO-064） | 証拠として扱う前に、[検証手順書](../user-guide/verification-procedure.md)§3.2の手順で、メッセージのバイト列を自分で確かめる |
 | CLIの`register`が`"registration challenge: ... must be ... lowercase hex characters"`で終了する | サーバーが返したチャレンジの`challengeId`・`nonce`が、決められた形式（32桁・64桁の小文字の16進数）でない。古いまたは不正なサーバーの可能性がある | 何も署名していない。接続先（`--server`）が正しいかを確認する |
 | アグリゲートボンデッドが期限切れで確定しない | 交信相手局が承認（コサイン）を行わないまま、アグリゲートの期限（`create`の出力の`approvalDeadlineUtc`。既定では作成から約47時間）を過ぎた | 期限が切れたカードは承認できず、ハッシュロックしたXYMは戻らない（サーバー側で救う方法は無い）。`create`が表示する依頼文（ID・承認期限・承認のコマンド）を交信相手局へ送り、期限内に`approve <ID>`で承認するよう依頼する（`pending`の一覧は取りこぼしがありうる）。期限を過ぎた場合は、相手局が期限内に承認できることを確かめてから`create`で作り直す。利用者の進め方は[エンドユーザ向けの文書](../user-guide/user-guide.md)§6の運用ルールを参照 |
 | CLIの`claim`が`"The server reports that the node REFUSED the claim: <コード> ..."`で終了する | ノードが申告を拒否した（`Failure_Core_Insufficient_Balance`は、手数料に足りるXYMがアカウントに無い） | サーバーの報告であるため、迷ったら`lookup <コールサイン>`で確かめる。理由を取り除いて`claim`をやり直す。署名したアカウントのアドレス（`claim`が表示する）が意図したものかも確かめる |
@@ -224,3 +226,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.21.0 | 2026-11-22 | §2.3: 第三者による証明の送信・一覧（TODO-023）が、申告・検索の枠を共有することを追記 |
 | 0.22.0 | 2026-11-22 | §2.3: `PUBLIC_AUTHORITY`を追加（TODO-029） |
 | 0.22.1 | 2026-11-22 | §2.2: `HOST`の追加後のイメージを実際のビルド・起動で確かめたことを反映（TODO-061）。§2.3: TODO-062の残るリスクをユーザーが受け入れたことを追記。英語版（`technical-guide.en.md`）を作成（TODO-044） |
+| 0.22.2 | 2026-11-23 | §4のトラブルシューティングに、`network`の無いサーバーの拒否と、`get`のメッセージの厳密な確認の警告を追加（TODO-064） |

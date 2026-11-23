@@ -19,6 +19,7 @@ const TYPICAL_PARAMS: NetworkParams = {
   hashLockDurationBlocks: '5760',
   maxApprovalWindowHours: 47,
   blockGenerationTargetSeconds: 30,
+  network: 'testnet',
 };
 
 describe('parseXymAmount / formatXym', () => {
@@ -97,8 +98,10 @@ describe('checkNetworkParams', () => {
     expect(() =>
       checkNetworkParams({ ...TYPICAL_PARAMS, network: 'testnet' }, DEFAULT_SPENDING_LIMITS, 'mainnet'),
     ).toThrow('on "testnet", but this command is for mainnet');
-    // A server predating the field was testnet-only: fine for testnet, never taken as mainnet.
-    expect(() => checkNetworkParams(TYPICAL_PARAMS, DEFAULT_SPENDING_LIMITS, 'mainnet')).toThrow('on "testnet"');
+    // A server that does not name its network is refused for either network (TODO-064 (7)).
+    const { network: _omitted, ...unnamed } = TYPICAL_PARAMS;
+    expect(() => checkNetworkParams(unnamed, DEFAULT_SPENDING_LIMITS)).toThrow('did not say which Symbol network');
+    expect(() => checkNetworkParams(unnamed, DEFAULT_SPENDING_LIMITS, 'mainnet')).toThrow('did not say');
     expect(
       checkNetworkParams({ ...TYPICAL_PARAMS, network: 'mainnet' }, DEFAULT_SPENDING_LIMITS, 'mainnet').feeMultiplier,
     ).toBe(100n);

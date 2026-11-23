@@ -17,6 +17,7 @@ import {
 import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js';
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData, QslCardView } from '../src/qsl/types.js';
+import { cardVerificationNotes, strictCardData } from './cardVerification.js';
 import {
   adifBandFor,
   adifBandForFrequency,
@@ -1136,6 +1137,19 @@ async function reportCallsignAttestation(
 }
 
 /**
+ * The confirmation time (Unix ms) of an approved card, from the server-reported network timestamp;
+ * undefined when missing, malformed or in the future.
+ */
+function confirmedAtMs(card: QslCardView, network: SymbolNetwork): number | undefined {
+  const timestamp = card.confirmedAtTimestamp;
+  if (timestamp === undefined || !/^\d{1,20}$/.test(timestamp)) return undefined;
+  const timeMs = getFacade(network)
+    .network.toDatetime(new NetworkTimestamp(BigInt(timestamp)))
+    .getTime();
+  return Number.isFinite(timeMs) && timeMs <= Date.now() ? timeMs : undefined;
+}
+
+/**
  * For an approved card, whether its callsigns were attested for the signing keys when the card was
  * confirmed (design study §3.7: judged at the confirmation's height and time).
  */
@@ -1153,15 +1167,9 @@ async function reportApprovedCardAttestations(
     return;
   }
   const height = card.confirmedAtHeight;
-  const timestamp = card.confirmedAtTimestamp;
-  const timeMs =
-    height !== undefined && timestamp !== undefined && /^\d{1,20}$/.test(height) && /^\d{1,20}$/.test(timestamp)
-      ? getFacade(network)
-          .network.toDatetime(new NetworkTimestamp(BigInt(timestamp)))
-          .getTime()
-      : Number.NaN;
+  const timeMs = confirmedAtMs(card, network);
   // A missing, malformed or future confirmation time can't be judged at: say so rather than nothing.
-  if (height === undefined || !Number.isFinite(timeMs) || timeMs > Date.now()) {
+  if (height === undefined || !/^\d{1,20}$/.test(height) || timeMs === undefined) {
     if (loadTrustedAttestors(trustedAttestorsPath(network)).length > 0) {
       report(
         'The server gave no usable confirmation time, so attestations were not checked; the callsigns are UNVERIFIED.',
@@ -1191,6 +1199,22 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   assertServerNetwork(params, network);
 
   const card = await getQslCard(serverUrl, aggregateTransactionHash);
+  // What a verifier must weigh, for an approved card (TODO-064). Checked before anything is printed;
+  // problems go to stderr; the JSON output stays the server's view, escaped.
+  let strict: ReturnType<typeof strictCardData> | undefined;
+  if (card.state === 'approved') {
+    // The card must say it is on the network the reader accepts (TODO-064 (6)).
+    if (card.network !== network) {
+      throw new Error(
+        `The server reports this card on ${card.network === undefined ? 'no network' : quoted(card.network)}, but this command is for ${network}`,
+      );
+    }
+    strict = strictCardData(card);
+  }
+  const strictProblem = strict !== undefined && 'problem' in strict ? strict.problem : undefined;
+  const failedStrictWarning = (problem: string) =>
+    `WARNING: ${problem}. symqsl's approve would not have shown this card as it is; do not accept it ` +
+    'without checking the message bytes yourself (verification procedure §3.2).';
   // create names the file after the uppercase hash (symbol-sdk's Hash256.toString()).
   const savedSubmission = defaultSubmissionFileName(aggregateTransactionHash.toUpperCase());
   if (card.state === 'approved' && /^[0-9A-Fa-f]{64}$/.test(aggregateTransactionHash) && existsSync(savedSubmission)) {
@@ -1200,11 +1224,27 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
         `${savedSubmission} is no longer needed and may be deleted.`,
     );
   }
+  if (strict !== undefined) {
+    if ('problem' in strict) {
+      report(failedStrictWarning(strict.problem));
+    } else {
+      // Only about the strictly decoded data: a lenient reading is not what the card's bytes say.
+      for (const note of cardVerificationNotes(strict.data, confirmedAtMs(card, network))) report(note);
+    }
+  }
   if (format === 'json') {
     if (card.state !== 'awaiting_approval') {
       // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
       console.log(displaySafe(JSON.stringify(card, null, 2)));
-      await reportApprovedCardAttestations(serverUrl, network, card);
+      if (strictProblem === undefined) {
+        await reportApprovedCardAttestations(serverUrl, network, card);
+      } else {
+        // Never an ATTESTED line for callsigns read leniently (security-critic, TODO-064); and repeat
+        // the warning, which the JSON has scrolled away.
+        report(
+          `Attestations were not checked: the card failed the strict check. ${failedStrictWarning(strictProblem)}`,
+        );
+      }
       return;
     }
     // The rule is "the deadline decides" (user guide §6), so show it while the card is pending
@@ -1222,34 +1262,42 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
     return;
   }
 
-  if (!card.data) {
+  if (card.state !== 'approved' || strict === undefined) {
     throw new Error(
       `QSL card ${aggregateTransactionHash} is ${quoted(card.state)}, not approved — cannot export as ADIF yet`,
     );
   }
-  const band = adifBandFor(card.data);
+  // A log record must be what the card's bytes say under the approval rules, never a lenient reading
+  // of them (TODO-064 (1)).
+  if ('problem' in strict) {
+    throw new Error(`Not exported as ADIF: ${strict.problem}`);
+  }
+  const data = strict.data;
+  // The attestation judgment goes to stderr in ADIF mode too (TODO-064 (8)).
+  await reportApprovedCardAttestations(serverUrl, network, card);
+  const band = adifBandFor(data);
   if (band === undefined) {
     report(
-      `WARNING: BAND is left out: ${shownValue(card.data.band)} is not an ADIF band (such as 40m) or a frequency ` +
+      `WARNING: BAND is left out: ${shownValue(data.band)} is not an ADIF band (such as 40m) or a frequency ` +
         'that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.',
     );
   } else {
-    const frequencyBand = adifBandForFrequency(card.data.frequencyMhz);
+    const frequencyBand = adifBandForFrequency(data.frequencyMhz);
     if (frequencyBand !== undefined && frequencyBand !== band) {
       report(
-        `WARNING: the card's band (${band}) and its frequency (${shownValue(card.data.frequencyMhz)} MHz, in ` +
+        `WARNING: the card's band (${band}) and its frequency (${shownValue(data.frequencyMhz)} MHz, in ` +
           `${frequencyBand}) disagree; your logging software may flag the record.`,
       );
     }
   }
-  const leftOut = adifFieldsLeftOut(card.data);
+  const leftOut = adifFieldsLeftOut(data);
   if (leftOut.length > 0) {
     report(
       `WARNING: ${leftOut.join(', ')} ${leftOut.length === 1 ? 'is' : 'are'} left out: ADIF (.adi) fields can only ` +
         'hold printable ASCII. The full card is in the JSON output (get without --format adif).',
     );
   }
-  process.stdout.write(qslCardDataToAdifRecord(card.data));
+  process.stdout.write(qslCardDataToAdifRecord(data));
 }
 
 /**

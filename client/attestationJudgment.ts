@@ -45,8 +45,9 @@ export interface Judgment {
  *
  * 1. the attestor is trusted;
  * 2. the attestation was verified locally (the caller passes only verified ones);
- * 3. it was confirmed at or before `at.height` (when given) and the attestor's cutoff, and `at`'s time
- *    is not after its `validUntil`;
+ * 3. it was confirmed at or before `at.height` (when given) and the attestor's cutoff, its
+ *    confirmation time is not after `at`'s time (when judging at a confirmation), and `at`'s time is
+ *    not after its `validUntil`;
  * 4. no verified revocation from that attestor for that callsign, confirmed at or before the
  *    cutoff, took effect (with backdating capped at 30 days) at or before `at`'s time.
  *
@@ -73,6 +74,13 @@ export function judgeAttestation(input: {
     if (attestation.stationPublicKey !== station || attestation.attestation.callsign !== input.callsign) continue;
     if (attestor.cutoffHeight !== undefined && attestation.height > attestor.cutoffHeight) continue;
     if (input.at.height !== undefined && attestation.height > input.at.height) continue;
+    // Heights are only the server's word, and an attestation's confirmation time is bounded by its
+    // signed deadline: it must also not be confirmed after the moment judged at (TODO-064 (5)). This
+    // guards against misreported heights only; the moment itself (a card's confirmation) is still
+    // server-reported.
+    // Only when judging at a confirmation: judged "now", a node clock slightly ahead of ours would
+    // briefly hide a fresh attestation (qa-critic, TODO-064).
+    if (input.at.height !== undefined && Number(attestation.timestampMs) > input.at.timeMs) continue;
     if (input.at.timeMs > Date.parse(attestation.attestation.validUntil)) continue;
     const revocation = input.revocations.find(
       (candidate) =>
