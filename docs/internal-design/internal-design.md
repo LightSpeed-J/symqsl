@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.23.0 |
-| 最終更新日 | 2026-11-23 |
+| バージョン | 0.24.0 |
+| 最終更新日 | 2026-11-25 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -80,10 +80,12 @@ client/
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック、ネットワークの一致確認（§6.5参照）
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
-  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookupサブコマンド。`--network`でネットワークを選択）
-  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/callsign.ts`を含めてrootDirを repo root にする）
+  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookup/outbox/attest/attestorsサブコマンド。`--network`でネットワークを選択）
+  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/{callsign,attestation}.ts`を含めてrootDirを repo root にする）
   tsconfig.build.json     単独パッケージ用のビルド設定（`tsconfig.json`を継承し、テストを除いて`../dist-cli/package`へ出力する）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
+  commands/               （予定、TODO-066）get・pending・outbox・lookup・attest checkの処理を、構造化した結果を返す関数として切り出したもの（CLIとMCPの両方が使う。§6.11）
+  mcp/                    （予定、TODO-066）MCPサーバーのモード（`symqsl mcp`）。参照系のツールだけ。鍵の読み込み・署名のモジュールは使わない（§6.11）
 
 web/                    閲覧専用のWebページ（TODO-031）。ビルド不要・依存パッケージ無しの素のES Module。サーバーが`/`で配信する（`WEB_UI_ENABLED`）
   index.html              ページ本体（インラインスクリプト無し。CSPで`script-src 'self'`に限定）
@@ -270,6 +272,19 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - **CLI（`client/cli.ts`）**: `attest create`（証明者。要求のファイルを`wx`で書く。手数料の上限を確かめる）、`attest cosign <ファイル>`（局。鍵を先に読み、`checkAttestationRequest`を通ったものだけ、証明者のアドレス・コールサイン・有効期限・方法を表示し、確認〔`--yes`で省略〕の後に連署して`POST /callsigns/attestations`へ送る。期限切れのファイルは拒否する）、`attest revoke`（証明者。確認の後に`POST /callsigns/revocations`へ送る）、`attest check <コールサイン>`（自己申告ごとに判断を表示する）、`attestors list|add|remove`。`create --to-callsign`は、信用する証明者がある場合、自己申告ごとに現在の時点で判断し、`decideRecipient`に証明済みの公開鍵を渡す。証明済みがちょうど1件で、申告の一覧も証明の照会も不完全でなければ（照会に失敗した・打ち切られた証明者があれば不完全）、確認なしで使い、送信の後に記録する。ただし、以前に受け入れた鍵と違う場合は、証明があっても拒否する（初回の利用時に信用する方式を、証明が上書きしないため。漏えいした証明者の鍵や、サーバーが取り消しを隠した局の古い鍵で、宛先を黙って変えられないようにする。security-criticの指摘）。2件以上か、1件でも一覧・照会が不完全なら拒否する。0件なら従来どおり。`pending`の一覧と、承認待ちのカードの`get`には、証明の判断を表示しない（カードごとに証明者の数だけ照会が要り、サーバーの枠を使い切るため。承認の判断の場である`approve`で表示する）。`approve`は、発行局の公開鍵と`fromCallsign`の基本のコールサインを現在の時点で、`get`（承認済みのカード）は、発行局と`fromCallsign`、承認局と`toCallsign`を、確定の高さと時刻（`GET /qsl/:hash`の`confirmedAtHeight`・`confirmedAtTimestamp`）で判断して表示する。信用する証明者が無ければ、従来の「未検証」の注記だけを表示する。承認済みのカードで、サーバーが使える確定の時刻を返さない場合は、判断せずに「未検証」と表示する。取り消しは、それより前に確定した証明だけを打ち消す（取り消しの後に、同じ証明者が新しい有効期限で作り直した証明は有効。短縮の後の延長のため）。照会の失敗は、そう表示するだけで、コマンドを失敗させない。
 - **サーバー（`src/directory/attestationService.ts`・`src/routes/callsigns.ts`）**: `assertAttestationShape`・`assertRevocationShape`は、外部設計書3.14・3.15節の項目を、キャッシュした値だけで確かめる（連署の解析は`transactionPayload.ts`の`embeddedTransactions(…, { allowCosignatures: true })`・`aggregateCosignatures`・`verifyCosignature`、最上位の転送は`topLevelTransfer`）。その後、申告と共有の全体の枠を使い、`assertClaimFeeAndDeadline`で手数料と期限を確かめて中継する。`lookupAttestations`は、ノードの`/transactions/confirmed`を、証明者が署名した埋め込みのアカウントメタデータ（`type=16708&embedded=true&signerPublicKey=`）と、証明者から局への転送（`type=16724&signerPublicKey=&recipientAddress=<base32>`）について1ページずつ読み、前者は記録先が局のものだけ、そのアグリゲートを最大10件取得して、組み立て直しに要る項目だけを返す（形の合わないものは除く）。`GET /callsigns/attestations`は、`/:callsign`より先に登録する。
 
+### 6.11 MCPサーバーのモード（`client/mcp/`・`client/commands/`、TODO-066、未実装）
+
+[設計検討書](../architecture/design-study-mcp-server.md)のD1〜D8（2026-11-25決定、同日の評価で補った。D5の変更は2026-11-26に確定）に基づく予定の設計です。外部の仕様は[外部設計書 6章](../external-design/external-design.md)、要求は要求仕様書FR-8です。
+
+- **読み取りと署名のモジュールの分離（下準備）**: 現在、`client/apiClient.ts`は署名付きの要求のために`httpSignature.ts`を静的に読み込み、`verifyPendingQslCard`・`createQslAggregate`は署名の関数と同じ`client/transactionBuilder.ts`にある（`attestationCheck.ts`は`apiClient.ts`を、`attestationBuilder.ts`は`transactionBuilder.ts`を読み込む）。切り出しの前に、(1) `apiClient.ts`を署名の要らない読み取りの関数と署名付きの要求の関数とに分け、(2) `createQslAggregate`・`verifyPendingQslCard`を署名を行わないモジュールに移す（作る側と承認する側が同じ形を共有する設計は変えない）。(3) `attestationCheck.ts`が使う`verifyConfirmedAttestation`・`verifyConfirmedRevocation`と、共有の`createAttestationAggregate`を署名を行わないモジュールに移し、その経路が`transactionBuilder.ts`（`applyFee`）に届かないようにする。
+- **処理と表示の分離**: `client/cli.ts`の`get`・`pending`・`outbox`（`--prune`以外）・`lookup`・`attest check`の処理を、`client/commands/`の関数に切り出す。関数は`console`に書かず、`verifiedByClient`・`checkedAgainstServerReport`・`serverReported`・`localRecord`・`issuerSupplied`・`notes`に分けた値を返す（外部設計書6.2節）。判定の理由と`notes`には、発行局・サーバーが書いた値を埋め込まず、項目の名前で指す（CLIの表示では、従来どおり値を引用してよい）。CLIはその値を、現在と同じ出力（標準出力のJSON、標準エラー出力の注意、終了コード）に整形する。切り出しの前に、これらのコマンドの出力と終了コードを固定するテスト（§9）を加え、切り出しの後も変わらないことを確かめる。`client/commands/`は鍵の読み込み・署名のモジュールを読み込まない。
+- **MCPの入口（2段階の起動）**: `symqsl mcp`は、`bin`から呼ぶ小さな振り分けのモジュールから始める。このモジュールはNode.jsの組み込みモジュール（`node:`）だけを静的に読み込み（ESMは静的な読み込みを先に評価するため、SDKや`zod`への静的な読み込みがあると、検査より前に依存のコードが動く）、(1) 名前が大文字・小文字を区別せずに`PRIVATE`と`KEY`をこの順に含む、または`PRIVKEY`を含む環境変数があれば、その名前を標準エラー出力に書いて0以外で終了し、値が（前後の空白・引用符と先頭の`0x`を除いて）ちょうど64桁の16進数である変数〔`SYMQSL_PUBLIC_KEY`を除く〕は名前を警告し、(2) 許可した環境変数だけを渡し、権限の指定（`--permission`と読み取りの許可）を付けて、`process.execPath`でMCPサーバーの本体を子プロセスとして起動する（標準入出力は引き継ぐ）。子プロセスは、(3) MCPのSDK（`@modelcontextprotocol/server`・`@modelcontextprotocol/server/stdio`）を動的な`import()`で読み込み、(4) `tools`の機能だけを宣言してツールを登録し、`StdioServerTransport`で接続する。`create`・`approve`等の経路と`cli.ts`を経由しない。リポジトリの複製から使う場合も、ビルドした振り分けのモジュールを`node`で起動する専用の手順を使う（`npm run client -- mcp`は使わない）。
+- **ツール**: `client/mcp/`の各ツールは、入力をzodのスキーマで検証し、ネットワークを確かめ（呼ぶたびに`getNetworkParams`と`assertServerNetwork`。応答は60秒まで使い回す。ネットワークは`testnet`に固定）、`client/commands/`の関数を呼んで、その値を`structuredContent`と`content`に整形するだけにする。検証の処理を`client/mcp/`に持たない。すべての文字列を`displaySafeLine`で無害化し、切った値には印を付ける（`export_adif`のADIFの記録だけは`displaySafe`とし、改行と長さの制限を適用しない）。`structuredContent`の最初の項目を`verdict`とする。`content`は固定の形式の判定の行で始め、`issuerSupplied`・`serverReported`は応答ごとに乱数で作る区切りの間にJSONで書く。1回の呼び出しで送るAPIの要求の数に上限を設ける（`lookup_callsign`の証明の問い合わせ等）。
+- **標準出力の保護**: MCPのモードでは標準出力をプロトコルだけに使う。`client/commands/`の関数が標準出力に書かないことと、`mcp`の実行中に標準出力へプロトコル以外が書かれないことを、テストで確かめる。
+- **誤りの防止**: ESLintの`no-restricted-imports`（パターンでの指定）で、`client/mcp/**`・`client/commands/**`から`client/keyInput.ts`・`client/httpSignature.ts`と、署名を行うモジュールを読み込めないようにする。保証ではない（動的な`import()`は検出できない）ため、MCPの子プロセスに読み込まれたモジュールの一覧と、検査で止まる場合に`@modelcontextprotocol/*`・`zod`が読み込まれないことを、実行時のテスト（読み込みのフック）で確かめる。
+- **権限**: 子プロセスは、Node.jsの権限モデル（`--permission`）の下で、読み取りをパッケージのディレクトリとテストネット用の手元の記録のファイルのあるフォルダー（`ownerOnlyFile.ts`がフォルダーの権限も確かめるため）に限り、書き込みと子プロセスの起動を禁じて動かす（`symbol-crypto-wasm-node`の`.wasm`が読み込めることを確かめる）。権限モデルはネットワークの通信を制限せず、回避の脆弱性もあったため、できる限りの補助である。
+- **配布**: `@modelcontextprotocol/server`・`@modelcontextprotocol/core`・`zod`（4.6.6以降）を、リポジトリのルートでは開発用の依存、`packaging/cli/package.json`では版を固定した依存と`bundleDependencies`に加える。`scripts/build-cli-package.mjs`では、直接の依存の版の一致の検査をすべての直接の依存に広げ、同梱するパッケージの名前を許可リストと照合し、`files`とファイル一覧の検査に`client/commands/`・`client/mcp/`・入口のモジュールの出力と`THIRD_PARTY_NOTICES`を加え、MCPの2つのパッケージのLICENSEがあることと新たな`NOTICE`のファイルが無いことを確かめる。`@modelcontextprotocol/server`に取り込まれた第三者のコードは、ソースマップから取り出した一覧をリポジトリの一覧と照合し、脆弱性を確かめ、`THIRD_PARTY_NOTICES`に含める（TODO-068）。
+
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
 サーバー・クライアント間認証（[外部設計書 1.1節](../external-design/external-design.md#11-認証)、[アーキテクチャ設計書 7.2節](../architecture/architecture.md#72-認証方式)）の実装詳細。
@@ -339,6 +354,8 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - TODO-040のテスト: `src/qsl/qslService.test.ts`は、期限の検証（端末の時計が数秒〜30分進んでいる・遅れている場合に受け付けること、時計の大きなずれ、1時間未満の承認期限、ハッシュロックより長いアグリゲートの期限、ネットワークの上限を使うこと）を、`client/transactionBuilder.test.ts`は`approvalWindowHours`を、`src/qsl/pendingQslCard.test.ts`は`listPendingQslCards`（QSLカードの形でないもの・不正なハッシュ・取得に失敗したものの読み飛ばし、ページ送りと`truncated`）と`GET /qsl/pending`（400、`/:hash`に捕まらないこと、レート制限）を、`src/symbol/networkInfo.test.ts`はネットワークの設定値の期間の解析とネットワーク時刻の取得（不正な値でエラーになること）を確かめる。`GET /qsl/pending`の同時実行数の上限による503も確かめる。CLIの`pending`コマンドの絞り込み（自局が発行したものの除外）、CLIの承認期限2時間未満での作成の拒否、`TRUST_PROXY`の配線は、自動テストの対象外である。
 - 目的適合性の課題への対応（2026-10-25）のテスト: `src/symbol/transactionPayload.test.ts`は、`embeddedTransactions`が`symbol-sdk`で構築したQSLアグリゲートの埋め込み転送（署名者・宛先・モザイク数・メッセージ）を正しく読むこと、大きさの矛盾したアグリゲートと、アグリゲートでないものを拒否することを確かめる。`src/qsl/qslService.test.ts`は、事前検証の13〜15項目目（上限を超えるメッセージ、最低手数料に満たないアグリゲート、自局宛てのカード、3本目の転送、宛先の食い違い）と、確定済みのハッシュロックによる再送（2時間の期限を過ぎても受け付け、承認期限の1時間前を過ぎると拒否）を確かめる。`src/qsl/waitForConfirmation.test.ts`は、確定待ち中の`5xx`・接続の切断を許容し、その他の`4xx`では中断すること、`relayQslCard`がハッシュロックのアナウンスへの`5xx`の後も確定待ちを続けること、アグリゲートのアナウンスの一時的な失敗を再試行し、失敗し続けると`AggregateRelayError`になること、一時的でない失敗は再試行しないことを確かめる。`src/symbol/networkInfo.test.ts`はメッセージの最大長とネットワーク識別子の取得を、`client/spendingLimits.test.ts`はネットワークの一致の確認とメッセージの最大長の扱いを、`client/transactionBuilder.test.ts`は自局宛ての拒否とメインネット用の構築を、`src/qsl/message.test.ts`は`assertQslMessageFits`（文字数ではなくバイト数で数えること）を確かめる。`client/submissionFile.test.ts`は、保存ファイルの書き出しと読み戻し、不正なファイル（JSONでない、`null`、別の形式、未知のネットワーク、文字列でない値）の拒否を確かめる。`src/qsl/waitForConfirmation.test.ts`は、`currentSubmissionContext`の再送の判定（確定済みなら`true`、404・未確定なら`false`、その他のエラーは失敗）と、ハッシュロックのアナウンス後の失敗がすべて`AggregateRelayError`になること、`429`を一時的な失敗として扱うことも確かめる。`src/qsl/qslService.test.ts`は、コサイン分を含まない手数料、署名後に差し替えた埋め込みトランザクション、コサインの付いた申請、別のネットワークの申請の拒否も確かめる。さらに、`src/qsl/qslService.test.ts`のテストは、SDKで直接組み立てた正しい形を受け入れることを対照として、バージョン1でない埋め込み転送、別のネットワークを示す埋め込みヘッダー、別のネットワークの宛先アドレスの拒否を、`src/symbol/transactionPayload.test.ts`は0でない予約フィールド（アグリゲート・埋め込みヘッダー・転送本体）とパディングの拒否を、`src/qsl/waitForConfirmation.test.ts`はハッシュロックとアグリゲートのアナウンスへの`429`の扱いと、再送時に確定済みのハッシュロックを再アナウンスも確定待ちもしないことを確かめる。`src/app.test.ts`は、ルートが`validateQslSubmission`の`hashLockConfirmed`を中継に渡すことを確かめる。CLIの`create`の、失敗時にファイルを残すことと`wx`での書き出し、`resubmit`の実行そのもの（ファイルの読み込みから送信まで）は、自動テストの対象外である。
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
+
+- MCPサーバーのモード（予定、TODO-066、§6.11）のテスト: 切り出しの前に、`get`・`pending`・`outbox`・`lookup`・`attest check`の標準出力・標準エラー出力・終了コードを固定するテストを加える（APIの応答は差し替える）。MCPのモードについては、名前による起動の拒否と値による警告、子プロセスの環境変数が許可したものだけであること、ツールの入力に鍵・URL・ネットワークが無いこと、テストネット以外のサーバーでのエラー、結果の区分と、判定の理由・`notes`に信頼できない値が入らないこと、すべての文字列の無害化、標準出力にプロトコル以外を書かないこと、MCPのプロセスに鍵の読み込み・署名のモジュールが読み込まれないこと、`create`等の経路でSDKを読み込まないことを確かめる。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
 
@@ -413,3 +430,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.22.0 | 2026-11-22 | §7.1: 署名対象に`@authority`を加えた（TODO-029） |
 | 0.22.1 | 2026-11-22 | §6: `get`もサーバーのネットワークを確かめ、違えば止まることを追記し、承認期限の表示の説明を合わせた（TODO-044の検証手順書のqa-criticの指摘） |
 | 0.23.0 | 2026-11-23 | TODO-064: `extractConfirmedQslCard`がネットワークを照合し、`network`・`messageHex`を返す。`get`の検証（`client/cardVerification.ts`）を追加。証明の判断に確定の時刻の条件を追加。`network`の無いサーバーを拒否する |
+| 0.24.0 | 2026-11-25 | §6.11 MCPサーバーのモード（TODO-066、未実装）の設計と、§1のモジュール構成・§9のテスト方針の予定を追加（同日の評価を受けて、読み取りと署名のモジュールの分離、MCP専用の入口、結果の区分、環境変数の検査、権限、取り込まれたコードの点検を補った）。§1の`cli.ts`のサブコマンドと`client/tsconfig.json`の記載の漏れを修正 |

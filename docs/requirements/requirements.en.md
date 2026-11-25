@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Requirements specification (also serves as a functional overview for third parties) |
-| Translated from | [`requirements.md`](requirements.md) version 0.13.1 (2026-11-22) |
+| Translated from | [`requirements.md`](requirements.md) version 0.14.0 (2026-11-25) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`requirements.md`](requirements.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists ([external design](../external-design/external-design.en.md)); other links point to Japanese documents.
@@ -88,6 +88,17 @@ These requirements come from the decision of 2026-11-14 ([design study](../archi
 - Before cosigning an attestation someone else has assembled, a station can check with its client that it contains only the attestation (it does not cosign anything that includes, for example, a transfer of funds).
 - In the first stage, a revocation of an attestation or of an acknowledgement that the server or node hides cannot be detected (accepted as a residual risk; D2 in the decision log of 2026-11-14).
 
+### 3.8 Operation from generative AI (FR-8, not yet implemented)
+
+A requirement from the decision of 2026-11-25 ([design study](../architecture/design-study-mcp-server.md), TODO-066). Not yet implemented.
+
+- The CLI client has a mode in which it runs as an MCP (Model Context Protocol) server, so that generative AI (an MCP host) can operate it ([external design, chapter 6](../external-design/external-design.en.md)).
+- The first stage offers only read operations that need no private key: looking up and verifying a QSL card, listing and verifying the pending cards addressed to your station, the state of the cards you sent, looking up a callsign with the attestation judgment, ADIF export, and information on the server's network. A second stage will add drafting a card from a contact record. The user signs it with the CLI on their own machine.
+- Operation from generative AI is limited to testnet.
+- The client's own code makes every verification judgment (whether a card can be approved, strict decoding, the network match, the attestation judgment); generative AI only receives the results. The results keep apart what the client verified cryptographically, what the client checked only for consistency of the server's report, what the server reported and what the issuer wrote.
+- Generative AI must not be able to choose the private key, the server or the network. The mode must not start if an environment variable that may hold a private key (judged by its name) is set, and only allowlisted environment variables may reach the MCP dependencies.
+- The final decision to approve is made by the user at the confirmation prompt of the CLI's `approve` (an AI's decision is never taken as the user's consent). Drafting cards (the second stage) will be offered only after the CLI's `create` has a prompt that shows the content before signing (it has none today).
+
 ## 4. Non-functional requirements
 
 | No. | Category | Requirement |
@@ -95,7 +106,7 @@ These requirements come from the decision of 2026-11-14 ([design study](../archi
 | NFR-1 | Supported networks | SYMBOL **testnet** is the default. **Mainnet** can be used only when the user explicitly specifies it (experimental; not recommended before the mainnet trial [TODO-050], which follows the field trial on testnet [completed 2026-11-15]). If the network the user chose does not match the network of the node the server is connected to, the client must neither sign nor send anything |
 | NFR-2 | Data integrity | Approved QSL cards cannot be tampered with, thanks to the blockchain's consensus |
 | NFR-3 | Availability | The system's availability depends on the availability of the SYMBOL node it connects to. In the current phase it runs as a single node and a single process, and high availability is not a requirement |
-| NFR-4 | Security | Private keys are never sent to or held by the API server. Both creating a QSL card (building and signing the hash lock and the aggregate bonded transaction) and approving one (building and signing the cosignature) are done in the user's local environment by the bundled CLI client (`client/`); the symqsl API server acts purely as a relay that receives signed transactions and announces them to the SYMBOL node (see R1 in the [project charter](../project-management/project-charter.md); resolved on 2026-09-13) |
+| NFR-4 | Security | Private keys are never sent to or held by the API server. Both creating a QSL card (building and signing the hash lock and the aggregate bonded transaction) and approving one (building and signing the cosignature) are done in the user's local environment by the bundled CLI client (`client/`); the symqsl API server acts purely as a relay that receives signed transactions and announces them to the SYMBOL node (see R1 in the [project charter](../project-management/project-charter.md); resolved on 2026-09-13). The CLI client's MCP server mode (FR-8, not yet implemented) does not handle private keys either and has no path for giving one to generative AI (R11) |
 | NFR-5 | Portability | The system does not depend on a specific cloud vendor and can be containerized |
 | NFR-6 | Security (authentication) | Authentication between server and client issues no new shared secret (API key, etc.); requests are self-signed (a limited subset of RFC 9421) with the SYMBOL account key the user already has. The key for API authentication and the key for signing QSO transactions are not separated (operability takes priority). Implemented (TODO-028). By default the server runs with `AUTH_MODE=observation` (verification is only logged), so switch to `AUTH_MODE=required` before running it publicly (see the [decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ) and [external design §1.1](../external-design/external-design.en.md#11-authentication)) |
 
@@ -109,6 +120,7 @@ These requirements come from the decision of 2026-11-14 ([design study](../archi
 
 - Searching lists of QSL cards and statistics
 - Production operation on mainnet
+- Operations from generative AI (MCP) that sign (directly creating or approving). The second stage goes as far as drafting a card; direct execution will be decided separately (FR-8, decision of 2026-11-25)
 - Screens for creating or approving that ask for a private key in the browser, and mobile apps (the read-only web page is provided as described in §5. Approving from the browser through integration with existing SYMBOL wallets will be designed later, per the decision of 2026-11-13 [[TODO-031](../../todo/TODO.md)])
 
 (The "batch issuing of several contacts" previously listed here was removed from the out-of-scope list by the decision of 2026-11-13 [[decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ)]. By the decision of 2026-11-14, it was defined as requirements for recording logs and confirming by matching [§3.6, FR-6] [[TODO-048](../../todo/TODO.md)].)
@@ -118,3 +130,4 @@ These requirements come from the decision of 2026-11-14 ([design study](../archi
 | Date | Translated from | Notes |
 |---|---|---|
 | 2026-11-22 | `requirements.md` 0.13.1 | First English translation (TODO-044). The Japanese change history (§7 of the original) is not translated |
+| 2026-11-25 | `requirements.md` 0.14.0 | Added operation from generative AI (FR-8, TODO-066), with the matching changes to NFR-4 and §6 |
