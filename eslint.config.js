@@ -9,6 +9,14 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 // docs/internal-design/internal-design.md's coding-style section for the full rationale.
 // Type-aware rules only apply to **/*.ts: this file itself (eslint.config.js) is plain JS and
 // isn't part of that tsconfig.
+// Bip32 is exported only from the package root; symbol-sdk/symbol has no Bip32, and the package's
+// exports map blocks deep imports. A dynamic import('symbol-sdk') is not caught by this rule (TODO-046).
+const NO_BIP32 = {
+  name: 'symbol-sdk',
+  importNames: ['Bip32'],
+  message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
+};
+
 export default tseslint.config(
   { ignores: ['dist/**', 'dist-cli/**', 'node_modules/**'] },
   js.configs.recommended,
@@ -39,14 +47,47 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
+          paths: [NO_BIP32],
+        },
+      ],
+    },
+  },
+  {
+    // The read-only commands (and the planned MCP mode) never read a key or sign anything (TODO-066,
+    // design study §5.1): they must not load the modules that do. A mistake guard, not a guarantee —
+    // a dynamic import() is not caught; the MCP mode will also test the modules it actually loads.
+    // Repeats NO_BIP32: a later config replaces an earlier one's options for the same rule.
+    files: ['client/commands/**/*.ts', 'client/mcp/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
           paths: [
+            NO_BIP32,
             {
-              // Bip32 is exported only from the package root; symbol-sdk/symbol has no Bip32, and the
-              // package's exports map blocks deep imports. A dynamic import('symbol-sdk') is not
-              // caught by this rule (TODO-046).
               name: 'symbol-sdk',
-              importNames: ['Bip32'],
-              message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
+              importNames: ['PrivateKey'],
+              message: 'client/commands/ and client/mcp/ never handle a private key (TODO-066).',
+            },
+            {
+              name: 'symbol-sdk/symbol',
+              importNames: ['KeyPair'],
+              message: 'client/commands/ and client/mcp/ never handle a key pair (TODO-066).',
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                '**/keyInput.js',
+                '**/httpSignature.js',
+                '**/signedApi.js',
+                '**/transactionBuilder.js',
+                '**/attestationBuilder.js',
+                // cli.ts statically loads all of the above.
+                '**/cli.js',
+              ],
+              message:
+                'client/commands/ and client/mcp/ must not load key reading or signing (TODO-066); use apiClient.js, qslCard.js or attestationVerify.js.',
             },
           ],
         },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { VerifiedAttestation, VerifiedRevocation } from './attestationBuilder.js';
+import type { VerifiedAttestation, VerifiedRevocation } from './attestationVerify.js';
 import { judgeAttestation, type TrustedAttestor } from './attestationJudgment.js';
 
 const A = 'A'.repeat(64);

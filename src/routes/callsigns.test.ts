@@ -3,7 +3,8 @@ import type { Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getFacade } from '../../client/facade.js';
 import { accountFromPrivateKey, buildCallsignClaimTransaction } from '../../client/transactionBuilder.js';
-import { submitCallsignClaim, SymqslApiError } from '../../client/apiClient.js';
+import { SymqslApiError } from '../../client/apiClient.js';
+import { submitCallsignClaim } from '../../client/signedApi.js';
 import { createApp, type CreateAppOverrides } from '../app.js';
 
 const facade = getFacade('testnet');

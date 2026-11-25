@@ -1,5 +1,5 @@
 import { revocationEffectiveMs } from '../src/directory/attestation.js';
-import type { VerifiedAttestation, VerifiedRevocation } from './attestationBuilder.js';
+import type { VerifiedAttestation, VerifiedRevocation } from './attestationVerify.js';
 
 // "Attested" or not (TODO-023, design study docs/architecture/design-study-log-matching-and-directory.md
 // §3.5), judged only from attestations and revocations whose signatures were checked locally

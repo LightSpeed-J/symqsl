@@ -8,7 +8,7 @@ import {
   verifyConfirmedRevocation,
   type ConfirmedAttestationFields,
   type ConfirmedRevocationFields,
-} from './attestationBuilder.js';
+} from './attestationVerify.js';
 import { judgeAttestation, type JudgedAt, type Judgment, type TrustedAttestor } from './attestationJudgment.js';
 
 // Asks the server for each trusted attestor's attestations of and revocations to a station, checks

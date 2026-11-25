@@ -14,10 +14,9 @@ import {
   checkAttestationRequest,
   cosignAttestation,
   parseAttestationRequest,
-  verifyConfirmedAttestation,
-  verifyConfirmedRevocation,
   type AttestationRequest,
 } from './attestationBuilder.js';
+import { verifyConfirmedAttestation, verifyConfirmedRevocation } from './attestationVerify.js';
 import { getFacade } from './facade.js';
 import { accountFromPrivateKey } from './transactionBuilder.js';
 

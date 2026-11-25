@@ -1,10 +1,8 @@
-import type { KeyPair } from 'symbol-sdk/symbol';
 import type { QslCardView } from '../src/qsl/types.js';
-import type { ConfirmedAttestationFields, ConfirmedRevocationFields } from './attestationBuilder.js';
+import type { ConfirmedAttestationFields, ConfirmedRevocationFields } from './attestationVerify.js';
 import { displaySafeLine } from './displaySafe.js';
 import type { BalanceAnswer, TransactionStatusAnswer } from './chainStatus.js';
-import { buildSignedHeaders } from './httpSignature.js';
-import type { CosignatureJson, PendingQslCardFields } from './transactionBuilder.js';
+import type { PendingQslCardFields } from './qslCard.js';
 
 /** Thrown when the symqsl server returns a non-2xx response; `status` mirrors its HTTP status. */
 export class SymqslApiError extends Error {
@@ -23,7 +21,7 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
  * `POST /qsl` waits on the server for the hash lock to confirm (up to about a minute) and then
  * relays the aggregate with retries, so it gets much longer.
  */
-const QSL_SUBMIT_TIMEOUT_MS = 300_000;
+export const QSL_SUBMIT_TIMEOUT_MS = 300_000;
 /**
  * `GET /qsl/pending` may read up to 3 pages and 60 cards from the node one batch after another
  * (each node call bounded at 10s), and `GET /callsigns/:callsign` a page plus up to 10 accounts, so
@@ -53,14 +51,6 @@ async function readBoundedText(response: Response, what: string): Promise<string
     chunks.push(value);
   }
   return new TextDecoder().decode(Buffer.concat(chunks));
-}
-
-/**
- * Request-signature headers for a POST to `path` on `baseUrl`'s server, signed for that server's
- * authority (TODO-029): the one place the client decides which server a signature is for.
- */
-function signedPostHeaders(baseUrl: string, path: string, body: string, keyPair: KeyPair) {
-  return buildSignedHeaders({ method: 'POST', authority: new URL(baseUrl).host, path, body, keyPair });
 }
 
 export async function apiRequest<T>(
@@ -121,57 +111,6 @@ export interface NetworkParams {
 /** Fetches the network/config parameters needed to build a hash lock + QSL aggregate transaction. */
 export function getNetworkParams(baseUrl: string): Promise<NetworkParams> {
   return apiRequest(baseUrl, '/network/params');
-}
-
-export interface SubmitQslCardInput {
-  signedHashLockPayload: string;
-  signedAggregatePayload: string;
-  aggregateTransactionHash: string;
-  hashLockTransactionHash: string;
-}
-
-export interface SubmitQslCardResult {
-  aggregateTransactionHash: string;
-  hashLockTransactionHash: string;
-}
-
-/** The JSON shape `facade.transactionFactory.static.attachSignature(...)` produces. */
-interface SignedPayloadJson {
-  payload: string;
-}
-
-/**
- * Submits an already built-and-signed QSL card for symqsl to announce to the Symbol network. Also
- * signs the HTTP request itself (RFC 9421 subset) with the same account key, per
- * docs/external-design/external-design.md §1.1.
- */
-export function submitQslCard(
-  baseUrl: string,
-  input: SubmitQslCardInput,
-  keyPair: KeyPair,
-): Promise<SubmitQslCardResult> {
-  const body = JSON.stringify({
-    signedHashLockPayload: JSON.parse(input.signedHashLockPayload) as SignedPayloadJson,
-    signedAggregatePayload: JSON.parse(input.signedAggregatePayload) as SignedPayloadJson,
-    aggregateTransactionHash: input.aggregateTransactionHash,
-    hashLockTransactionHash: input.hashLockTransactionHash,
-  });
-  const headers = signedPostHeaders(baseUrl, '/qsl', body, keyPair);
-  return apiRequest(baseUrl, '/qsl', { method: 'POST', body, headers }, QSL_SUBMIT_TIMEOUT_MS);
-}
-
-/** Submits an already built-and-signed approval cosignature for a pending QSL card, also
- * request-signing with the cosigner's key (see `submitQslCard`). */
-export function submitApproval(
-  baseUrl: string,
-  aggregateTransactionHash: string,
-  cosignature: CosignatureJson,
-  keyPair: KeyPair,
-): Promise<void> {
-  const path = `/qsl/${aggregateTransactionHash}/approve`;
-  const body = JSON.stringify({ cosignature });
-  const headers = signedPostHeaders(baseUrl, path, body, keyPair);
-  return apiRequest(baseUrl, path, { method: 'POST', body, headers });
 }
 
 /** Fetches what the approving CLI needs to check a pending QSL card before cosigning it (TODO-032). */
@@ -250,24 +189,6 @@ export function lookupCallsign(baseUrl: string, callsign: string, signal?: Abort
   );
 }
 
-export interface SubmitCallsignClaimResult {
-  transactionHash: string;
-  signerPublicKey: string;
-  callsign: string;
-  state: string;
-}
-
-/** Submits a built-and-signed callsign self-claim, request-signed with the same key (see `submitQslCard`). */
-export function submitCallsignClaim(
-  baseUrl: string,
-  signedClaimPayload: string,
-  keyPair: KeyPair,
-): Promise<SubmitCallsignClaimResult> {
-  const body = JSON.stringify({ signedClaimPayload: JSON.parse(signedClaimPayload) as SignedPayloadJson });
-  const headers = signedPostHeaders(baseUrl, '/callsigns/claims', body, keyPair);
-  return apiRequest(baseUrl, '/callsigns/claims', { method: 'POST', body, headers });
-}
-
 /** The node's status of any transaction, as `GET /transactions/:hash/status` reports it (TODO-058). */
 export function getTransactionStatus(
   baseUrl: string,
@@ -280,34 +201,6 @@ export function getTransactionStatus(
 /** An account's network-currency balance, as `GET /balances/:address` reports it (TODO-058). */
 export function getBalance(baseUrl: string, address: string): Promise<BalanceAnswer> {
   return apiRequest(baseUrl, `/balances/${encodeURIComponent(address)}`);
-}
-
-export interface SubmitDirectoryTransactionResult {
-  transactionHash: string;
-  callsign: string;
-  state: string;
-}
-
-/** Submits an attestation the station has cosigned, request-signed with the station's key (TODO-023). */
-export function submitAttestation(
-  baseUrl: string,
-  signedAttestationPayload: string,
-  keyPair: KeyPair,
-): Promise<SubmitDirectoryTransactionResult> {
-  const body = JSON.stringify({ signedAttestationPayload: JSON.parse(signedAttestationPayload) as SignedPayloadJson });
-  const headers = signedPostHeaders(baseUrl, '/callsigns/attestations', body, keyPair);
-  return apiRequest(baseUrl, '/callsigns/attestations', { method: 'POST', body, headers });
-}
-
-/** Submits an attestor's revocation, request-signed with the attestor's key (TODO-023). */
-export function submitRevocation(
-  baseUrl: string,
-  signedRevocationPayload: string,
-  keyPair: KeyPair,
-): Promise<SubmitDirectoryTransactionResult> {
-  const body = JSON.stringify({ signedRevocationPayload: JSON.parse(signedRevocationPayload) as SignedPayloadJson });
-  const headers = signedPostHeaders(baseUrl, '/callsigns/revocations', body, keyPair);
-  return apiRequest(baseUrl, '/callsigns/revocations', { method: 'POST', body, headers });
 }
 
 /** One attestor's attestations of and revocations to one station. Untrusted: verify every entry. */

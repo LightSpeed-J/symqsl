@@ -4,13 +4,8 @@ import type { Address } from 'symbol-sdk/symbol';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { getFacade } from './facade.js';
-import {
-  accountFromPrivateKey,
-  approvalWindowHours,
-  buildQslAggregateBonded,
-  verifyPendingQslCard,
-  type PendingQslCardFields,
-} from './transactionBuilder.js';
+import { accountFromPrivateKey, approvalWindowHours, buildQslAggregateBonded } from './transactionBuilder.js';
+import { verifyPendingQslCard, type PendingQslCardFields } from './qslCard.js';
 
 const SENDER_PRIVATE_KEY = '1'.repeat(64);
 const RECIPIENT_PRIVATE_KEY = '2'.repeat(64);

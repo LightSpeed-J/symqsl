@@ -3,47 +3,31 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { PublicKey } from 'symbol-sdk';
-import { NetworkTimestamp } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import { baseCallsign, canonicalCallsign } from '../src/directory/callsign.js';
 import { assertApprovableQslCardData, assertQslMessageFits, decodeQslMessageStrict } from '../src/qsl/message.js';
-import {
-  approvalNoticeLines,
-  issuerGetCommand,
-  pendingDeadlineUtc,
-  suggestedCheckTimes,
-  type QsoSummary,
-} from './approvalNotice.js';
+import { approvalNoticeLines, issuerGetCommand, suggestedCheckTimes, type QsoSummary } from './approvalNotice.js';
 import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js';
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
-import type { QslCardData, QslCardView } from '../src/qsl/types.js';
-import { cardVerificationNotes, strictCardData } from './cardVerification.js';
-import {
-  adifBandFor,
-  adifBandForFrequency,
-  adifFieldsLeftOut,
-  decodeUtf8Input,
-  parseAdifRecords,
-  qslCardDataFromAdifRecord,
-  qslCardDataToAdifRecord,
-} from './adif.js';
+import type { QslCardData } from '../src/qsl/types.js';
+import { decodeUtf8Input, parseAdifRecords, qslCardDataFromAdifRecord } from './adif.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
   getPendingQslCard,
-  getQslCard,
-  listPendingQslCards,
   lookupCallsign,
   registerAccountChallenge,
-  submitCallsignClaim,
   SymqslApiError,
-  submitApproval,
-  submitAttestation,
-  submitRevocation,
-  submitQslCard,
   getBalance,
   getTransactionStatus,
 } from './apiClient.js';
+import {
+  submitApproval,
+  submitAttestation,
+  submitCallsignClaim,
+  submitQslCard,
+  submitRevocation,
+} from './signedApi.js';
 import {
   checkedClaims,
   decideRecipient,
@@ -75,7 +59,7 @@ import { canonicalUtcSeconds } from '../src/directory/attestation.js';
 import { checkAttestations, describeAttestation } from './attestationCheck.js';
 import { distrustAttestor, loadTrustedAttestors, trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
 import { checkRemindersIcs } from './calendar.js';
-import { loadOutbox, outboxPath, prunable, recordSentCard, removeFromOutbox, type CardState } from './outbox.js';
+import { outboxPath, recordSentCard, removeFromOutbox } from './outbox.js';
 import { pollUntil } from './pollUntil.js';
 import {
   assertServerNetwork,
@@ -91,8 +75,21 @@ import {
   buildQslAggregateBonded,
   approvalWindowHours,
   buildQslApprovalCosignature,
-  verifyPendingQslCard,
 } from './transactionBuilder.js';
+import { verifyPendingQslCard } from './qslCard.js';
+import { checkServer, networkTimestampToIso } from './commands/common.js';
+import {
+  adifExportOf,
+  judgeCallsign,
+  judgeCardAttestations,
+  pendingCardDeadline,
+  readCard,
+  type CallsignJudgment,
+  type CardAttestations,
+} from './commands/get.js';
+import { judgeClaims, listClaims } from './commands/lookup.js';
+import { readOutbox } from './commands/outbox.js';
+import { listApprovableCards } from './commands/pending.js';
 
 /**
  * The command prefix the CLI suggests in its hints: `npm run client --` from a repository checkout
@@ -633,44 +630,16 @@ function networkFlag(network: SymbolNetwork): string {
 async function runOutbox(flags: Record<string, string>): Promise<void> {
   const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const network = selectNetwork(flags);
-  assertServerNetwork(await getNetworkParams(serverUrl), network);
-  const path = outboxPath(network);
-  const entries = loadOutbox(path);
-  const now = new Date();
-  const rows = [];
-  const pruned = new Set<string>();
-  for (const entry of entries) {
-    let state: CardState;
-    try {
-      const card = await getQslCard(serverUrl, entry.id);
-      state =
-        card.state === 'awaiting_approval' || card.state === 'approved' || card.state === 'rejected_or_expired'
-          ? card.state
-          : 'unknown';
-    } catch (error) {
-      state = error instanceof SymqslApiError && error.status === 404 ? 'not_found' : 'unknown';
-    }
-    const deadline = new Date(entry.approvalDeadlineUtc);
-    const nextCheck = suggestedCheckTimes(new Date(entry.sentAtUtc), deadline).find(
-      (time) => time.getTime() > now.getTime(),
-    );
-    rows.push({
-      id: entry.id,
-      ...(entry.toCallsign ? { toCallsign: entry.toCallsign } : {}),
-      state,
-      approvalDeadlineUtc: entry.approvalDeadlineUtc,
-      ...(state === 'awaiting_approval' && nextCheck ? { nextCheckUtc: nextCheck.toISOString() } : {}),
-    });
-    if (flags.prune === 'true' && prunable(entry, state, now)) pruned.add(entry.id);
-  }
+  const server = await checkServer(serverUrl, network);
+  const { path, rows, settled } = await readOutbox(server);
   console.log(displaySafe(JSON.stringify(rows, null, 2)));
-  if (entries.length === 0) report(`No cards recorded in ${path}.`);
+  if (rows.length === 0) report(`No cards recorded in ${path}.`);
   report('The states are what the server reports; "not_found" may also mean the card has not reached the node yet.');
   if (flags.prune === 'true') {
-    removeFromOutbox(path, pruned);
-    report(`Removed ${pruned.size} settled card(s) from ${path}${pruned.size > 0 ? ':' : '.'}`);
-    for (const id of pruned) report(`  ${id}`);
-    if (pruned.size > 0) {
+    removeFromOutbox(path, settled);
+    report(`Removed ${settled.size} settled card(s) from ${path}${settled.size > 0 ? ':' : '.'}`);
+    for (const id of settled) report(`  ${id}`);
+    if (settled.size > 0) {
       report(
         'A server could falsely report a card approved: if in doubt, check it through another server or a block ' +
           `explorer (${CLI} get <ID> --server <another server>${networkFlag(network)}).`,
@@ -744,7 +713,7 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   );
 
   const network = selectNetwork(flags);
-  assertServerNetwork(await getNetworkParams(serverUrl), network);
+  const server = await checkServer(serverUrl, network);
   const facade = getFacade(network);
   const cosigner = accountFromPrivateKey(facade, cosignerPrivateKey);
   report(`Approving as account ${accountAddress(facade, cosigner.keyPair.publicKey)}.`);
@@ -776,17 +745,19 @@ async function runApprove(positional: string[], flags: Record<string, string>): 
   ).toString();
   console.error(`QSL card ${aggregateTransactionHash}`);
   console.error(`Issued by account ${issuerAddress} (public key ${pending.signerPublicKey}).`);
-  if (
-    !(await reportCallsignAttestation(
-      serverUrl,
-      network,
-      pending.signerPublicKey,
-      qslData.fromCallsign,
-      'fromCallsign',
-      { timeMs: Date.now() },
-    ))
-  ) {
+  const trusted = loadTrustedAttestors(trustedAttestorsPath(network));
+  if (trusted.length === 0) {
     console.error("Note: fromCallsign is the issuer's own claim; symqsl does not verify it belongs to that account.");
+  } else {
+    reportCallsignJudgment(
+      await judgeCallsign(server, {
+        trusted,
+        label: 'fromCallsign',
+        publicKey: pending.signerPublicKey,
+        callsign: qslData.fromCallsign,
+        at: { timeMs: Date.now() },
+      }),
+    );
   }
   console.error(
     `Approve before ${networkTimestampToIso(facade, BigInt(pending.deadline))} (the card expires after that).`,
@@ -825,86 +796,26 @@ async function runPending(flags: Record<string, string>): Promise<void> {
     );
   }
   const network = selectNetwork(flags);
-  assertServerNetwork(await getNetworkParams(serverUrl), network);
-  const facade = getFacade(network);
-  const publicKey = new PublicKey(publicKeyHex);
-  const address = (facade.network.publicKeyToAddress(publicKey) as Address).toString();
-
-  const { cards, truncated } = await listPendingQslCards(serverUrl, address);
+  const server = await checkServer(serverUrl, network);
+  const { approvable, problems, truncated } = await listApprovableCards(server, publicKeyHex);
   // Everything below comes from issuers or the server, so every line printed is escaped, newlines
   // included: each report is one line by design, and none may pass for further CLI output.
-  const report = (line: string) => console.error(displaySafeLine(line, 1000));
-  const approvable: {
-    aggregateTransactionHash: string;
-    issuerAddress: string;
-    approveBeforeUtc: string;
-    qslData: QslCardData;
-  }[] = [];
-  for (const card of cards) {
-    if (typeof card.aggregateTransactionHash !== 'string' || !/^[0-9A-Fa-f]{64}$/.test(card.aggregateTransactionHash)) {
-      report('An entry from the server has no well-formed card ID and was skipped.');
-      continue;
-    }
-    if (typeof card.signerPublicKey === 'string' && card.signerPublicKey.toUpperCase() === publicKeyHex.toUpperCase())
-      continue; // issued by this account
-    const verification = verifyPendingQslCard({
-      facade,
-      aggregateTransactionHash: card.aggregateTransactionHash,
-      cosignerPublicKey: publicKey,
-      fields: card,
-    });
-    if (!verification.ok) {
-      report(`${card.aggregateTransactionHash}: NOT approvable (${verification.reason})`);
-      continue;
-    }
-    try {
-      const qslData = decodeQslMessageStrict(verification.message);
-      approvable.push({
-        aggregateTransactionHash: card.aggregateTransactionHash,
-        issuerAddress: (facade.network.publicKeyToAddress(new PublicKey(card.signerPublicKey)) as Address).toString(),
-        approveBeforeUtc: networkTimestampToIso(facade, BigInt(card.deadline)),
-        qslData,
-      });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'undecodable';
-      report(`${card.aggregateTransactionHash}: NOT approvable (its QSL card data is invalid: ${reason})`);
-    }
+  const reportLine = (line: string) => console.error(displaySafeLine(line, 1000));
+  for (const problem of problems) {
+    reportLine(
+      problem.kind === 'noCardId'
+        ? 'An entry from the server has no well-formed card ID and was skipped.'
+        : `${problem.aggregateTransactionHash}: NOT approvable (${problem.reason})`,
+    );
   }
   if (truncated) {
-    report(
+    reportLine(
       'WARNING: more pending transactions involve this account than were examined; this list may be ' +
         'incomplete. Ask issuers for the hash and run approve <hash> directly.',
     );
   }
-  report("fromCallsign values are the issuers' own claims; symqsl does not verify them.");
+  reportLine("fromCallsign values are the issuers' own claims; symqsl does not verify them.");
   console.log(displaySafe(JSON.stringify(approvable, null, 2)));
-}
-
-/**
- * A pending card's approval deadline as ISO 8601 UTC, read from `GET /qsl/:hash/pending`, or why it
- * can't be (gone from the node's partial cache, a server on another network, a malformed value).
- * Display only: nothing is signed with it.
- */
-async function pendingDeadline(
-  serverUrl: string,
-  aggregateTransactionHash: string,
-  network: SymbolNetwork,
-  params: Awaited<ReturnType<typeof getNetworkParams>>,
-): Promise<{ readonly utc: string } | { readonly reason: string }> {
-  try {
-    const pending = await getPendingQslCard(serverUrl, aggregateTransactionHash);
-    // Inside the try too: the server's pending JSON is unchecked, and a body such as `null` must not crash get.
-    return pendingDeadlineUtc(params.network, network, pending.deadline, (timestamp) =>
-      networkTimestampToIso(getFacade(network), timestamp),
-    );
-  } catch {
-    return { reason: 'the server did not return it' };
-  }
-}
-
-/** Converts a network timestamp (ms since the network's epoch) to an ISO 8601 UTC string. */
-function networkTimestampToIso(facade: ReturnType<typeof getFacade>, timestamp: bigint): string {
-  return facade.network.toDatetime(new NetworkTimestamp(timestamp)).toISOString();
 }
 
 /**
@@ -1056,11 +967,10 @@ async function runLookup(positional: string[], flags: Record<string, string>): P
     throw new Error(`Cannot tell the base callsign of "${positional[0]}"; give it without "/" designators`);
   }
   const network = selectNetwork(flags);
-  assertServerNetwork(await getNetworkParams(serverUrl), network);
-  const result = await lookupCallsign(serverUrl, callsign);
-  const { claims, rejected } = checkedClaims(getFacade(network), network, callsign, result);
+  const server = await checkServer(serverUrl, network);
+  const { claims, rejected, truncated } = await listClaims(server, callsign);
   if (rejected > 0) report(`WARNING: ${rejected} entries from the server did not hold up and were ignored.`);
-  if (result.truncated) report('WARNING: the list may be incomplete.');
+  if (truncated) report('WARNING: the list may be incomplete.');
   report('Every entry is an UNVERIFIED self-claim: anyone can claim any callsign.');
   console.log(
     displaySafe(
@@ -1096,90 +1006,40 @@ async function runRegister(flags: Record<string, string>): Promise<void> {
   console.log(JSON.stringify(result, null, 2));
 }
 
-/**
- * Prints whether `callsign` (as written on a card, `/` designators allowed) is attested for
- * `publicKey` at `at` by an attestor the user trusts (TODO-023, design study §3.7). Returns false
- * when nothing was checked (no trusted attestors, or no base callsign), so the caller can print its
- * usual "unverified" note instead. A failure to check only says so: it never fails the command.
- */
-async function reportCallsignAttestation(
-  serverUrl: string,
-  network: SymbolNetwork,
-  publicKey: string,
-  callsign: unknown,
-  label: string,
-  at: { timeMs: number; height?: bigint },
-): Promise<boolean> {
-  const trusted = loadTrustedAttestors(trustedAttestorsPath(network));
-  if (trusted.length === 0) return false;
-  const base = typeof callsign === 'string' ? baseCallsign(callsign) : undefined;
-  if (base === undefined) {
-    report(`${label} ${quoted(callsign)}: its base callsign cannot be told, so it is not checked (UNVERIFIED).`);
-    return true;
-  }
-  try {
-    const check = await checkAttestations({
-      serverUrl,
-      facade: getFacade(network),
-      network,
-      stationPublicKey: publicKey,
-      callsign: base,
-      at,
-      trusted,
-    });
-    report(`${label}: ${describeAttestation(base, check)}`);
-  } catch (error) {
-    report(
-      `${label} ${base}: attestations could not be checked (${error instanceof Error ? error.message : 'error'}); UNVERIFIED.`,
-    );
-  }
-  return true;
-}
-
-/**
- * The confirmation time (Unix ms) of an approved card, from the server-reported network timestamp;
- * undefined when missing, malformed or in the future.
- */
-function confirmedAtMs(card: QslCardView, network: SymbolNetwork): number | undefined {
-  const timestamp = card.confirmedAtTimestamp;
-  if (timestamp === undefined || !/^\d{1,20}$/.test(timestamp)) return undefined;
-  const timeMs = getFacade(network)
-    .network.toDatetime(new NetworkTimestamp(BigInt(timestamp)))
-    .getTime();
-  return Number.isFinite(timeMs) && timeMs <= Date.now() ? timeMs : undefined;
-}
-
-/**
- * For an approved card, whether its callsigns were attested for the signing keys when the card was
- * confirmed (design study §3.7: judged at the confirmation's height and time).
- */
-async function reportApprovedCardAttestations(
-  serverUrl: string,
-  network: SymbolNetwork,
-  card: QslCardView,
-): Promise<void> {
-  if (
-    card.state !== 'approved' ||
-    !card.data ||
-    card.issuerPublicKey === undefined ||
-    card.approverPublicKey === undefined
-  ) {
-    return;
-  }
-  const height = card.confirmedAtHeight;
-  const timeMs = confirmedAtMs(card, network);
-  // A missing, malformed or future confirmation time can't be judged at: say so rather than nothing.
-  if (height === undefined || !/^\d{1,20}$/.test(height) || timeMs === undefined) {
-    if (loadTrustedAttestors(trustedAttestorsPath(network)).length > 0) {
+/** Prints the attestation judgment of an approved card's callsigns (design study §3.7). */
+function reportCardAttestations(attestations: CardAttestations): void {
+  switch (attestations.kind) {
+    case 'none':
+      return;
+    case 'strictFailed':
+      // runGet reports a strict failure itself and never asks; never stay silent if another caller does.
+      report('Attestations were not checked: the card failed the strict check; the callsigns are UNVERIFIED.');
+      return;
+    case 'noUsableTime':
       report(
         'The server gave no usable confirmation time, so attestations were not checked; the callsigns are UNVERIFIED.',
       );
-    }
-    return;
+      return;
+    case 'judged':
+      for (const judgment of attestations.judgments) reportCallsignJudgment(judgment);
   }
-  const at = { height: BigInt(height), timeMs };
-  await reportCallsignAttestation(serverUrl, network, card.issuerPublicKey, card.data.fromCallsign, 'fromCallsign', at);
-  await reportCallsignAttestation(serverUrl, network, card.approverPublicKey, card.data.toCallsign, 'toCallsign', at);
+}
+
+/** Prints one callsign's attestation judgment. */
+function reportCallsignJudgment(judgment: CallsignJudgment): void {
+  switch (judgment.kind) {
+    case 'unjudgeable':
+      report(
+        `${judgment.label} ${quoted(judgment.callsign)}: its base callsign cannot be told, so it is not checked (UNVERIFIED).`,
+      );
+      break;
+    case 'judged':
+      report(`${judgment.label}: ${describeAttestation(judgment.base, judgment.check)}`);
+      break;
+    case 'failed':
+      report(`${judgment.label} ${judgment.base}: attestations could not be checked (${judgment.error}); UNVERIFIED.`);
+      break;
+  }
 }
 
 async function runGet(positional: string[], flags: Record<string, string>): Promise<void> {
@@ -1195,22 +1055,11 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   const network = selectNetwork(flags);
   // A card is only evidence on the network the reader accepts: never report a testnet card while the
   // reader asked about mainnet (verification procedure §3.1, qa-critic TODO-044).
-  const params = await getNetworkParams(serverUrl);
-  assertServerNetwork(params, network);
-
-  const card = await getQslCard(serverUrl, aggregateTransactionHash);
+  const server = await checkServer(serverUrl, network);
   // What a verifier must weigh, for an approved card (TODO-064). Checked before anything is printed;
   // problems go to stderr; the JSON output stays the server's view, escaped.
-  let strict: ReturnType<typeof strictCardData> | undefined;
-  if (card.state === 'approved') {
-    // The card must say it is on the network the reader accepts (TODO-064 (6)).
-    if (card.network !== network) {
-      throw new Error(
-        `The server reports this card on ${card.network === undefined ? 'no network' : quoted(card.network)}, but this command is for ${network}`,
-      );
-    }
-    strict = strictCardData(card);
-  }
+  const reading = await readCard(server, aggregateTransactionHash);
+  const { card, strict, verifierNotes } = reading;
   const strictProblem = strict !== undefined && 'problem' in strict ? strict.problem : undefined;
   const failedStrictWarning = (problem: string) =>
     `WARNING: ${problem}. symqsl's approve would not have shown this card as it is; do not accept it ` +
@@ -1224,20 +1073,14 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
         `${savedSubmission} is no longer needed and may be deleted.`,
     );
   }
-  if (strict !== undefined) {
-    if ('problem' in strict) {
-      report(failedStrictWarning(strict.problem));
-    } else {
-      // Only about the strictly decoded data: a lenient reading is not what the card's bytes say.
-      for (const note of cardVerificationNotes(strict.data, confirmedAtMs(card, network))) report(note);
-    }
-  }
+  if (strictProblem !== undefined) report(failedStrictWarning(strictProblem));
+  for (const note of verifierNotes) report(note);
   if (format === 'json') {
     if (card.state !== 'awaiting_approval') {
       // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
       console.log(displaySafe(JSON.stringify(card, null, 2)));
       if (strictProblem === undefined) {
-        await reportApprovedCardAttestations(serverUrl, network, card);
+        reportCardAttestations(await judgeCardAttestations(server, reading));
       } else {
         // Never an ATTESTED line for callsigns read leniently (security-critic, TODO-064); and repeat
         // the warning, which the JSON has scrolled away.
@@ -1249,7 +1092,7 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
     }
     // The rule is "the deadline decides" (user guide §6), so show it while the card is pending
     // (TODO-060). Best-effort and as the server reports it; failing to read it never fails `get`.
-    const deadline = await pendingDeadline(serverUrl, aggregateTransactionHash, network, params);
+    const deadline = await pendingCardDeadline(server, aggregateTransactionHash);
     const shown = 'utc' in deadline ? { ...card, serverReportedApprovalDeadlineUtc: deadline.utc } : card;
     console.log(displaySafe(JSON.stringify(shown, null, 2)));
     report(
@@ -1274,30 +1117,26 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   }
   const data = strict.data;
   // The attestation judgment goes to stderr in ADIF mode too (TODO-064 (8)).
-  await reportApprovedCardAttestations(serverUrl, network, card);
-  const band = adifBandFor(data);
-  if (band === undefined) {
+  reportCardAttestations(await judgeCardAttestations(server, reading));
+  const adif = adifExportOf(data);
+  if (adif.band.kind === 'missing') {
     report(
       `WARNING: BAND is left out: ${shownValue(data.band)} is not an ADIF band (such as 40m) or a frequency ` +
         'that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.',
     );
-  } else {
-    const frequencyBand = adifBandForFrequency(data.frequencyMhz);
-    if (frequencyBand !== undefined && frequencyBand !== band) {
-      report(
-        `WARNING: the card's band (${band}) and its frequency (${shownValue(data.frequencyMhz)} MHz, in ` +
-          `${frequencyBand}) disagree; your logging software may flag the record.`,
-      );
-    }
-  }
-  const leftOut = adifFieldsLeftOut(data);
-  if (leftOut.length > 0) {
+  } else if (adif.band.kind === 'disagrees') {
     report(
-      `WARNING: ${leftOut.join(', ')} ${leftOut.length === 1 ? 'is' : 'are'} left out: ADIF (.adi) fields can only ` +
+      `WARNING: the card's band (${adif.band.band}) and its frequency (${shownValue(data.frequencyMhz)} MHz, in ` +
+        `${adif.band.frequencyBand}) disagree; your logging software may flag the record.`,
+    );
+  }
+  if (adif.leftOut.length > 0) {
+    report(
+      `WARNING: ${adif.leftOut.join(', ')} ${adif.leftOut.length === 1 ? 'is' : 'are'} left out: ADIF (.adi) fields can only ` +
         'hold printable ASCII. The full card is in the JSON output (get without --format adif).',
     );
   }
-  process.stdout.write(qslCardDataToAdifRecord(data));
+  process.stdout.write(adif.record);
 }
 
 /**
@@ -1464,41 +1303,28 @@ async function runAttest(positional: string[], flags: Record<string, string>): P
       if (!raw || rest.length !== 1) throw new Error('attest check needs exactly one <callsign>');
       const callsign = baseCallsign(raw);
       if (callsign === undefined) throw new Error(`Cannot tell the base callsign of "${raw}"`);
-      assertServerNetwork(await getNetworkParams(serverUrl), network);
+      const server = await checkServer(serverUrl, network);
       const trusted = loadTrustedAttestors(trustedAttestorsPath(network));
       if (trusted.length === 0) {
         report(
           `You trust no attestors on ${network} yet; add one with: ${CLI} attestors add <public key> --name <name>`,
         );
       }
-      const lookup = await lookupCallsign(serverUrl, callsign);
-      const { claims, rejected } = checkedClaims(facade, network, callsign, lookup);
+      const { judged, rejected, truncated } = await judgeClaims(server, callsign, trusted);
       if (rejected > 0) report(`WARNING: ${rejected} entries from the server did not hold up and were ignored.`);
-      if (lookup.truncated) report('WARNING: the list of claims may be incomplete.');
-      if (claims.length === 0) report(`No account claims ${callsign}.`);
-      const rows = [];
-      for (const claim of claims) {
-        const check = await checkAttestations({
-          serverUrl,
-          facade,
-          network,
-          stationPublicKey: claim.publicKey,
-          callsign,
-          at: { timeMs: Date.now() },
-          trusted,
-        });
-        rows.push({
-          ...claim,
-          status: check.attestedBy.length > 0 ? 'attested' : 'unverified-self-claim',
-          attestedBy: check.attestedBy.map((by) => ({
-            attestor: by.attestor.name,
-            method: by.method,
-            validUntil: by.validUntil,
-          })),
-          ...(check.revoked.length > 0 ? { revokedBy: check.revoked.map((r) => r.attestor.name) } : {}),
-          ...(check.unknown.length > 0 ? { notChecked: check.unknown.map((a) => a.name) } : {}),
-        });
-      }
+      if (truncated) report('WARNING: the list of claims may be incomplete.');
+      if (judged.length === 0) report(`No account claims ${callsign}.`);
+      const rows = judged.map(({ claim, check }) => ({
+        ...claim,
+        status: check.attestedBy.length > 0 ? 'attested' : 'unverified-self-claim',
+        attestedBy: check.attestedBy.map((by) => ({
+          attestor: by.attestor.name,
+          method: by.method,
+          validUntil: by.validUntil,
+        })),
+        ...(check.revoked.length > 0 ? { revokedBy: check.revoked.map((r) => r.attestor.name) } : {}),
+        ...(check.unknown.length > 0 ? { notChecked: check.unknown.map((a) => a.name) } : {}),
+      }));
       console.log(displaySafe(JSON.stringify({ callsign, claims: rows }, null, 2)));
       return;
     }

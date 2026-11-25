@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.18.0 (2026-11-25) |
+| Translated from | [`external-design.md`](external-design.md) version 0.18.1 (2026-11-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -255,7 +255,7 @@ The contacted station's CLI client builds and signs a detached cosignature over 
 
 A cosignature means consent to **every** transaction embedded in the aggregate. **This endpoint checks that the cosignature's signature is valid, but not what it approves (the aggregate's contents), so checking the approval target is the approving client's responsibility. A client conforming to symqsl MUST perform the checks below before building a cosignature.** symqsl's bundled CLI client, before building the cosignature, fetches the approval target with §3.8's `GET /qsl/:hash/pending` and checks it locally (risk R9, TODO-032). From the fetched values and its own public key, the CLI client rebuilds the aggregate in the only shape a QSL card may have: two embedded transfers, the QSL data transfer from the issuing station to the approver, and a zero-value acknowledgement from the approver to the issuing station. Only if the rebuilt aggregate's hash equals `hash` and the issuing station's signature is valid does it show the QSO, ask the user to confirm, and cosign. If the hash does not match (another transaction is embedded, the card is not addressed to the approver, the fetched values were tampered with, etc.), it exits without signing or sending anything. This check trusts neither the symqsl server nor the Symbol node, because the hash is computed locally.
 
-The exact shape of the rebuilt aggregate is as follows (the reference implementation is `createQslAggregate` in `client/transactionBuilder.ts`).
+The exact shape of the rebuilt aggregate is as follows (the reference implementation is `createQslAggregate` in `client/qslCard.ts`).
 
 - Type: `aggregate_bonded_transaction_v3`. Network: the network the user chose (the one matching §3.2's `network`). Signer: §3.8's `signerPublicKey` (the issuing station). `maxFee`, `deadline` and `signature` are §3.8's values.
 - Embedded transactions (exactly these two, in this order):
@@ -832,3 +832,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-11-15 | `external-design.md` 0.13.2 | Followed 0.13.2 (§3.3's residual risk, TODO-062, widened from the acceptance budgets to every server-wide per-minute budget — the cheapest, `READS_PER_MINUTE`, plus `PENDING_LIST_PER_MINUTE`, `CALLSIGN_LOOKUP_PER_MINUTE` and `CALLSIGN_CLAIMS_PER_MINUTE` — with the many per-source budgets of a /56 or /48 IPv6 holder, and that the impact is on availability only) |
 | 2026-11-23 | `external-design.md` 0.17.0 | Followed 0.13.3–0.16.0, whose rows were missing here (non-blank required fields, TODO-035 (7); §3.12/§3.13, TODO-058; fair server-wide budgets, TODO-062; §3.14–§3.16 attestations and `confirmedAtTimestamp`, TODO-023; `@authority`, TODO-029), and 0.17.0 (§3.5 `network`, `messageHex` and the network match; §3.2 a server without `network` is refused, and `get` checks the network, TODO-064) |
 | 2026-11-25 | `external-design.md` 0.18.0 | Followed 0.18.0 (new chapter 6, MCP tools — the CLI client's MCP server mode, FR-8, TODO-066, not yet implemented; translation history moved to chapter 7) |
+| 2026-11-26 | `external-design.md` 0.18.1 | Followed 0.18.1 (§3.4: the reference implementation of the rebuilt aggregate is now in `client/qslCard.ts`) |
