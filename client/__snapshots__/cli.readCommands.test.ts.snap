@@ -1,0 +1,793 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`attest check > says no attestor is trusted yet, and shows every claim as unverified 1`] = `
+{
+  "code": 0,
+  "stderr": "You trust no attestors on testnet yet; add one with: npx --no-install symqsl attestors add <public key> --name <name>
+",
+  "stdout": "{
+  "callsign": "JA2YYY",
+  "claims": [
+    {
+      "address": "TCD4NC5VIE2EEB3BCV5JRLBNJXYDW5Q5JK547MI",
+      "publicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+      "status": "unverified-self-claim",
+      "attestedBy": []
+    },
+    {
+      "address": "TCOUCADEQEZXJBPY2E54DIWVKGQQUGNAJTZ6VXY",
+      "publicKey": "D759793BBC13A2819A827C76ADB6FBA8A49AEE007F49F2D0992D99B825AD2C48",
+      "status": "unverified-self-claim",
+      "attestedBy": []
+    }
+  ]
+}
+",
+}
+`;
+
+exports[`attest check > shows a claim attested by a trusted attestor, one revoked, and one that could not be checked 1`] = `
+{
+  "code": 0,
+  "stderr": "",
+  "stdout": "{
+  "callsign": "JA2YYY",
+  "claims": [
+    {
+      "address": "TCD4NC5VIE2EEB3BCV5JRLBNJXYDW5Q5JK547MI",
+      "publicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+      "status": "attested",
+      "attestedBy": [
+        {
+          "attestor": "Club A",
+          "method": "license-document",
+          "validUntil": "2099-12-31T23:59:59Z"
+        }
+      ]
+    },
+    {
+      "address": "TCOUCADEQEZXJBPY2E54DIWVKGQQUGNAJTZ6VXY",
+      "publicKey": "D759793BBC13A2819A827C76ADB6FBA8A49AEE007F49F2D0992D99B825AD2C48",
+      "status": "unverified-self-claim",
+      "attestedBy": [],
+      "revokedBy": [
+        "Club A"
+      ]
+    },
+    {
+      "address": "TCWYXKVYBMO4NBCUF3AXKJMXCGVSYQOS7ZG2TLI",
+      "publicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+      "status": "unverified-self-claim",
+      "attestedBy": [],
+      "notChecked": [
+        "Club A"
+      ]
+    }
+  ]
+}
+",
+}
+`;
+
+exports[`attest check > warns about claims that do not hold up and a truncated list, and says when nobody claims it 1`] = `
+{
+  "badBase": {
+    "code": 1,
+    "stderr": "Cannot tell the base callsign of "JA1ABC/JA2ABC"
+",
+    "stdout": "",
+  },
+  "none": {
+    "code": 0,
+    "stderr": "No account claims JA2YYY.
+",
+    "stdout": "{
+  "callsign": "JA2YYY",
+  "claims": []
+}
+",
+  },
+  "rejected": {
+    "code": 0,
+    "stderr": "WARNING: 1 entries from the server did not hold up and were ignored.
+WARNING: the list of claims may be incomplete.
+No account claims JA2YYY.
+",
+    "stdout": "{
+  "callsign": "JA2YYY",
+  "claims": []
+}
+",
+  },
+}
+`;
+
+exports[`every read command > attest stops before reading anything when the server is on another network 1`] = `
+{
+  "code": 1,
+  "stderr": "The server's Symbol node is on "mainnet", but this command is for testnet (choose the network with --network mainnet only if you meant it)
+",
+  "stdout": "",
+}
+`;
+
+exports[`every read command > get stops before reading anything when the server is on another network 1`] = `
+{
+  "code": 1,
+  "stderr": "The server's Symbol node is on "mainnet", but this command is for testnet (choose the network with --network mainnet only if you meant it)
+",
+  "stdout": "",
+}
+`;
+
+exports[`every read command > lookup stops before reading anything when the server is on another network 1`] = `
+{
+  "code": 1,
+  "stderr": "The server's Symbol node is on "mainnet", but this command is for testnet (choose the network with --network mainnet only if you meant it)
+",
+  "stdout": "",
+}
+`;
+
+exports[`every read command > outbox stops before reading anything when the server is on another network 1`] = `
+{
+  "code": 1,
+  "stderr": "The server's Symbol node is on "mainnet", but this command is for testnet (choose the network with --network mainnet only if you meant it)
+",
+  "stdout": "",
+}
+`;
+
+exports[`every read command > pending stops before reading anything when the server is on another network 1`] = `
+{
+  "code": 1,
+  "stderr": "The server's Symbol node is on "mainnet", but this command is for testnet (choose the network with --network mainnet only if you meant it)
+",
+  "stdout": "",
+}
+`;
+
+exports[`get > exports an approved card as ADIF with the attestation judgment, and refuses one not approved 1`] = `
+{
+  "approved": {
+    "code": 0,
+    "stderr": "fromCallsign: JA1ZZZ is NOT attested for this key by anyone you trust
+toCallsign: JA2YYY is NOT attested for this key by anyone you trust
+",
+    "stdout": "<STATION_CALLSIGN:6>JA1ZZZ<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<EOR>
+",
+  },
+  "notApproved": {
+    "code": 1,
+    "stderr": "QSL card AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA is "rejected_or_expired", not approved — cannot export as ADIF yet
+",
+    "stdout": "",
+  },
+}
+`;
+
+exports[`get > judges attestations at the confirmation time against the trusted attestors 1`] = `
+{
+  "code": 0,
+  "stderr": "fromCallsign: JA1ZZZ is NOT attested for this key by anyone you trust
+toCallsign: JA2YYY is ATTESTED for this key by: Club A (license-document, until 2099-12-31T23:59:59Z)
+",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "<CONFIRMED_AT>",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "<QSO_TIME>",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "<MESSAGE_HEX>",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+}
+`;
+
+exports[`get > notes a QSO time after the confirmation and the same base callsign on both sides 1`] = `
+{
+  "code": 0,
+  "stderr": "WARNING: the QSO time (2026-09-20T10:00:00Z) is after the card was confirmed (2026-09-13T00:00:00.000Z): the card cannot record a QSO that had not happened yet.
+NOTE: toCallsign "JA1ZZZ/P": only the base callsign JA1ZZZ can be attested; the prefix or suffix is the station's own statement.
+WARNING: both callsigns have the base callsign JA1ZZZ. One station can make such a card with two accounts; do not accept it as a QSO between two stations.
+",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "122007133000",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA1ZZZ/P",
+    "qsoDateTimeUtc": "2026-09-20T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A41315A5A5A2F50222C2271736F4461746554696D65557463223A22323032362D30392D32305431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+}
+`;
+
+exports[`get > notes that a saved submission may go once the approval is confirmed elsewhere 1`] = `
+{
+  "code": 0,
+  "stderr": "This server reports the card approved. Once that is confirmed through another server or a block explorer, symqsl-submission-AAAAAAAAAAAAAAAA.json is no longer needed and may be deleted.
+",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "122007133000",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+}
+`;
+
+exports[`get > refuses a server that does not say which network its node is on 1`] = `
+{
+  "code": 1,
+  "stderr": "The server did not say which Symbol network its node is on (GET /network/params' network)
+",
+  "stdout": "",
+}
+`;
+
+exports[`get > refuses an approved card the server places on another network, or on none 1`] = `
+{
+  "mainnet": {
+    "code": 1,
+    "stderr": "The server reports this card on "mainnet", but this command is for testnet
+",
+    "stdout": "",
+  },
+  "none": {
+    "code": 1,
+    "stderr": "The server reports this card on no network, but this command is for testnet
+",
+    "stdout": "",
+  },
+}
+`;
+
+exports[`get > refuses to export a card that fails the strict check as ADIF 1`] = `
+{
+  "code": 1,
+  "stderr": "WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+Not exported as ADIF: the message fails the strict rules (QSL message has an unknown field "extra")
+",
+  "stdout": "",
+}
+`;
+
+exports[`get > reports an unknown card, a server error and bad arguments 1`] = `
+{
+  "badFormat": {
+    "code": 1,
+    "stderr": "--format must be "json" or "adif" (got "csv")
+",
+    "stdout": "",
+  },
+  "noHash": {
+    "code": 1,
+    "stderr": "get requires <aggregateTransactionHash>
+",
+    "stdout": "",
+  },
+  "serverError": {
+    "code": 1,
+    "stderr": "symqsl GET /qsl/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA failed (502): {"error":"node unreachable"}
+",
+    "stdout": "",
+  },
+  "unknown": {
+    "code": 1,
+    "stderr": "symqsl GET /qsl/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA failed (404): {"error":"Not found"}
+",
+    "stdout": "",
+  },
+}
+`;
+
+exports[`get > says so when attestations cannot be checked, or there is no usable confirmation time 1`] = `
+{
+  "badBase": {
+    "code": 0,
+    "stderr": "NOTE: fromCallsign "JA1ABC/JA2ABC" has no single base callsign, so no attestation can cover it.
+fromCallsign "JA1ABC/JA2ABC": its base callsign cannot be told, so it is not checked (UNVERIFIED).
+toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
+",
+    "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "122007133000",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ABC/JA2ABC",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41314142432F4A4132414243222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+  },
+  "lookupFails": {
+    "code": 0,
+    "stderr": "fromCallsign: JA1ZZZ is NOT attested for this key by anyone you trust (could not check Club A)
+toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
+",
+    "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "122007133000",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+  },
+  "noTime": {
+    "code": 0,
+    "stderr": "The server gave no usable confirmation time, so attestations were not checked; the callsigns are UNVERIFIED.
+",
+    "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "<FUTURE>",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+  },
+}
+`;
+
+exports[`get > shows a card that was rejected or expired 1`] = `
+{
+  "code": 0,
+  "stderr": "",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "rejected_or_expired"
+}
+",
+}
+`;
+
+exports[`get > shows a pending card with the deadline the server reports, or why it cannot 1`] = `
+{
+  "withDeadline": {
+    "code": 0,
+    "stderr": "Awaiting approval until <DEADLINE>, as reported by the server (the deadline create printed when it sent the card is the one to trust). After that it can never be confirmed, whatever this command shows.
+",
+    "stdout": "{
+  "aggregateTransactionHash": "<PENDING_ID>",
+  "state": "awaiting_approval",
+  "serverReportedApprovalDeadlineUtc": "<DEADLINE>"
+}
+",
+  },
+  "withoutDeadline": {
+    "code": 0,
+    "stderr": "Awaiting approval; the approval deadline could not be read (the server did not return it). It is in the output of the create that sent the card.
+",
+    "stdout": "{
+  "aggregateTransactionHash": "<PENDING_ID>",
+  "state": "awaiting_approval"
+}
+",
+  },
+}
+`;
+
+exports[`get > shows an approved card that passes the strict check 1`] = `
+{
+  "code": 0,
+  "stderr": "",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "122007133000",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+}
+`;
+
+exports[`get > warns about a card whose message fails the strict check, and never judges its callsigns 1`] = `
+{
+  "code": 0,
+  "stderr": "WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+Attestations were not checked: the card failed the strict check. WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "<CONFIRMED_AT>",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "599",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F222C226578747261223A2278227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+}
+`;
+
+exports[`get > warns when ADIF export leaves out the band and non-ASCII fields, or band and frequency disagree 1`] = `
+{
+  "disagree": {
+    "code": 0,
+    "stderr": "WARNING: the card's band (40m) and its frequency ("14.074" MHz, in 20m) disagree; your logging software may flag the record.
+",
+    "stdout": "<STATION_CALLSIGN:6>JA1ZZZ<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<FREQ:6>14.074<EOR>
+",
+  },
+  "leftOut": {
+    "code": 0,
+    "stderr": "WARNING: BAND is left out: "HF" is not an ADIF band (such as 40m) or a frequency that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.
+WARNING: COMMENT is left out: ADIF (.adi) fields can only hold printable ASCII. The full card is in the JSON output (get without --format adif).
+",
+    "stdout": "<STATION_CALLSIGN:6>JA1ZZZ<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<EOR>
+",
+  },
+}
+`;
+
+exports[`get > warns when the server's decoded data does not re-encode to the message bytes 1`] = `
+{
+  "code": 0,
+  "stderr": "WARNING: the server's decoded data differs from the raw message. symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+Attestations were not checked: the card failed the strict check. WARNING: the server's decoded data differs from the raw message. symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+",
+  "stdout": "{
+  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "state": "approved",
+  "confirmedAtHeight": "1234",
+  "confirmedAtTimestamp": "122007133000",
+  "network": "testnet",
+  "data": {
+    "fromCallsign": "JA1ZZZ",
+    "toCallsign": "JA2YYY",
+    "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+    "band": "7MHz",
+    "mode": "CW",
+    "rstSent": "339",
+    "rstReceived": "579",
+    "comment": "TNX QSO"
+  },
+  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+}
+",
+}
+`;
+
+exports[`lookup > lists the self-claims that hold up, warning about the rest and a truncated list 1`] = `
+{
+  "code": 0,
+  "stderr": "WARNING: 2 entries from the server did not hold up and were ignored.
+WARNING: the list may be incomplete.
+Every entry is an UNVERIFIED self-claim: anyone can claim any callsign.
+",
+  "stdout": "{
+  "callsign": "JA2YYY",
+  "claims": [
+    {
+      "address": "TCD4NC5VIE2EEB3BCV5JRLBNJXYDW5Q5JK547MI",
+      "publicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+      "status": "unverified-self-claim"
+    }
+  ]
+}
+",
+}
+`;
+
+exports[`lookup > refuses a callsign whose base cannot be told 1`] = `
+{
+  "code": 1,
+  "stderr": "Cannot tell the base callsign of "JA1ABC/JA2ABC"; give it without "/" designators
+",
+  "stdout": "",
+}
+`;
+
+exports[`outbox > prunes the settled cards with --prune, warning that the server could be lying 1`] = `
+{
+  "left": [
+    "1",
+    "4",
+  ],
+  "run": {
+    "code": 0,
+    "stderr": "The states are what the server reports; "not_found" may also mean the card has not reached the node yet.
+Removed 3 settled card(s) from <TMP>/outbox.testnet:
+  2222222222222222222222222222222222222222222222222222222222222222
+  3333333333333333333333333333333333333333333333333333333333333333
+  5555555555555555555555555555555555555555555555555555555555555555
+A server could falsely report a card approved: if in doubt, check it through another server or a block explorer (npx --no-install symqsl get <ID> --server <another server>).
+",
+    "stdout": "[
+  {
+    "id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "toCallsign": "JA2YYY",
+    "state": "awaiting_approval",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "2222222222222222222222222222222222222222222222222222222222222222",
+    "state": "approved",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "3333333333333333333333333333333333333333333333333333333333333333",
+    "state": "not_found",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "4444444444444444444444444444444444444444444444444444444444444444",
+    "state": "unknown",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "5555555555555555555555555555555555555555555555555555555555555555",
+    "state": "rejected_or_expired",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  }
+]
+",
+  },
+}
+`;
+
+exports[`outbox > says when nothing has been recorded 1`] = `
+{
+  "code": 0,
+  "stderr": "No cards recorded in <TMP>/outbox.testnet.
+The states are what the server reports; "not_found" may also mean the card has not reached the node yet.
+",
+  "stdout": "[]
+",
+}
+`;
+
+exports[`outbox > shows the server-reported state of each recorded card 1`] = `
+{
+  "code": 0,
+  "stderr": "The states are what the server reports; "not_found" may also mean the card has not reached the node yet.
+",
+  "stdout": "[
+  {
+    "id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "toCallsign": "JA2YYY",
+    "state": "awaiting_approval",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "2222222222222222222222222222222222222222222222222222222222222222",
+    "state": "approved",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "3333333333333333333333333333333333333333333333333333333333333333",
+    "state": "not_found",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "4444444444444444444444444444444444444444444444444444444444444444",
+    "state": "unknown",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "5555555555555555555555555555555555555555555555555555555555555555",
+    "state": "rejected_or_expired",
+    "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
+  }
+]
+",
+}
+`;
+
+exports[`outbox > shows when to check a card still awaiting approval 1`] = `
+{
+  "code": 0,
+  "stderr": "The states are what the server reports; "not_found" may also mean the card has not reached the node yet.
+",
+  "stdout": "[
+  {
+    "id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "toCallsign": "JA2YYY",
+    "state": "awaiting_approval",
+    "approvalDeadlineUtc": "2099-01-03T00:00:00.000Z",
+    "nextCheckUtc": "2099-01-02T00:00:00.000Z"
+  },
+  {
+    "id": "2222222222222222222222222222222222222222222222222222222222222222",
+    "state": "approved",
+    "approvalDeadlineUtc": "2099-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "3333333333333333333333333333333333333333333333333333333333333333",
+    "state": "not_found",
+    "approvalDeadlineUtc": "2099-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "4444444444444444444444444444444444444444444444444444444444444444",
+    "state": "unknown",
+    "approvalDeadlineUtc": "2099-01-03T00:00:00.000Z"
+  },
+  {
+    "id": "5555555555555555555555555555555555555555555555555555555555555555",
+    "state": "rejected_or_expired",
+    "approvalDeadlineUtc": "2099-01-03T00:00:00.000Z"
+  }
+]
+",
+}
+`;
+
+exports[`pending > escapes control and bidirectional characters the issuer wrote 1`] = `
+{
+  "code": 0,
+  "stderr": "fromCallsign values are the issuers' own claims; symqsl does not verify them.
+",
+  "stdout": "[
+  {
+    "aggregateTransactionHash": "<TRICKY_ID>",
+    "issuerAddress": "TCWYXKVYBMO4NBCUF3AXKJMXCGVSYQOS7ZG2TLI",
+    "approveBeforeUtc": "<TRICKY_DEADLINE>",
+    "qslData": {
+      "fromCallsign": "JA1ZZZ",
+      "toCallsign": "JA2YYY",
+      "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+      "band": "7MHz",
+      "mode": "CW",
+      "rstSent": "599",
+      "rstReceived": "579",
+      "comment": "TNX\\u202e QSO \\u0007 73"
+    }
+  }
+]
+",
+}
+`;
+
+exports[`pending > lists the approvable cards, reports the failing ones and stays silent on its own cards 1`] = `
+{
+  "code": 0,
+  "stderr": "<FORGED_ID>: NOT approvable (it is not exactly a QSL card from the stated issuing station to your account (it may contain other transactions, e.g. ones moving your funds, or be addressed to someone else))
+<UNKNOWN_FIELD_ID>: NOT approvable (its QSL card data is invalid: QSL message has an unknown field "extra")
+An entry from the server has no well-formed card ID and was skipped.
+WARNING: more pending transactions involve this account than were examined; this list may be incomplete. Ask issuers for the hash and run approve <hash> directly.
+fromCallsign values are the issuers' own claims; symqsl does not verify them.
+",
+  "stdout": "[
+  {
+    "aggregateTransactionHash": "<GOOD_ID>",
+    "issuerAddress": "TCWYXKVYBMO4NBCUF3AXKJMXCGVSYQOS7ZG2TLI",
+    "approveBeforeUtc": "<GOOD_DEADLINE>",
+    "qslData": {
+      "fromCallsign": "JA1ZZZ",
+      "toCallsign": "JA2YYY",
+      "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
+      "band": "7MHz",
+      "mode": "CW",
+      "rstSent": "599",
+      "rstReceived": "579",
+      "comment": "TNX QSO"
+    }
+  }
+]
+",
+}
+`;
+
+exports[`pending > requires a public key 1`] = `
+{
+  "code": 1,
+  "stderr": "pending requires --public-key <64-character hex>: your account PUBLIC key (never your private key)
+",
+  "stdout": "",
+}
+`;
+
+exports[`pending > shows an empty list 1`] = `
+{
+  "code": 0,
+  "stderr": "fromCallsign values are the issuers' own claims; symqsl does not verify them.
+",
+  "stdout": "[]
+",
+}
+`;

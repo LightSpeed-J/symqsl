@@ -1,0 +1,654 @@
+// Pins the observable behaviour (stdout, stderr, exit code) of the read-only CLI commands — get,
+// pending, outbox, lookup and attest check — before their logic is moved into client/commands/
+// (TODO-066, design study D8 (3)). Each case runs the real CLI (tsx client/cli.ts) as a child process
+// against a fake symqsl API on 127.0.0.1, so what is pinned is exactly what a user sees, warnings
+// included. Values that change from run to run (hashes and deadlines of freshly signed transactions,
+// the temporary directory, the server's port) are replaced by named placeholders before the snapshot
+// comparison. Do not regenerate these snapshots (`vitest -u`) while refactoring the commands: an
+// unchanged snapshot is the evidence that the refactor changed nothing users see.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { NetworkTimestamp, SymbolTransactionFactory, models as sc } from 'symbol-sdk/symbol';
+import type { Address } from 'symbol-sdk/symbol';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeRevocation } from '../src/directory/attestation.js';
+import { encodeCallsignClaim } from '../src/directory/callsign.js';
+import { encodeQslMessage } from '../src/qsl/message.js';
+import type { QslCardData } from '../src/qsl/types.js';
+import {
+  aggregateCosignatures,
+  embeddedTransactions,
+  parseTransactionPayload,
+} from '../src/symbol/transactionPayload.js';
+import {
+  buildAttestationRequest,
+  buildRevocationTransfer,
+  checkAttestationRequest,
+  cosignAttestation,
+} from './attestationBuilder.js';
+import { getFacade } from './facade.js';
+import { loadOutbox, outboxPath, saveOutbox } from './outbox.js';
+import { defaultSubmissionFileName } from './submissionFile.js';
+import { accountFromPrivateKey, buildQslAggregateBonded } from './transactionBuilder.js';
+import { trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
+
+const REPO_ROOT = resolve(import.meta.dirname, '..');
+// The tsx loader by absolute URL: the CLI runs in a temporary directory, where a bare `tsx` would not resolve.
+const TSX_LOADER = pathToFileURL(join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+const facade = getFacade('testnet');
+const issuer = accountFromPrivateKey(facade, '1'.repeat(64));
+const approver = accountFromPrivateKey(facade, '2'.repeat(64));
+const attestor = accountFromPrivateKey(facade, '3'.repeat(64));
+const other = accountFromPrivateKey(facade, '4'.repeat(64));
+type Account = typeof issuer;
+const publicKeyOf = (account: Account) => account.keyPair.publicKey.toString();
+const addressOf = (account: Account) =>
+  (facade.network.publicKeyToAddress(account.keyPair.publicKey) as Address).toString();
+
+const PARAMS = {
+  currencyMosaicId: '8286958291218910158',
+  feeMultiplier: '100',
+  hashLockAmountXym: 10,
+  hashLockDurationBlocks: '5760',
+  maxApprovalWindowHours: 47,
+  blockGenerationTargetSeconds: 30,
+  maxMessageSize: 1024,
+  network: 'testnet',
+};
+
+const CARD: QslCardData = {
+  fromCallsign: 'JA1ZZZ',
+  toCallsign: 'JA2YYY',
+  qsoDateTimeUtc: '2026-09-12T10:00:00Z',
+  band: '7MHz',
+  mode: 'CW',
+  rstSent: '599',
+  rstReceived: '579',
+  comment: 'TNX QSO',
+};
+const CARD_ID = 'A'.repeat(64);
+const EPOCH_MS = facade.network.toDatetime(new NetworkTimestamp(0n)).getTime();
+const networkTime = (iso: string) => (Date.parse(iso) - EPOCH_MS).toString();
+const messageHex = (data: unknown) =>
+  Buffer.from(encodeQslMessage(data as QslCardData))
+    .toString('hex')
+    .toUpperCase();
+const MINUTE = 60_000n;
+
+/** What GET /qsl/:hash reports for an approved card (TODO-064 shape). */
+function approvedCard(overrides: Record<string, unknown> = {}) {
+  return {
+    aggregateTransactionHash: CARD_ID,
+    state: 'approved',
+    confirmedAtHeight: '1234',
+    confirmedAtTimestamp: networkTime('2026-09-13T00:00:00Z'),
+    network: 'testnet',
+    data: CARD,
+    messageHex: messageHex(CARD),
+    issuerPublicKey: publicKeyOf(issuer).toUpperCase(),
+    approverPublicKey: publicKeyOf(approver).toUpperCase(),
+    ...overrides,
+  };
+}
+
+/** A genuine pending card from `issuer` to `to`, as GET /qsl/pending would list it. */
+function pendingCard(to: Account, data: QslCardData = CARD) {
+  const built = buildQslAggregateBonded({
+    facade,
+    senderKeyPair: issuer.keyPair,
+    recipientPublicKeyHex: publicKeyOf(to),
+    qslData: data,
+    feeMultiplier: 100n,
+    approvalHours: 47,
+  });
+  const { payload } = JSON.parse(built.payloadJson) as { payload: string };
+  const aggregate = SymbolTransactionFactory.deserialize(
+    Uint8Array.from(Buffer.from(payload, 'hex')),
+  ) as sc.AggregateBondedTransactionV3;
+  const fields = {
+    aggregateTransactionHash: built.hash,
+    signerPublicKey: aggregate.signerPublicKey.toString(),
+    signature: aggregate.signature.toString(),
+    maxFee: aggregate.fee.value.toString(),
+    deadline: aggregate.deadline.value.toString(),
+    message: Buffer.from(encodeQslMessage(data)).toString('hex').toUpperCase(),
+  };
+  const deadlineUtc = facade.network.toDatetime(new NetworkTimestamp(aggregate.deadline.value)).toISOString();
+  return { fields, hash: built.hash, deadlineUtc };
+}
+
+/** A self-claim entry as GET /callsigns/:callsign returns it. */
+function claimEntry(account: Account, callsign = 'JA2YYY') {
+  const address = facade.network.publicKeyToAddress(account.keyPair.publicKey) as Address;
+  return {
+    address: Buffer.from(address.bytes).toString('hex').toUpperCase(),
+    publicKey: publicKeyOf(account),
+    value: Buffer.from(encodeCallsignClaim({ network: 'testnet', callsign })).toString('hex'),
+  };
+}
+
+/** A real cosigned attestation of `station` for `callsign` by `attestor`, as the server reports it. */
+function attestationEntry(station: Account, callsign: string, confirmedAt: { height: string; timestamp: string }) {
+  const request = buildAttestationRequest({
+    facade,
+    network: 'testnet',
+    attestorKeyPair: attestor.keyPair,
+    stationPublicKeyHex: publicKeyOf(station),
+    callsign,
+    method: 'license-document',
+    validUntil: '2099-12-31T23:59:59Z',
+    feeMultiplier: 100n,
+  });
+  const checked = checkAttestationRequest({
+    facade,
+    network: 'testnet',
+    stationPublicKey: station.keyPair.publicKey,
+    request,
+  });
+  if (!checked.ok) throw new Error('test setup: attestation request did not check');
+  const parsed = parseTransactionPayload(
+    (JSON.parse(cosignAttestation(facade, checked, station.keyPair)) as { payload: string }).payload,
+  );
+  const [metadata] = embeddedTransactions(parsed, { allowCosignatures: true });
+  if (metadata.kind !== 'accountMetadata') throw new Error('test setup: not account metadata');
+  return {
+    hash: checked.hash,
+    height: confirmedAt.height,
+    timestamp: confirmedAt.timestamp,
+    signerPublicKey: parsed.signerPublicKey,
+    signature: parsed.signature.toString('hex').toUpperCase(),
+    maxFee: parsed.fee.toString(),
+    deadline: parsed.deadline.toString(),
+    cosignatures: aggregateCosignatures(parsed).map((c) => ({
+      version: c.version.toString(),
+      signerPublicKey: c.signerPublicKey,
+      signature: c.signature.toString('hex').toUpperCase(),
+    })),
+    value: metadata.value.toString('hex').toUpperCase(),
+  };
+}
+
+/** A real revocation by `attestor` of its attestation of `station` for `callsign`, as reported. */
+function revocationEntry(station: Account, callsign: string, confirmedAt: { height: string; timestamp: string }) {
+  const effectiveFrom = `${new Date(Date.now() - 3_600_000).toISOString().slice(0, 19)}Z`;
+  const revocation = { network: 'testnet' as const, callsign, effectiveFrom };
+  const built = buildRevocationTransfer({
+    facade,
+    attestorKeyPair: attestor.keyPair,
+    stationPublicKeyHex: publicKeyOf(station),
+    revocation,
+    feeMultiplier: 100n,
+  });
+  const parsed = parseTransactionPayload((JSON.parse(built.payloadJson) as { payload: string }).payload);
+  return {
+    hash: built.hash,
+    height: confirmedAt.height,
+    timestamp: confirmedAt.timestamp,
+    signerPublicKey: parsed.signerPublicKey,
+    signature: parsed.signature.toString('hex').toUpperCase(),
+    maxFee: parsed.fee.toString(),
+    deadline: parsed.deadline.toString(),
+    message: Buffer.from(encodeRevocation(revocation)).toString('hex').toUpperCase(),
+  };
+}
+
+const NO_ATTESTATIONS = {
+  attestations: [],
+  attestationsTruncated: false,
+  revocations: [],
+  revocationsTruncated: false,
+};
+
+// --- the fake symqsl API ------------------------------------------------------------------------
+
+let routes = new Map<string, { status: number; body: unknown }>();
+let requests: string[] = [];
+let server: Server;
+let serverUrl = '';
+let tmp = '';
+
+/** Answers GET `path` (exact path and query) with `body`. */
+function route(path: string, body: unknown, status = 200) {
+  routes.set(path, { status, body });
+}
+
+/** The path the CLI asks for one attestor's attestations of one station. */
+function attestationsPath(station: Account) {
+  const query = new URLSearchParams({
+    station: publicKeyOf(station).toUpperCase(),
+    attestor: publicKeyOf(attestor).toUpperCase(),
+  });
+  return `/callsigns/attestations?${query.toString()}`;
+}
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    requests.push(`${req.method ?? '?'} ${req.url ?? ''}`);
+    const hit = req.method === 'GET' ? routes.get(req.url ?? '') : undefined;
+    res.writeHead(hit?.status ?? 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(hit?.body ?? { error: 'Not found' }));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((done) => server.close(() => done()));
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  routes = new Map();
+  requests = [];
+  route('/network/params', PARAMS);
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+  tmp = mkdtempSync(join(tmpdir(), 'symqsl-cli-test-'));
+});
+
+/** The record-file locations the CLI under test uses (inside this test's temporary directory). */
+function recordEnv() {
+  return {
+    SYMQSL_OUTBOX_FILE: join(tmp, 'outbox'),
+    SYMQSL_TRUSTED_ATTESTORS_FILE: join(tmp, 'trusted-attestors'),
+    SYMQSL_KNOWN_CALLSIGNS_FILE: join(tmp, 'known-callsigns'),
+  };
+}
+
+/** Runs `use` with this process's record-file locations set as the CLI under test will see them. */
+function withRecordEnv<T>(use: () => T): T {
+  for (const [name, value] of Object.entries(recordEnv())) vi.stubEnv(name, value);
+  try {
+    return use();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
+/** Makes the user trust `attestor` as "Club A", as `attestors add` would. */
+function trustClubA() {
+  withRecordEnv(() =>
+    trustAttestor(trustedAttestorsPath('testnet'), { publicKey: publicKeyOf(attestor), name: 'Club A' }),
+  );
+}
+
+interface CliRun {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs the real CLI with `args`; `placeholders` maps run-specific values to stable names. */
+async function runCli(args: string[], placeholders: Record<string, string> = {}): Promise<CliRun> {
+  const child = spawn(process.execPath, ['--import', TSX_LOADER, join(REPO_ROOT, 'client', 'cli.ts'), ...args], {
+    cwd: tmp,
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: tmp,
+      XDG_CONFIG_HOME: join(tmp, 'config'),
+      SYMQSL_SERVER_URL: serverUrl,
+      ...recordEnv(),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+  const code = await new Promise<number | null>((done) => child.on('close', done));
+  // A CLI that never started (a loader or module error) must fail the test, not become its snapshot.
+  expect(stderr).not.toMatch(/ERR_MODULE_NOT_FOUND|node:internal\//);
+  const stable = (text: string) => {
+    let out = text.split(tmp).join('<TMP>').split(serverUrl).join('<SERVER>');
+    for (const [value, name] of Object.entries(placeholders)) out = out.split(value).join(`<${name}>`);
+    return out;
+  };
+  return { code, stdout: stable(stdout), stderr: stable(stderr) };
+}
+
+// --- every command: the server's network ----------------------------------------------------------
+
+describe('every read command', () => {
+  it.each([
+    ['get', CARD_ID],
+    ['pending', '--public-key', publicKeyOf(approver)],
+    ['outbox'],
+    ['lookup', 'JA2YYY'],
+    ['attest', 'check', 'JA2YYY'],
+  ])('%s stops before reading anything when the server is on another network', async (...args) => {
+    route('/network/params', { ...PARAMS, network: 'mainnet' });
+    const run = await runCli(args);
+    expect(run).toMatchSnapshot();
+    expect(requests).toEqual(['GET /network/params']);
+  });
+});
+
+// --- get ----------------------------------------------------------------------------------------
+
+describe('get', () => {
+  it('shows an approved card that passes the strict check', async () => {
+    route(`/qsl/${CARD_ID}`, approvedCard());
+    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+  });
+
+  it('warns about a card whose message fails the strict check, and never judges its callsigns', async () => {
+    // A trusted attestor has attested the approver for JA2YYY: were the leniently read callsigns
+    // judged, an ATTESTED line would appear (security-critic, TODO-064).
+    trustClubA();
+    const confirmed = facade.now().timestamp - MINUTE;
+    route(attestationsPath(issuer), NO_ATTESTATIONS);
+    route(attestationsPath(approver), {
+      ...NO_ATTESTATIONS,
+      attestations: [
+        attestationEntry(approver, 'JA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
+      ],
+    });
+    const withUnknownField = { ...CARD, extra: 'x' };
+    route(
+      `/qsl/${CARD_ID}`,
+      approvedCard({ confirmedAtTimestamp: confirmed.toString(), messageHex: messageHex(withUnknownField) }),
+    );
+    const run = await runCli(['get', CARD_ID], { [confirmed.toString()]: 'CONFIRMED_AT' });
+    expect(run).toMatchSnapshot();
+    expect(requests.filter((request) => request.includes('/callsigns/attestations'))).toEqual([]);
+  });
+
+  it("warns when the server's decoded data does not re-encode to the message bytes", async () => {
+    route(`/qsl/${CARD_ID}`, approvedCard({ data: { ...CARD, rstSent: '339' } }));
+    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+  });
+
+  it('notes a QSO time after the confirmation and the same base callsign on both sides', async () => {
+    const odd = { ...CARD, toCallsign: 'JA1ZZZ/P', qsoDateTimeUtc: '2026-09-20T10:00:00Z' };
+    route(`/qsl/${CARD_ID}`, approvedCard({ data: odd, messageHex: messageHex(odd) }));
+    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+  });
+
+  it('judges attestations at the confirmation time against the trusted attestors', async () => {
+    const confirmed = facade.now().timestamp - MINUTE;
+    trustClubA();
+    // A QSO two days before now, so no "confirmed long after the QSO" note depends on the test date.
+    const qsoTime = new Date(Date.now() - 2 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const recent = { ...CARD, qsoDateTimeUtc: qsoTime };
+    route(
+      `/qsl/${CARD_ID}`,
+      approvedCard({ confirmedAtTimestamp: confirmed.toString(), data: recent, messageHex: messageHex(recent) }),
+    );
+    route(attestationsPath(issuer), NO_ATTESTATIONS);
+    route(attestationsPath(approver), {
+      ...NO_ATTESTATIONS,
+      attestations: [
+        attestationEntry(approver, 'JA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
+      ],
+    });
+    expect(
+      await runCli(['get', CARD_ID], {
+        [confirmed.toString()]: 'CONFIRMED_AT',
+        [messageHex(recent)]: 'MESSAGE_HEX',
+        [qsoTime]: 'QSO_TIME',
+      }),
+    ).toMatchSnapshot();
+  });
+
+  it('says so when attestations cannot be checked, or there is no usable confirmation time', async () => {
+    trustClubA();
+    // The attestation lookups fail (no route: 404 for every station).
+    route(`/qsl/${CARD_ID}`, approvedCard());
+    const lookupFails = await runCli(['get', CARD_ID]);
+    const future = (facade.now().timestamp + 3_600_000n).toString();
+    route(`/qsl/${CARD_ID}`, approvedCard({ confirmedAtTimestamp: future }));
+    const noTime = await runCli(['get', CARD_ID], { [future]: 'FUTURE' });
+    // A callsign whose base cannot be told is never judged (UNVERIFIED), even with a trusted attestor.
+    const twoBases = { ...CARD, fromCallsign: 'JA1ABC/JA2ABC' };
+    route(`/qsl/${CARD_ID}`, approvedCard({ data: twoBases, messageHex: messageHex(twoBases) }));
+    const badBase = await runCli(['get', CARD_ID]);
+    expect({ lookupFails, noTime, badBase }).toMatchSnapshot();
+  });
+
+  it('notes that a saved submission may go once the approval is confirmed elsewhere', async () => {
+    // The file name create gives a submission (the same function get looks it up with).
+    writeFileSync(join(tmp, defaultSubmissionFileName(CARD_ID)), '{}');
+    route(`/qsl/${CARD_ID}`, approvedCard());
+    const run = await runCli(['get', CARD_ID]);
+    // Never let a snapshot that skipped the branch be recorded again.
+    expect(run.stderr).toContain('may be deleted');
+    expect(run).toMatchSnapshot();
+  });
+
+  it('refuses an approved card the server places on another network, or on none', async () => {
+    route(`/qsl/${CARD_ID}`, approvedCard({ network: 'mainnet' }));
+    const mainnet = await runCli(['get', CARD_ID]);
+    route(`/qsl/${CARD_ID}`, approvedCard({ network: undefined }));
+    expect({ mainnet, none: await runCli(['get', CARD_ID]) }).toMatchSnapshot();
+  });
+
+  it('refuses a server that does not say which network its node is on', async () => {
+    const { network: _unnamed, ...withoutNetwork } = PARAMS;
+    route('/network/params', withoutNetwork);
+    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+  });
+
+  it('shows a pending card with the deadline the server reports, or why it cannot', async () => {
+    const pending = pendingCard(approver);
+    route(`/qsl/${pending.hash}`, { aggregateTransactionHash: pending.hash, state: 'awaiting_approval' });
+    route(`/qsl/${pending.hash}/pending`, pending.fields);
+    const withDeadline = await runCli(['get', pending.hash], {
+      [pending.hash]: 'PENDING_ID',
+      [pending.deadlineUtc]: 'DEADLINE',
+    });
+    routes.delete(`/qsl/${pending.hash}/pending`);
+    const withoutDeadline = await runCli(['get', pending.hash], { [pending.hash]: 'PENDING_ID' });
+    expect({ withDeadline, withoutDeadline }).toMatchSnapshot();
+  });
+
+  it('shows a card that was rejected or expired', async () => {
+    route(`/qsl/${CARD_ID}`, { aggregateTransactionHash: CARD_ID, state: 'rejected_or_expired' });
+    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+  });
+
+  it('reports an unknown card, a server error and bad arguments', async () => {
+    const unknown = await runCli(['get', CARD_ID]);
+    route(`/qsl/${CARD_ID}`, { error: 'node unreachable' }, 502);
+    const serverError = await runCli(['get', CARD_ID]);
+    const noHash = await runCli(['get']);
+    const badFormat = await runCli(['get', CARD_ID, '--format', 'csv']);
+    expect({ unknown, serverError, noHash, badFormat }).toMatchSnapshot();
+  });
+
+  it('exports an approved card as ADIF with the attestation judgment, and refuses one not approved', async () => {
+    trustClubA();
+    route(attestationsPath(issuer), NO_ATTESTATIONS);
+    route(attestationsPath(approver), NO_ATTESTATIONS);
+    route(`/qsl/${CARD_ID}`, approvedCard());
+    const approved = await runCli(['get', CARD_ID, '--format', 'adif']);
+    route(`/qsl/${CARD_ID}`, { aggregateTransactionHash: CARD_ID, state: 'rejected_or_expired' });
+    expect({ approved, notApproved: await runCli(['get', CARD_ID, '--format', 'adif']) }).toMatchSnapshot();
+  });
+
+  it('refuses to export a card that fails the strict check as ADIF', async () => {
+    route(`/qsl/${CARD_ID}`, approvedCard({ messageHex: messageHex({ ...CARD, extra: 'x' }) }));
+    expect(await runCli(['get', CARD_ID, '--format', 'adif'])).toMatchSnapshot();
+  });
+
+  it('warns when ADIF export leaves out the band and non-ASCII fields, or band and frequency disagree', async () => {
+    const odd = { ...CARD, band: 'HF', comment: 'ありがとう' };
+    route(`/qsl/${CARD_ID}`, approvedCard({ data: odd, messageHex: messageHex(odd) }));
+    const leftOut = await runCli(['get', CARD_ID, '--format', 'adif']);
+    const disagree = { ...CARD, frequencyMhz: '14.074' };
+    route(`/qsl/${CARD_ID}`, approvedCard({ data: disagree, messageHex: messageHex(disagree) }));
+    expect({ leftOut, disagree: await runCli(['get', CARD_ID, '--format', 'adif']) }).toMatchSnapshot();
+  });
+});
+
+// --- pending ------------------------------------------------------------------------------------
+
+describe('pending', () => {
+  const pendingPath = () => `/qsl/pending?${new URLSearchParams({ address: addressOf(approver) }).toString()}`;
+
+  it('lists the approvable cards, reports the failing ones and stays silent on its own cards', async () => {
+    const good = pendingCard(approver);
+    const forged = pendingCard(approver, { ...CARD, rstSent: '559' });
+    // An entry the account itself issued is skipped without a word (it is not for approving).
+    const ownCard = pendingCard(other);
+    const forgedFields = { ...forged.fields, message: good.fields.message };
+    // Genuinely signed, but its data breaks the strict rules (an unknown field): what is shown must be
+    // what is signed, so it is not approvable.
+    const unknownField = pendingCard(approver, { ...CARD, extra: 'x' } as QslCardData);
+    route(pendingPath(), {
+      cards: [
+        good.fields,
+        forgedFields,
+        { ...ownCard.fields, signerPublicKey: publicKeyOf(approver) },
+        unknownField.fields,
+        { aggregateTransactionHash: 'not-a-hash' },
+      ],
+      truncated: true,
+    });
+    expect(
+      await runCli(['pending', '--public-key', publicKeyOf(approver)], {
+        [good.hash]: 'GOOD_ID',
+        [good.deadlineUtc]: 'GOOD_DEADLINE',
+        [forged.hash]: 'FORGED_ID',
+        [ownCard.hash]: 'OWN_ID',
+        [unknownField.hash]: 'UNKNOWN_FIELD_ID',
+      }),
+    ).toMatchSnapshot();
+  });
+
+  it('escapes control and bidirectional characters the issuer wrote', async () => {
+    const tricky = pendingCard(approver, { ...CARD, comment: 'TNX\u202E QSO \u0007 73' });
+    route(pendingPath(), { cards: [tricky.fields], truncated: false });
+    expect(
+      await runCli(['pending', '--public-key', publicKeyOf(approver)], {
+        [tricky.hash]: 'TRICKY_ID',
+        [tricky.deadlineUtc]: 'TRICKY_DEADLINE',
+      }),
+    ).toMatchSnapshot();
+  });
+
+  it('shows an empty list', async () => {
+    route(pendingPath(), { cards: [], truncated: false });
+    expect(await runCli(['pending', '--public-key', publicKeyOf(approver)])).toMatchSnapshot();
+  });
+
+  it('requires a public key', async () => {
+    expect(await runCli(['pending'])).toMatchSnapshot();
+  });
+});
+
+// --- outbox -------------------------------------------------------------------------------------
+
+describe('outbox', () => {
+  const ids = ['1', '2', '3', '4', '5'].map((digit) => digit.repeat(64));
+  const record = (sentAtUtc: string, approvalDeadlineUtc: string) =>
+    withRecordEnv(() =>
+      saveOutbox(
+        outboxPath('testnet'),
+        ids.map((id, index) => ({
+          id,
+          sentAtUtc,
+          approvalDeadlineUtc,
+          ...(index === 0 ? { toCallsign: 'JA2YYY' } : {}),
+        })),
+      ),
+    );
+  const states = () => {
+    route(`/qsl/${ids[0]}`, { aggregateTransactionHash: ids[0], state: 'awaiting_approval' });
+    route(`/qsl/${ids[1]}`, approvedCard({ aggregateTransactionHash: ids[1] }));
+    route(`/qsl/${ids[3]}`, { error: 'node unreachable' }, 502);
+    route(`/qsl/${ids[4]}`, { aggregateTransactionHash: ids[4], state: 'rejected_or_expired' });
+  };
+
+  it('says when nothing has been recorded', async () => {
+    expect(await runCli(['outbox'])).toMatchSnapshot();
+  });
+
+  it('shows the server-reported state of each recorded card', async () => {
+    record('2026-01-01T00:00:00.000Z', '2026-01-03T00:00:00.000Z');
+    states();
+    expect(await runCli(['outbox'])).toMatchSnapshot();
+  });
+
+  it('shows when to check a card still awaiting approval', async () => {
+    // Far in the future, so the suggested check times do not depend on today's date.
+    record('2099-01-01T00:00:00.000Z', '2099-01-03T00:00:00.000Z');
+    states();
+    expect(await runCli(['outbox'])).toMatchSnapshot();
+  });
+
+  it('prunes the settled cards with --prune, warning that the server could be lying', async () => {
+    record('2026-01-01T00:00:00.000Z', '2026-01-03T00:00:00.000Z');
+    states();
+    const run = await runCli(['outbox', '--prune']);
+    const left = withRecordEnv(() => loadOutbox(outboxPath('testnet')).map((entry) => entry.id[0]));
+    expect({ run, left }).toMatchSnapshot();
+  });
+});
+
+// --- lookup -------------------------------------------------------------------------------------
+
+describe('lookup', () => {
+  it('lists the self-claims that hold up, warning about the rest and a truncated list', async () => {
+    route('/callsigns/JA2YYY', {
+      callsign: 'JA2YYY',
+      scopedMetadataKey: '0000000000000000',
+      claims: [
+        claimEntry(approver),
+        { ...claimEntry(other), publicKey: publicKeyOf(issuer) },
+        claimEntry(other, 'W1AW'),
+      ],
+      truncated: true,
+    });
+    expect(await runCli(['lookup', 'ja2yyy/p'])).toMatchSnapshot();
+  });
+
+  it('refuses a callsign whose base cannot be told', async () => {
+    expect(await runCli(['lookup', 'JA1ABC/JA2ABC'])).toMatchSnapshot();
+  });
+});
+
+// --- attest check -------------------------------------------------------------------------------
+
+describe('attest check', () => {
+  const claims = (list: unknown[], truncated = false) =>
+    route('/callsigns/JA2YYY', { callsign: 'JA2YYY', scopedMetadataKey: '0000000000000000', claims: list, truncated });
+
+  it('says no attestor is trusted yet, and shows every claim as unverified', async () => {
+    claims([claimEntry(approver), claimEntry(other)]);
+    expect(await runCli(['attest', 'check', 'JA2YYY'])).toMatchSnapshot();
+  });
+
+  it('shows a claim attested by a trusted attestor, one revoked, and one that could not be checked', async () => {
+    claims([claimEntry(approver), claimEntry(other), claimEntry(issuer)]);
+    trustClubA();
+    const now = facade.now().timestamp;
+    // Confirmation times must lie within the signed deadlines' lifetime: the attestation 30 minutes ago,
+    // its revocation (effective from an hour ago, so already in force) 10 minutes ago.
+    const attested = { height: '1000', timestamp: (now - 30n * MINUTE).toString() };
+    route(attestationsPath(approver), {
+      ...NO_ATTESTATIONS,
+      attestations: [attestationEntry(approver, 'JA2YYY', attested)],
+    });
+    route(attestationsPath(other), {
+      ...NO_ATTESTATIONS,
+      attestations: [attestationEntry(other, 'JA2YYY', attested)],
+      revocations: [revocationEntry(other, 'JA2YYY', { height: '1001', timestamp: (now - 10n * MINUTE).toString() })],
+    });
+    // No route for the issuer's attestations: the lookup fails, so that attestor is not checked.
+    expect(await runCli(['attest', 'check', 'JA2YYY'])).toMatchSnapshot();
+  });
+
+  it('warns about claims that do not hold up and a truncated list, and says when nobody claims it', async () => {
+    trustClubA();
+    claims([claimEntry(approver, 'W1AW')], true);
+    const rejected = await runCli(['attest', 'check', 'JA2YYY']);
+    claims([]);
+    const none = await runCli(['attest', 'check', 'JA2YYY']);
+    const badBase = await runCli(['attest', 'check', 'JA1ABC/JA2ABC']);
+    expect({ rejected, none, badBase }).toMatchSnapshot();
+  });
+});
