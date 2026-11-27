@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
-import { cardVerificationNotes, strictCardData, utcInstantMs } from './cardVerification.js';
+import { assertQsoDateTimeIsUtc, cardVerificationNotes, strictCardData, utcInstantMs } from './cardVerification.js';
 
 const DATA: QslCardData = {
   fromCallsign: 'JA1ABC',
@@ -91,5 +91,28 @@ describe('cardVerificationNotes (TODO-064 (2)–(4))', () => {
   it('warns when both sides have the same base callsign', () => {
     const notes = cardVerificationNotes({ ...DATA, toCallsign: 'JA1ABC/P' }, undefined);
     expect(notes).toContainEqual(expect.stringContaining('both callsigns have the base callsign JA1ABC'));
+  });
+});
+
+describe('assertQsoDateTimeIsUtc (create refuses before signing, QA 2026-11-27)', () => {
+  it('accepts a UTC date and time that exists, with or without seconds or a fraction', () => {
+    for (const qsoDateTimeUtc of ['2027-01-01T10:00:00Z', '2027-01-01T10:00Z', '2027-01-01T10:00:00.5Z']) {
+      expect(() => assertQsoDateTimeIsUtc({ ...DATA, qsoDateTimeUtc })).not.toThrow();
+    }
+  });
+
+  it('refuses local time, a space instead of T, and dates that do not exist — what get would flag', () => {
+    for (const qsoDateTimeUtc of [
+      '2026-11-15T19:00:00+09:00',
+      '2026-11-15 10:00',
+      '2026-11-15T10:00:00',
+      '2027-02-30T10:00:00Z',
+      'yesterday',
+    ]) {
+      expect(() => assertQsoDateTimeIsUtc({ ...DATA, qsoDateTimeUtc })).toThrow(/not a UTC date and time/);
+      expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc }, QSO)).toEqual([
+        expect.stringContaining('not a UTC date and time'),
+      ]);
+    }
   });
 });

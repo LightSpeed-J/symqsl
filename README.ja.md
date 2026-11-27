@@ -11,14 +11,14 @@ QSLカードの一生（作成 → 承認 → 保管 → 参照）を、SYMBOL�
 ## セットアップ
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 npm run dev
 ```
 
 起動後、ブラウザで http://localhost:3000/ を開くと、閲覧用のWebページ（QSLカードの参照と、このアドレスが関わる承認待ちの一覧。作成・承認はできません）が表示されます（`WEB_UI_ENABLED=false`で無効）。
 
-標準ではSYMBOL **テストネット**に接続します。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。メインネットは、明示的に指定した場合に限り使えます（サーバーの`SYMBOL_NODE_URL`をメインネットのノードにし、CLIの各コマンドに`--network mainnet`を付けます）。実際の価値を持つXYMを使うため、メインネットでの確認（[TODO-050](todo/TODO.md)）が済むまでは試験的な扱いです。テストネットでは、2026-11-15にコールサインの申告→`create --to-callsign`→`approve`→`get`の一連の流れを確認しました（[TODO-002](todo/TODO.md)）。確定したカードの一つ: [A506CED4…73CC](https://testnet.symbol.fyi/transactions/A506CED4165ED3E9F6ED56EB2B2E66A6860E24EF0A58BDE35132B41DA75273CC)。サーバーのノードのネットワークが、指定したネットワークと違う場合、CLIは何も署名しません。
+標準ではSYMBOL **テストネット**に接続します。テスト用のXYMは [テストネットフォーセット](https://testnet.symbol.tools) から取得できます。メインネットは、明示的に指定した場合に限り使えます（サーバーの`SYMBOL_NODE_URL`をメインネットのノードにし、CLIの各コマンドに`--network mainnet`を付けるか、環境変数`SYMQSL_NETWORK=mainnet`を設定します）。実際の価値を持つXYMを使うため、メインネットでの確認（[TODO-050](todo/TODO.md)）が済むまでは試験的な扱いです。テストネットでは、2026-11-15にコールサインの申告→`create --to-callsign`→`approve`→`get`の一連の流れを確認しました（[TODO-002](todo/TODO.md)）。確定したカードの一つ: [A506CED4…73CC](https://testnet.symbol.fyi/transactions/A506CED4165ED3E9F6ED56EB2B2E66A6860E24EF0A58BDE35132B41DA75273CC)。サーバーのノードのネットワークが、指定したネットワークと違う場合、CLIは何も署名しません。
 
 ## コマンド
 
@@ -121,11 +121,11 @@ npm run client -- register
 
 **CLIの単独パッケージ。** CLIは単独でもインストールできます。秘密鍵を入力する端末には、CLIと実行に必要な依存（リポジトリで試験した版のまま同梱。インストール時にレジストリから他に何も取得せず、インストールスクリプトも実行しません）だけが入り、開発用ツールは入りません。npmに公開するまでは、リポジトリを複製した環境（秘密鍵を持つ端末とは別の端末が望ましい）で`npm run build:cli`を実行してビルドします（`dist-cli/symqsl-<版>.tgz`ができます）。秘密鍵を持つ端末では、空のディレクトリ（`npm init -y`で作成）で、そのファイルを`npm install --ignore-scripts <.tgzのパス>`でインストールし、そのディレクトリで`npx --no-install symqsl <コマンド>`として実行します（コマンドは上記と同じで、`npm run client --`の代わりに`symqsl`と書きます）。公開までは必ず`--no-install`を付けてください。付けずに`npx symqsl`と実行すると、npmのレジストリにその名前で公開されているものがダウンロードされます。この名前は本プロジェクトが確保済みですが、いま公開されているのは、コードを含まない名前の確保のための仮の版（`0.0.0`）だけです。公開後は、`npx symqsl@<版> <コマンド>`のように版を明示して実行してください。
 
-リポジトリを複製してCLIを使う場合は、`npm install`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22と26で確認）。
+リポジトリを複製してCLIを使う場合は、上の`npm ci`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22と26で確認）。
 
-署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていれば、尋ねずにその鍵を使い、そのことを表示します（`create`・`resubmit`・`register`・`claim`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）。`create`・`approve`・`claim`・`resubmit`・`register`は署名に使うアカウントのアドレスも表示するので、意図したアカウントか確かめてください（以前の作業で設定したままの環境変数が残っていると、別のアカウントで署名されます。メインネットでは、`create`が環境変数の鍵で署名してよいかを尋ねます。端末が無い場合は`--expect-account <アドレス>`が必要です）。`create`と`claim`は、送る前にアカウントの残高が費用に足りるかを確かめます。また、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていれば、尋ねずにその鍵を使い、そのことを表示します（`create`・`resubmit`・`register`・`claim`・`attest create|cosign|revoke`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）。`create`・`approve`・`claim`・`resubmit`・`register`・`attest create|cosign|revoke`は署名に使うアカウントのアドレスも表示するので、意図したアカウントか確かめてください（以前の作業で設定したままの環境変数が残っていると、別のアカウントで署名されます。メインネットでは、`create`が環境変数の鍵で署名してよいかを尋ねます。端末が無い場合は`--expect-account <アドレス>`が必要です）。`create`と`claim`は、送る前にアカウントの残高が費用に足りるかを確かめます。また、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`（または環境変数`SYMQSL_SERVER_URL`）で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
-`create`・`resubmit`・`approve`・`claim`は、SYMBOLトランザクションへの署名（`resubmit`は署名済みの内容を送り直すだけ）に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
+`create`・`resubmit`・`approve`・`claim`・`attest cosign`・`attest revoke`は、SYMBOLトランザクションへの署名（`resubmit`は署名済みの内容を送り直すだけ）に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
 承認できるのは、`create`の出力の`approvalDeadlineUtc`までです（標準の設定で作成からおよそ47時間。サーバーのハッシュロック期間の設定によって短くなります）。`pending`の一覧はベストエフォートで、取りこぼしがありうるため、確実なのはハッシュを伝えて`approve <hash>`で承認する方法です。期限を過ぎて未承認のカードは失効し、ハッシュロックしたXYMは没収されます（取り消し・期限の延長・拒否の操作はありません）。運用ルールの要点は次のとおりです（詳しくは[エンドユーザ向けの文書](docs/user-guide/user-guide.md)§6）。
 
@@ -136,7 +136,7 @@ npm run client -- register
 - **交信相手局**: IDを知らされたら、すぐに`approve <ID>`で承認する。`pending`は、少なくとも毎日、1日も欠かさず確かめる（期限は約47時間）。
 - **交信相手局**: 内容が違うカードや覚えのないカードは承認せず、発行局に「承認しない」と伝える（承認しなくても費用はかからない）。作り直しを頼んだ後は、元のカードを承認せず、新しいIDのカードだけを承認する（元のカードは期限まで`pending`に残る）。
 
-`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`は`approve`専用です）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
+`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`を受け付けるのは`approve`・`claim`・`attest`だけで、`create`は受け付けません）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
 
 `create`は、自局の公開鍵宛てのカードと、符号化した記録がネットワークのメッセージの上限（1024バイト。`comment`は日本語で300文字程度）を超えるカードを拒否します。どちらも、XYMを預けた後にノードに拒否されるためです。また、送信の前に署名済みの内容（署名だけで、秘密鍵は含みません）を`symqsl-submission-<ID>.json`に保存します（`--submission-file`で変更可。既存のファイルは上書きしません）。このファイルは、サーバーが受け付けた後も削除しません。別のサーバーまたはブロックエクスプローラーでカードが承認済みと確認できるか、承認期限が過ぎるまで残してください（サーバーが承認済みと答えたカードについては、既定の名前のファイルがあるフォルダーで実行した`get`が、そのことを別のサーバーまたはブロックエクスプローラーで確かめた後なら削除してよい旨を表示します。悪意のあるサーバーは、承認済みと偽って答えることができるためです）。ハッシュロックを預けた後に送信が失敗した場合や、`get`でカードが見つからない場合は、`npm run client -- resubmit <ファイル>`で、新たなXYMを預けずに作成を完了できます（承認期限の1時間前まで）。
 
@@ -159,7 +159,7 @@ npm run client -- register
 
 進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
 
-貢献方法は[CONTRIBUTING.md](CONTRIBUTING.md)、脆弱性の報告方法は[SECURITY.md](SECURITY.md)を参照してください。
+貢献方法は[CONTRIBUTING.md](CONTRIBUTING.md)、参加する人に守っていただくことは[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)、脆弱性の報告方法は[SECURITY.md](SECURITY.md)を参照してください。
 
 ## セキュリティ上の注意（開発中のMVP）
 
@@ -167,4 +167,4 @@ npm run client -- register
 
 ## ライセンス
 
-[MIT License](LICENSE)。QSLカードを代替するOSSとして広く採用されることを優先し、商用・非商用を問わず組み込みやすい寛容型ライセンスを採用しています。依存パッケージ（`symbol-sdk`、`express`、`dotenv`ほか）はほぼ全てMIT・BSD・Apache-2.0等の寛容型ライセンスのみで構成されており、コピーレフト由来の制約はありません（1点未確認の依存あり。[プロジェクト管理文書 リスクR5](docs/project-management/project-charter.md#6-リスク課題一覧)参照）。詳しい検討経緯は[プロジェクト管理文書](docs/project-management/project-charter.md#5-意思決定ログ)を参照してください。
+[MIT License](LICENSE)。QSLカードを代替するOSSとして広く採用されることを優先し、商用・非商用を問わず組み込みやすい寛容型ライセンスを採用しています。依存パッケージ（`symbol-sdk`、`express`、`dotenv`ほか）はほぼ全てMIT・BSD・Apache-2.0等の寛容型ライセンスのみで構成されており、コピーレフト由来の制約はありません（2点のライセンスが未確認です。`symbol-crypto-wasm-node`は記載が無く、`symbol-sdk`は上流にライセンスの文面がありません。[プロジェクト管理文書 リスクR5](docs/project-management/project-charter.md#6-リスク課題一覧)参照）。詳しい検討経緯は[プロジェクト管理文書](docs/project-management/project-charter.md#5-意思決定ログ)を参照してください。

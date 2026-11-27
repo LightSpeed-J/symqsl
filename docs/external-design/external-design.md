@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.18.1 |
-| 最終更新日 | 2026-11-26 |
+| バージョン | 0.18.2 |
+| 最終更新日 | 2026-11-27 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
 
@@ -66,7 +66,7 @@ QSLカードの記録本体。CLIクライアントがトランザクション�
 |---|---|---|---|
 | `fromCallsign` | string | ○ | 発行局（自局）のコールサイン |
 | `toCallsign` | string | ○ | 交信相手局のコールサイン |
-| `qsoDateTimeUtc` | string (ISO 8601) | ○ | 交信日時（UTC） |
+| `qsoDateTimeUtc` | string（RFC 3339に基づくUTCの日時。秒は省略可） | ○ | 交信日時（UTC）。`YYYY-MM-DDTHH:MM[:SS[.小数]]Z`の形で、実在する日時（例: `"2026-09-12T10:00:00Z"`）。CLIの`create`は、これ以外の形や存在しない日時（2月30日・24時等）のカードを署名せずに拒否し、`get`は承認済みのカードについて警告する。サーバーと、承認時の厳密な規則（§3.4）は、この形を検証しない |
 | `band` | string | ○ | バンド（例: `"7MHz"`） |
 | `mode` | string | ○ | 通信モード（例: `"CW"`, `"SSB"`, `"FT8"`） |
 | `rstSent` | string | ○ | 相手局に送ったレポート（例: `"599"`） |
@@ -153,7 +153,7 @@ CLIクライアントはこのレスポンスを無条件には信用しない�
 - `hashLockAmountXym`が上限（既定10 XYM、`--max-hash-lock-xym`で変更可）を超える。
 - `hashLockDurationBlocks`が上限（既定5760ブロック、`--max-hash-lock-duration-blocks`で変更可）を超える、または下限（既定1440ブロック＝約12時間、`--min-hash-lock-duration-blocks`で変更可）を下回る。下限を設けるのは、期間が短すぎるハッシュロックは交信相手局が承認する前に期限切れとなり、ロックしたXYMが全額没収されるためである。
 - `feeMultiplier`から算出した手数料（ハッシュロックとアグリゲートの合計）が上限（既定1 XYM、`--max-fee-xym`で変更可）を超える。
-- `network`が、利用者が選んだネットワーク（`--network`または環境変数`SYMQSL_NETWORK`。既定は`testnet`）と一致しない。`network`の無いサーバーは、どちらのネットワークでも拒否する（`testnet`とはみなさない。TODO-064 (7)）。メインネットでは実際の価値を持つXYMを使うため、ネットワークはサーバーの応答から推定せず、利用者の明示的な指定だけで決める。この確認は`approve`・`pending`・`get`・`resubmit`・`claim`・`lookup`・`register`でも行う。
+- `network`が、利用者が選んだネットワーク（`--network`または環境変数`SYMQSL_NETWORK`。既定は`testnet`）と一致しない。`network`の無いサーバーは、どちらのネットワークでも拒否する（`testnet`とはみなさない。TODO-064 (7)）。メインネットでは実際の価値を持つXYMを使うため、ネットワークはサーバーの応答から推定せず、利用者の明示的な指定だけで決める。この確認は`approve`・`pending`・`get`・`resubmit`・`claim`・`lookup`・`register`・`outbox`・`attest`（`create`・`cosign`・`revoke`・`check`）でも行う。
 - QSLカードのデータを符号化したメッセージが、`maxMessageSize`と1024の小さい方を超える（`maxMessageSize`は制限を厳しくする方向にだけ使う）。上限を超えたメッセージは、ハッシュロックの確定後にノードで拒否され、ロックしたXYMが没収されるためである（TODO-037）。
 
 この検証で防げるのは、手数料・ハッシュロック量・期間を過大または過小に指定されることだけである。悪意あるサーバーが、ハッシュロックの確定後にアグリゲートをアナウンスしない場合は防げない。この場合、ハッシュロックは期限切れとなり、ロックしたXYMは没収される（1回の`create`あたり最大でハッシュロック量の上限まで）。
@@ -219,7 +219,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 
 10〜12項目目で使うネットワークの設定値は、ノードの`/network/properties`から取得し、1時間キャッシュする。取得できない場合は、推測で補わずに`POST /qsl`をエラーにする。11・12項目目は、ノードがハッシュロックの確定後にアグリゲートを拒否し、ハッシュロックしたXYMが没収される事態を、アナウンスの前に防ぐためのものである。10項目目は、確定しないハッシュロックの確定待ちで、処理の枠と時間を無駄にしないためのものである。利用者の端末の時計が大きくずれている場合も、この検証で`400`になる。
 
-事前検証を通過した後、サーバーはハッシュロックの確定待ちをしている`POST /qsl`の数を、次の3つの上限で制限する。どちらかの上限に達しているときは、待ち行列に入れずに`503`と`Retry-After: 30`ヘッダーを返す。
+事前検証を通過した後、サーバーはハッシュロックの確定待ちをしている`POST /qsl`の数を、次の3つの上限で制限する。いずれかの上限に達しているときは、待ち行列に入れずに`503`と`Retry-After: 30`ヘッダーを返す。
 
 - サーバー全体での上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）。
 - 同じ署名者（両ペイロードの署名者）あたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`、既定2）。1つのアカウントが全体の枠を占有して、他の利用者が作成できなくなることを防ぐ。
@@ -684,7 +684,7 @@ CLIクライアントが、ある証明者による、ある局への証明と�
 | 410 | `POST /accounts/:challengeId/confirm`で、チャレンジが有効期限切れの場合（3.7節） |
 | 413 | リクエスト本文が上限（20KB）を超えた場合 |
 | 415 | JSONのリクエスト本文が圧縮されている場合（`identity`以外の`Content-Encoding`が付いている。1章参照）、またはcharsetがUTF-8以外の場合 |
-| 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`RATE_LIMIT_FREE_PER_MINUTE`（他とは別の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`。`POST /callsigns/claims`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE` |
+| 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`（3.12・3.13節）は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`RATE_LIMIT_FREE_PER_MINUTE`（他とは別の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`と`GET /callsigns/attestations`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`（2つで共通の枠）。`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE`（3つで共通の枠） |
 | 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー。`POST /qsl`で、ハッシュロックのアナウンス後の中継に失敗した場合も`502`を返す。メッセージは次のいずれかで、再送の可否を示す（3.3節）: ハッシュロックの確定を確認できなかった（確定後に再送）、アグリゲートのアナウンスが一時的な失敗で終わった（再送）、ノードがハッシュロックの失敗を報告した（一度も確定していなければ何もロックされていない）、ノードまたは前段のプロキシがアグリゲートを拒否した（このサーバーでの再送は見込みが低く、別のサーバーなら成功しうる） |
 | 503 | `GET /qsl/pending`で、同時に処理する呼び出しが上限（サーバー全体で4件、接続元IPあたり1件）に達している場合（`Retry-After: 10`、3.9節）。または`POST /qsl`で、ハッシュロックの確定待ちをしているリクエストの数が、サーバー全体の上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）、署名者あたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`、既定2）、または接続元IPあたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`、既定2）に達している場合。`Retry-After: 30`ヘッダーを付ける（3.3節） |
 
@@ -847,3 +847,4 @@ CLIの`lookup`と`attest check`と同じ処理を行う（3.2節・3.11節・3.1
 | 0.17.0 | 2026-11-23 | 3.5節に`network`と`messageHex`を追加し、`approved`と答える条件にネットワークの一致を加えた（TODO-064 (1)(6)）。3.2節: `network`の無いサーバーを`testnet`とみなさず拒否する。ネットワークを確かめるコマンドに`get`を追記（TODO-064 (7)） |
 | 0.18.0 | 2026-11-25 | 6章「MCPツール」（CLIクライアントのMCPサーバーのモード、要求仕様書FR-8、TODO-066、未実装）を追加。変更履歴を7章に繰り下げ |
 | 0.18.1 | 2026-11-26 | 3.4節: 組み立て直すアグリゲートの参照実装の場所を`client/qslCard.ts`に更新（TODO-066のD8の(4)のモジュールの分離） |
+| 0.18.2 | 2026-11-27 | 2026-11-27の公開前点検の指摘: 2章の`qsoDateTimeUtc`に受け付ける形（RFC 3339のUTC、`YYYY-MM-DDTHH:MM[:SS[.小数]]Z`、実在する日時）と、CLIの`create`が拒否し`get`が警告することを明記。3.2節: ネットワークを確かめるコマンドに`outbox`・`attest`を追加。3.3節: 「どちらかの上限」を「いずれかの上限」に訂正。4章の429: 読み取りの共通の枠に`GET /transactions/:hash/status`・`GET /balances/:address`を、検索の枠に`GET /callsigns/attestations`を、申告の枠に`POST /callsigns/attestations`・`POST /callsigns/revocations`を追加 |

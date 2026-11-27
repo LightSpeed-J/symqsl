@@ -6,4 +6,11 @@ data
 .env
 .env.*
 *.log
-symqsl-submission-*.json
+# .dockerignore patterns are anchored at the build context's root: **/ also excludes nested copies.
+**/symqsl-submission-*.json
+**/symqsl-attestation-*.json
+**/*.ics
+coverage
+**/*.tgz
+.claude
+**/*.sqlite

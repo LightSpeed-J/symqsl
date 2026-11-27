@@ -11,6 +11,7 @@ import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { decodeUtf8Input, parseAdifRecords, qslCardDataFromAdifRecord } from './adif.js';
+import { assertQsoDateTimeIsUtc } from './cardVerification.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
@@ -170,6 +171,12 @@ function checkedForApproval(data: unknown): QslCardData {
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'invalid';
     throw new Error(`QSL card data would be refused by the contacted station's client: ${reason}`, { cause: error });
+  }
+  try {
+    assertQsoDateTimeIsUtc(data);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'invalid';
+    throw new Error(`QSL card data would be flagged as unacceptable to verifiers: ${reason}`, { cause: error });
   }
   return data;
 }
@@ -1260,6 +1267,9 @@ async function runAttest(positional: string[], flags: Record<string, string>): P
       const station = flags['station-public-key'];
       const callsign = flags.callsign;
       if (!station || !callsign) throw new Error('attest revoke needs --station-public-key and --callsign');
+      // Checked before the key is asked for, like attest create (QA, 2026-11-27).
+      if (!/^[0-9A-Fa-f]{64}$/.test(station)) throw new Error('--station-public-key must be 64 hex digits');
+      const canonical = canonicalCallsign(callsign);
       const effectiveFrom = flags['effective-from'] ?? `${new Date().toISOString().slice(0, 19)}Z`;
       canonicalUtcSeconds(effectiveFrom, '--effective-from');
       const assumeYes = flags.yes === 'true';
@@ -1282,12 +1292,12 @@ async function runAttest(positional: string[], flags: Record<string, string>): P
         facade,
         attestorKeyPair: attestor.keyPair,
         stationPublicKeyHex: station,
-        revocation: { network, callsign: canonicalCallsign(callsign), effectiveFrom },
+        revocation: { network, callsign: canonical, effectiveFrom },
         feeMultiplier: BigInt(String(params.feeMultiplier)),
       });
       assertTotalFeeWithinLimit(built.fee, limits);
       report(
-        `Revoke your attestations of ${canonicalCallsign(callsign)} for public key ${station.toUpperCase()} from ` +
+        `Revoke your attestations of ${canonical} for public key ${station.toUpperCase()} from ` +
           `${effectiveFrom} (at most 30 days before it is confirmed), for a fee of up to ${formatXym(built.fee)}. ` +
           'A revocation can not be undone.',
       );

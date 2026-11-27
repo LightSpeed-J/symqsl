@@ -1,4 +1,4 @@
-// Builds the standalone CLI package (TODO-047 / TODO-031 (b)): compiles client/ and the five src/
+// Builds the standalone CLI package (TODO-047 / TODO-031 (b)): compiles client/ and the six src/
 // files it shares with the server, adds packaging/cli/{package.json,README.md} and LICENSE, pins
 // every runtime dependency with an npm-shrinkwrap.json derived from the repository's own
 // package-lock.json and bundles that tree into the package, checks the exact file list, and packs

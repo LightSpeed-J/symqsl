@@ -234,7 +234,10 @@ describe('transactionPayload', () => {
       [firstEmbedded + 4, 'reserved fields or padding are not zero'], // embedded header reserved
       [firstEmbedded + 48 + 24 + 2 + 1, 'embedded transfer reserved fields are not zero'], // transfer body reserved
     ];
-    if (firstSize % 8 !== 0) cases.push([firstEmbedded + firstSize, 'reserved fields or padding are not zero']);
+    // The sample's first embedded transaction must leave padding, or this case would silently go
+    // untested (QA, 2026-11-27).
+    expect(firstSize % 8).not.toBe(0);
+    cases.push([firstEmbedded + firstSize, 'reserved fields or padding are not zero']);
     for (const [offset, reason] of cases) {
       const bytes = Buffer.from(original);
       bytes[offset] = 1;

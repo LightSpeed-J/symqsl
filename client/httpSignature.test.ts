@@ -38,7 +38,7 @@ describe('buildSignedHeaders', () => {
     expect(headers['Signature-Input']).toContain(`keyid="${account.keyPair.publicKey.toString().toLowerCase()}"`);
   });
 
-  it('never reuses created/nonce/signature across two calls with the same inputs', () => {
+  it('never reuses the nonce or the signature across two calls with the same inputs', () => {
     const account = accountFromPrivateKey(getFacade(), SENDER_PRIVATE_KEY);
     const first = buildSignedHeaders({
       method: 'POST',
@@ -55,7 +55,9 @@ describe('buildSignedHeaders', () => {
       keyPair: account.keyPair,
     });
 
-    expect(first['Signature-Input']).not.toBe(second['Signature-Input']);
+    const nonceOf = (input: string) => /;nonce="([^"]+)"/.exec(input)?.[1];
+    expect(nonceOf(first['Signature-Input'])).toBeDefined();
+    expect(nonceOf(first['Signature-Input'])).not.toBe(nonceOf(second['Signature-Input']));
     expect(first.Signature).not.toBe(second.Signature);
   });
 

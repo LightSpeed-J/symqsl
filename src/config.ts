@@ -40,8 +40,10 @@ export const config = {
   hashLockDurationBlocks: positiveBlocksEnv('HASH_LOCK_DURATION_BLOCKS', '5760'),
   // Server-client HTTP request signature authentication (RFC 9421 subset, TODO-028). "observation"
   // (the safe default) verifies a signature if present but only logs on failure; "required" rejects
-  // POST /qsl, POST /qsl/:hash/approve and POST /callsigns/claims requests without a valid one. See docs/architecture/
-  // architecture.md §7.2 for the full 3-phase rollout plan this switches between phases 1-2 of.
+  // requests to the five signed routes (POST /qsl, POST /qsl/:hash/approve, POST /callsigns/claims,
+  // POST /callsigns/attestations, POST /callsigns/revocations) without a valid one. See
+  // docs/architecture/architecture.md §7.2 for the full 3-phase rollout plan this switches between
+  // phases 1-2 of.
   authMode: assertAuthMode(envOr('AUTH_MODE', 'observation')),
   // Acceptable clock-skew window (seconds) for a signature's `created` timestamp; also the basis
   // for how long the nonce-replay cache retains an entry.
@@ -52,8 +54,8 @@ export const config = {
   // How long a POST /accounts registration challenge stays valid, in seconds.
   authChallengeExpirySeconds: positiveIntegerEnv('AUTH_CHALLENGE_EXPIRY_SECONDS', 300),
   // Per-minute request budget for the (currently only) 'free' tier, keyed by signer keyid when
-  // signature-verified, else by client address (IPv4, or IPv6 /64; src/auth/clientKey.ts). Shared across POST /qsl, POST /qsl/:hash/approve and
-  // POST /callsigns/claims.
+  // signature-verified, else by client address (IPv4, or IPv6 /64; src/auth/clientKey.ts). Shared by
+  // the five signed routes (see authMode).
   rateLimitFreeTierPerMinute: positiveIntegerEnv('RATE_LIMIT_FREE_PER_MINUTE', 30),
   // Process-wide cap on POST /qsl requests concurrently waiting for their hash lock to confirm
   // (each holds its request open and polls the Symbol node for up to 60s), and the share of it any
@@ -63,8 +65,8 @@ export const config = {
   maxConcurrentQslCreationsPerSigner: positiveIntegerEnv('MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER', 2),
   // ... and per client address (IPv4, or IPv6 /64): a new signing key is free, an address is not (security-critic, G6 review).
   maxConcurrentQslCreationsPerIp: positiveIntegerEnv('MAX_CONCURRENT_QSL_CREATIONS_PER_IP', 2),
-  // Per-source-IP per-minute budget for every signed request (POST /qsl, POST /qsl/:hash/approve,
-  // POST /callsigns/claims), checked in addition to the per-signer RATE_LIMIT_FREE_PER_MINUTE: a
+  // Per-source-IP per-minute budget for every signed request (the five signed routes, see
+  // authMode), checked in addition to the per-signer RATE_LIMIT_FREE_PER_MINUTE: a
   // new signing key costs nothing, so the per-signer budget alone does not bound one source.
   signedRequestsPerIpPerMinute: positiveIntegerEnv('SIGNED_REQUESTS_PER_IP_PER_MINUTE', 10),
   // Process-wide per-minute budgets for POST /qsl and POST /qsl/:hash/approve, spent only by
@@ -73,7 +75,8 @@ export const config = {
   qslCreationsPerMinute: positiveIntegerEnv('QSL_CREATIONS_PER_MINUTE', 30),
   qslApprovalsPerMinute: positiveIntegerEnv('QSL_APPROVALS_PER_MINUTE', 60),
   // Per-source-IP per-minute budget for the unauthenticated single reads (GET /network/params,
-  // GET /qsl/:hash, GET /qsl/:hash/pending), each one Symbol node request (TODO-035 (4)).
+  // GET /qsl/:hash, GET /qsl/:hash/pending, GET /transactions/:hash/status, GET /balances/:address),
+  // each one or two Symbol node requests (TODO-035 (4), TODO-058).
   readsPerIpPerMinute: positiveIntegerEnv('READS_PER_IP_PER_MINUTE', 60),
   // Process-wide per-minute budget for the same reads, so the load they put on the Symbol node stays
   // bounded however many source addresses callers use (security-critic, G6 review round 2).

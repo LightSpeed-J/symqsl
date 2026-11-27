@@ -15,5 +15,9 @@ data/
 # Signed submissions `create` saves before sending (kept until the card is approved; signatures
 # only, no keys).
 symqsl-submission-*.json
+# Attestation requests `attest create` writes (public keys and the attestor's signature; meant to be
+# sent to the station, not committed), and calendar files from `create --ics`.
+symqsl-attestation-*.json
+*.ics
 # Claude Code's personal settings.
 .claude/settings.local.json

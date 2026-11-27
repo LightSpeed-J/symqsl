@@ -83,7 +83,7 @@ describe('buildQslAggregateBonded', () => {
     ).toThrow("the issuer's own");
   });
 
-  it('builds for mainnet too, with mainnet addresses, when given the mainnet facade', () => {
+  it("builds for mainnet too, with mainnet's network byte, when given the mainnet facade", () => {
     const facade = getFacade('mainnet');
     const sender = accountFromPrivateKey(facade, SENDER_PRIVATE_KEY);
     const recipient = accountFromPrivateKey(facade, RECIPIENT_PRIVATE_KEY);
@@ -95,18 +95,17 @@ describe('buildQslAggregateBonded', () => {
       feeMultiplier: 100n,
       approvalHours: 47,
     });
-    expect((facade.network.publicKeyToAddress(recipient.keyPair.publicKey) as Address).toString()).toMatch(/^N/);
-    // Signed for mainnet's generation hash seed, so it hashes differently from the testnet build.
-    expect(built.hash).not.toBe(
-      buildQslAggregateBonded({
-        facade: getFacade('testnet'),
-        senderKeyPair: accountFromPrivateKey(getFacade('testnet'), SENDER_PRIVATE_KEY).keyPair,
-        recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
-        qslData: SAMPLE_QSL_DATA,
-        feeMultiplier: 100n,
-        approvalHours: 47,
-      }).hash,
-    );
+    // The transaction header's network byte (offset 109: size, reserved, signature, signer, reserved,
+    // version): 0x68 for mainnet, 0x98 for testnet; the embedded transfers carry it too (offset 45
+    // in each embedded header: size, reserved, signer, reserved, version).
+    const payload = Buffer.from((JSON.parse(built.payloadJson) as { payload: string }).payload, 'hex');
+    expect(payload[109]).toBe(0x68);
+    const firstEmbedded = 108 + 20 + 32 + 4 + 4;
+    expect(payload[firstEmbedded + 45]).toBe(0x68);
+    // The first transfer's recipient (right after its 48-byte embedded header) is the mainnet address.
+    const recipientAddress = facade.network.publicKeyToAddress(recipient.keyPair.publicKey) as Address;
+    expect(recipientAddress.toString()).toMatch(/^N/);
+    expect(payload.subarray(firstEmbedded + 48, firstEmbedded + 48 + 24)).toEqual(Buffer.from(recipientAddress.bytes));
   });
 });
 

@@ -103,6 +103,18 @@ describe('qslCardDataFromAdifRecord', () => {
     expect(qslCardDataFromAdifRecord(record).qsoDateTimeUtc).toBe('2026-09-12T10:00:00Z');
   });
 
+  it.each([
+    ['QSO_DATE', '<QSO_DATE:10>2026-09-12<TIME_ON:4>1000'],
+    ['QSO_DATE', '<QSO_DATE:6>260912<TIME_ON:4>1000'],
+    ['TIME_ON', '<QSO_DATE:8>20260912<TIME_ON:3>100'],
+    ['TIME_ON', '<QSO_DATE:8>20260912<TIME_ON:5>10:00'],
+  ])('refuses a malformed %s instead of slicing it into a garbled time (%s)', (field, dateTime) => {
+    const [record] = parseAdifRecords(
+      `<CALL:6>JA2YYY${dateTime}<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>599<STATION_CALLSIGN:6>JA1ZZZ<EOR>`,
+    );
+    expect(() => qslCardDataFromAdifRecord(record)).toThrow(field);
+  });
+
   it('uses options.fromCallsign when STATION_CALLSIGN is absent', () => {
     const [record] = parseAdifRecords(
       '<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>599<EOR>',
@@ -157,6 +169,22 @@ describe('qslCardDataToAdifRecord', () => {
       rstReceived: '599',
     };
     expect(qslCardDataToAdifRecord(data)).toContain('<BAND:3>40m<MODE:2>CW');
+  });
+
+  it('exports a contact time without seconds, which create and get accept, as a 4-digit TIME_ON', () => {
+    const data: QslCardData = {
+      fromCallsign: 'XX0XXX',
+      toCallsign: 'YY9YYY',
+      qsoDateTimeUtc: '2026-11-15T09:30Z',
+      band: '7MHz',
+      mode: 'CW',
+      rstSent: '599',
+      rstReceived: '599',
+    };
+    expect(qslCardDataToAdifRecord(data)).toContain('<QSO_DATE:8>20261115<TIME_ON:4>0930');
+    expect(qslCardDataToAdifRecord({ ...data, qsoDateTimeUtc: '2026-11-15T09:30:15.5Z' })).toContain(
+      '<TIME_ON:6>093015',
+    );
   });
 
   it('leaves BAND out when it cannot be told, keeping the rest of the record', () => {

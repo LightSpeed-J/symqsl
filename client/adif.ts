@@ -89,6 +89,10 @@ export function parseAdifRecords(adifText: string): AdifRecord[] {
 const REQUIRED_ADIF_FIELDS = ['CALL', 'QSO_DATE', 'TIME_ON', 'BAND', 'MODE', 'RST_SENT', 'RST_RCVD'] as const;
 
 function adifDateTimeToIso(qsoDate: string, timeOn: string): string {
+  // ADIF: QSO_DATE is YYYYMMDD, TIME_ON is HHMM or HHMMSS (UTC). Anything else would slice into a
+  // garbled time that gets signed (QA, 2026-11-27); whether the date exists is checked before signing.
+  if (!/^\d{8}$/.test(qsoDate)) throw new Error(`QSO_DATE must be YYYYMMDD: ${quoted(qsoDate)}`);
+  if (!/^\d{4}(?:\d{2})?$/.test(timeOn)) throw new Error(`TIME_ON must be HHMM or HHMMSS: ${quoted(timeOn)}`);
   const year = qsoDate.slice(0, 4);
   const month = qsoDate.slice(4, 6);
   const day = qsoDate.slice(6, 8);
@@ -99,12 +103,13 @@ function adifDateTimeToIso(qsoDate: string, timeOn: string): string {
 }
 
 function isoToAdifDateTime(qsoDateTimeUtc: string): { qsoDate: string; timeOn: string } {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(qsoDateTimeUtc);
+  // Seconds are optional, as create and get accept them (TIME_ON is then HHMM, which ADIF allows).
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(qsoDateTimeUtc);
   if (!match) {
     throw new Error(`qsoDateTimeUtc is not a recognizable ISO 8601 UTC timestamp: ${quoted(qsoDateTimeUtc)}`);
   }
   const [, year, month, day, hour, minute, second] = match;
-  return { qsoDate: `${year}${month}${day}`, timeOn: `${hour}${minute}${second}` };
+  return { qsoDate: `${year}${month}${day}`, timeOn: `${hour}${minute}${second ?? ''}` };
 }
 
 /**

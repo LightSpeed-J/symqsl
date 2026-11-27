@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Document for end users (verification procedure) |
-| Translated from | [`verification-procedure.md`](verification-procedure.md) version 0.2.0 (2026-11-23) |
+| Translated from | [`verification-procedure.md`](verification-procedure.md) version 0.2.1 (2026-11-27) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`verification-procedure.md`](verification-procedure.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists; other links point to Japanese documents. Commands, options and displayed values are reproduced exactly as the tool uses them.
@@ -37,7 +37,7 @@ A symqsl QSL card is one transaction on the SYMBOL blockchain. The card's ID is 
 
 An "account" in this document is what the [user guide](user-guide.en.md) also calls an account (「口座」 in the Japanese original).
 
-There are two ways to check. §3.1 (using the symqsl CLI) is easier and also judges callsign attestations. The strict check in item 3, however, can't be done with §3.1; use the steps in §3.2 for it. §3.2 (asking a SYMBOL node directly) needs no symqsl software, and can also be used to cross-check the result of §3.1 by another route.
+There are two ways to check. §3.1 (using the symqsl CLI) is easier and also judges callsign attestations. `get` in §3.1 also does the strict check in item 3, but on the message bytes the server reports (`messageHex`). §3.2 (asking a SYMBOL node directly) needs no symqsl software, and is the way to cross-check the result of §3.1 (item 3's check included) by another route.
 
 ## 3. Checking the card
 
@@ -152,3 +152,4 @@ The approving account (R) signed the QSO data, including the card's `toCallsign`
 |---|---|---|
 | 2026-11-22 | `verification-procedure.md` 0.1.0 | First English translation (TODO-044). The Japanese change history (§6 of the original) is not translated |
 | 2026-11-23 | `verification-procedure.md` 0.2.0 | Followed 0.2.0 (§3.1 rewritten for the checks `get` now does, TODO-064) |
+| 2026-11-27 | `verification-procedure.md` 0.2.1 | Followed 0.2.1 (§2: §3.1's `get` does item 3's strict check on the message the server reports; §3.2 is the independent route. Pre-publication review, 2026-11-27) |

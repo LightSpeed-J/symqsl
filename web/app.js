@@ -30,6 +30,13 @@ function bilingual(tag, text, className) {
   return node;
 }
 
+// Our own bilingual words, then the server's text on its own (never inside the lang="en" part).
+function loadFailed(error) {
+  const node = bilingual('p', '取得できませんでした / Could not load:', 'error');
+  node.append(' ', element('span', error.message));
+  return node;
+}
+
 function table(rows) {
   const tableNode = document.createElement('table');
   for (const [label, value] of rows) {
@@ -119,7 +126,7 @@ async function lookUp(isLatest) {
     card = await getJson(`/qsl/${hash}`);
   } catch (error) {
     if (!isLatest()) return;
-    output.replaceChildren(bilingual('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+    output.replaceChildren(loadFailed(error));
     if (error.status === 409) {
       output.prepend(
         bilingual(
@@ -170,7 +177,7 @@ async function listPending(isLatest) {
     list = await getJson(`/qsl/pending?${new URLSearchParams({ address })}`);
   } catch (error) {
     if (isLatest()) {
-      output.replaceChildren(bilingual('p', `取得できませんでした / Could not load: ${error.message}`, 'error'));
+      output.replaceChildren(loadFailed(error));
     }
     return;
   }

@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.22.2 |
-| 最終更新日 | 2026-11-23 |
+| バージョン | 0.22.3 |
+| 最終更新日 | 2026-11-27 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -29,7 +29,7 @@ QSLカードの作成・承認には、発行局・交信相手局それぞれ�
 ### 2.1 ローカル起動（Node.js）
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 npm run build
 npm start
@@ -68,7 +68,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 | `AUTH_REPLAY_WINDOW_SECONDS` | リクエスト署名の`created`タイムスタンプの許容クロックスキュー（秒）。ノンスキャッシュのTTLの基準にもなる。正の整数でなければ起動時にエラーになる | `60` |
 | `ACCOUNT_REGISTRY_DB_PATH` | アカウントレジストリのSQLiteファイルパス。親ディレクトリは自動作成される。Dockerで永続化する場合は`/app/data`をボリュームマウントすること（[アーキテクチャ設計書 4.2節](../architecture/architecture.md#42-コンテナ構成)参照） | `./data/accounts.sqlite` |
 | `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
-| `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`で共有）は、署名検証済みなら公開鍵単位、未検証なら接続元IP単位。同じ値を、`POST /accounts`系と`GET /callsigns/:callsign`の接続元IP単位の上限（それぞれ別の枠）にも使う。正の整数でなければ起動時にエラーになる | `30` |
+| `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`で共有）は、署名検証済みなら公開鍵単位、未検証なら接続元IP単位。同じ値を、`POST /accounts`系と、`GET /callsigns/:callsign`・`GET /callsigns/attestations`の接続元IP単位の上限（`POST /accounts`系の枠と、検索の2つで共通の枠は別）にも使う。正の整数でなければ起動時にエラーになる | `30` |
 | `SIGNED_REQUESTS_PER_IP_PER_MINUTE` | 署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）の、接続元IP単位の1分あたりの上限。`RATE_LIMIT_FREE_PER_MINUTE`に加えて確かめる（新しい署名の鍵は費用をかけずに作れるため、公開鍵単位の上限だけでは1つの接続元を抑えられない）。署名の検証より先に消費するため、`AUTH_MODE=required`で`401`になるリクエストも消費する。超えると`429`。正の整数でなければ起動時にエラーになる | `10` |
 | `QSL_CREATIONS_PER_MINUTE` | `POST /qsl`の、サーバー全体での1分あたりの受付数の上限。キャッシュした値だけでできる事前検証を通ったリクエストだけが消費する（1件あたり、Symbolノードへの読み取り3回と中継）。超えると`429`。正の整数でなければ起動時にエラーになる | `30` |
 | `QSL_APPROVALS_PER_MINUTE` | `POST /qsl/:hash/approve`の、サーバー全体での1分あたりの受付数の上限。コサインの署名の検証を通ったリクエストだけが消費する（1件あたりアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる | `60` |
@@ -82,7 +82,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 | `PENDING_LIST_PER_IP_PER_MINUTE` | `GET /qsl/pending`の、接続元IP単位の1分あたりの呼び出し回数の上限（全体の上限より先に確かめる）。`PENDING_LIST_PER_MINUTE`より十分小さくしないと、1つの接続元が全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `5` |
 | `CALLSIGN_LOOKUP_PER_MINUTE` | `GET /callsigns/:callsign`（コールサインの自己申告の一覧、TODO-049）の、サーバー全体での1分あたりの呼び出し回数の上限（1回あたりSymbolノードに最大11回問い合わせるため）。超えると`429`。正の整数でなければ起動時にエラーになる。`GET /callsigns/attestations`（1回で最大12回の問い合わせ、TODO-023）もこの枠を共有する | `60` |
 | `CALLSIGN_CLAIMS_PER_MINUTE` | `POST /callsigns/claims`（コールサインの自己申告、TODO-049）の、サーバー全体での1分あたりの受付数の上限。形の検証を通った申告だけが消費する（1件あたり、Symbolノードへの問い合わせ2回とアナウンス1回）。超えると`429`。正の整数でなければ起動時にエラーになる。`POST /callsigns/attestations`・`POST /callsigns/revocations`（第三者による証明と取り消し、TODO-023）もこの枠を共有する | `30` |
-| `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` | `POST /callsigns/claims`の、接続元IP単位の1分あたりの受付数の上限（全体の上限より先に確かめる）。有効な申告は使い捨ての鍵で費用をかけずに作れるため、`CALLSIGN_CLAIMS_PER_MINUTE`より十分小さくしないと、1つの接続元が全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `3` |
+| `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE` | `POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`（3つで共通の枠）の、接続元IP単位の1分あたりの受付数の上限（全体の上限より先に確かめる）。有効な申告は使い捨ての鍵で費用をかけずに作れるため、`CALLSIGN_CLAIMS_PER_MINUTE`より十分小さくしないと、1つの接続元が全体の枠を使い切れる。超えると`429`。正の整数でなければ起動時にエラーになる | `3` |
 | `WEB_UI_ENABLED` | `/`で閲覧用のWebページ（`web/`、TODO-031）を配信するか。`false`でAPIだけを提供する。`true`・`false`（大文字・小文字は区別しない）以外の値は起動時にエラーになる。localhost以外へ公開する場合は§5のTLSの注意を参照 | `true` |
 
 表の「接続元IP単位」「接続元IPあたり」の制限は、接続元がIPv4ならそのアドレスを、IPv6ならアドレスの上位64ビット（/64のプレフィックス）を単位とする（IPv4射影アドレスは、`::ffff:a.b.c.d`・`0:0:0:0:0:ffff:1.2.3.4`・`::ffff:0102:0304`等の表記を問わず、そのIPv4のアドレスとして扱う。`src/auth/clientKey.ts`）。IPv6では1つの利用者に/64がまるごと割り当てられることが多く、アドレス単位では、アドレスを替えるだけで枠を増やせるためである。そのため、同じ/64の中の利用者（同じ組織・家庭のネットワーク等）は、1つの枠を共有する。
@@ -163,6 +163,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | `POST /qsl`が`409`を返す（CLIでは`"This QSL card is already being submitted"`） | 同じ申請（`hashLockTransactionHash`が同じもの）が処理中のときに、再送した | 最初のリクエストの結果を待つ。その後、`GET /qsl/:hash`で状態を確認する |
 | CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの`HASH_LOCK_DURATION_BLOCKS`等の設定が既定の範囲外になっている場合と、サーバーの乗っ取りや偽サーバーへの接続の場合がある | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する |
 | CLIの`create`が`"QSL card data would be refused by the contacted station's client: ..."`で終了する | QSLカードのデータが、承認できるQSLカードの制約（[外部設計書 2章](../external-design/external-design.md#2-データ定義-qslcarddata)。未知の項目、文字列でない項目、`comment`以外の非ASCII文字）を満たさない | メッセージに示された項目を直す（例: 数値を文字列にする、全角文字を半角にする、余分な項目を削除する） |
+| CLIの`create`が`"QSL card data would be flagged as unacceptable to verifiers: qsoDateTimeUtc ..."`で終了する、またはADIFの読み込みが`"QSO_DATE must be YYYYMMDD"`・`"TIME_ON must be HHMM or HHMMSS"`で終了する | 交信日時が、存在するUTCの日時（`YYYY-MM-DDTHH:MM[:SS[.小数]]Z`）でない（例: 日本時間の`+09:00`付き、`T`の代わりに空白、2月30日）。`get`はこのようなカードを受け付けないものと警告するため、署名の前に止める。何も送信していない | 日本時間から9時間を引いてUTCにし、`2026-09-12T10:00:00Z`の形で書く。ADIFでは`QSO_DATE`を8桁、`TIME_ON`を4桁か6桁にする |
 | CLIの`approve`が`"Refusing to approve ..."`で終了する | 承認対象が、自局宛てのQSLカードそのものではない（他のトランザクションが埋め込まれている、宛先が別の局、取得した値が改ざんされている等）。または承認対象のメッセージが、厳密な復号の条件（[外部設計書 3.4節](../external-design/external-design.md#34-post-qslhashapprove--qslカードの承認)。不正なUTF-8、必須項目の欠落、未知の項目、`comment`以外の非ASCII文字、正規形でない等）を満たさない | 承認しない。意図せず受け取った承認依頼であれば、送り主を確認する。ハッシュの指定誤りがないかも確認する |
 | `GET /qsl/:hash/pending`が`404`を返す（CLIの`approve`の失敗として表示される） | 指定したハッシュが承認待ちではない（未アナウンス、承認済み、期限切れ、ハッシュの誤り） | `GET /qsl/:hash`で状態を確認する |
 | `GET /qsl/:hash/pending`が`409`を返す | 承認待ちのトランザクションがQSLカードの形ではない | 承認しない |
@@ -227,3 +228,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.22.0 | 2026-11-22 | §2.3: `PUBLIC_AUTHORITY`を追加（TODO-029） |
 | 0.22.1 | 2026-11-22 | §2.2: `HOST`の追加後のイメージを実際のビルド・起動で確かめたことを反映（TODO-061）。§2.3: TODO-062の残るリスクをユーザーが受け入れたことを追記。英語版（`technical-guide.en.md`）を作成（TODO-044） |
 | 0.22.2 | 2026-11-23 | §4のトラブルシューティングに、`network`の無いサーバーの拒否と、`get`のメッセージの厳密な確認の警告を追加（TODO-064） |
+| 0.22.3 | 2026-11-27 | §2.3: `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`が証明の送信・取り消しにも効くこと、`RATE_LIMIT_FREE_PER_MINUTE`の値を`GET /callsigns/attestations`の接続元IP単位の上限にも使うことを追記（2026-11-27の公開前点検の指摘）。§2.1: 依存の導入を`npm ci`に改めた（READMEと揃え、ロックファイルの版のまま入れる）。§4.3: 交信日時の形の誤りで`create`が止まる場合の行を追加 |

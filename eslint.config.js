@@ -2,10 +2,10 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import eslintConfigPrettier from 'eslint-config-prettier';
 
-// Lint-only tsconfig (tsconfig.eslint.json) covers both src/ and client/, including
-// src/qsl/message.test.ts and src/routes/validation.test.ts — the only two test files not part of
-// any type-checked project otherwise (the root tsconfig.json deliberately excludes *.test.ts from
-// the build; client/tsconfig.json already includes its own test files). See
+// Lint-only tsconfig (tsconfig.eslint.json) covers both src/ and client/, including every
+// src/**/*.test.ts — which no type-checked project covers (the root tsconfig.json deliberately
+// excludes *.test.ts from the build; client/tsconfig.json includes its own test files). Linting
+// with it does not report type errors, so src/ tests are not type-checked yet (TODO-071). See
 // docs/internal-design/internal-design.md's coding-style section for the full rationale.
 // Type-aware rules only apply to **/*.ts: this file itself (eslint.config.js) is plain JS and
 // isn't part of that tsconfig.

@@ -60,6 +60,20 @@ export function utcInstantMs(text: string): number | undefined {
 }
 
 /**
+ * Refuses, before anything is signed, a card whose `qsoDateTimeUtc` is not a UTC date and time that
+ * exists: `get` warns verifiers not to accept such a card, so it would lock a bond for a record no
+ * one can use (QA, 2026-11-27).
+ */
+export function assertQsoDateTimeIsUtc(data: QslCardData): void {
+  if (utcInstantMs(data.qsoDateTimeUtc) === undefined) {
+    throw new Error(
+      `qsoDateTimeUtc ${quoted(data.qsoDateTimeUtc)} is not a UTC date and time that exists ` +
+        '(use YYYY-MM-DDTHH:MM:SSZ, e.g. 2026-09-12T10:00:00Z; convert local time to UTC first)',
+    );
+  }
+}
+
+/**
  * Notes and warnings about an approved card's QSO data that a verifier must weigh (TODO-064 (2)–(4)),
  * one line each. `confirmedAtMs` is the confirmation time (Unix ms), when known.
  */

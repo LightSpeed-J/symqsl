@@ -15,7 +15,7 @@ Most of this project's development so far has happened through Claude Code pair-
 You need Node.js 22.13 or later (`engines` in `package.json`; the server's account registry uses `node:sqlite`, available without a flag from 22.13). CI runs on Node.js 26.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 npm run dev
 ```
@@ -33,13 +33,18 @@ npm run lint
 npm run format:check
 npm test
 npm run build
+npm run build:cli
 ```
+
+(CI also installs the `build:cli` tarball into an empty project and checks the `symqsl` command starts.)
 
 `npm run lint:fix` and `npm run format` can auto-fix most style issues. See `docs/internal-design/internal-design.md` §11 (コーディングスタイル方針) for the coding-style policy — code should read as idiomatic for the language it's written in, not just "pass the compiler."
 
 If your change touches both code and one of `docs/requirements/`, `docs/architecture/`, or `docs/external-design/` (or a document another engineer/third party relies on), update that document in the same PR — `CLAUDE.md` and `docs/project-management/quality-assurance.md` describe why these are meant to stay in sync.
 
 ## Reporting bugs vs. security issues
+
+Everyone taking part is asked to follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 Regular bugs: open a GitHub issue. Suspected security vulnerabilities (especially anything touching private-key handling or the mutual-confirmation guarantee QSL cards are supposed to provide): see `SECURITY.md` instead — please don't file those as public issues.
 
