@@ -159,7 +159,9 @@ npm run client -- register
 
 進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
 
-貢献方法は[CONTRIBUTING.md](CONTRIBUTING.md)、参加する人に守っていただくことは[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)、脆弱性の報告方法は[SECURITY.md](SECURITY.md)を参照してください。
+## 貢献について
+
+**プルリクエスト（PR）は受け付けていません。** コードは[MITライセンス](LICENSE)のもとで、自由に参照・利用・フォーク・改変できます。不具合の報告・質問・提案は[Issue](https://github.com/LightSpeed-J/symqsl/issues)でお寄せください。リポジトリへの変更は、すべてメンテナーが行います。詳しくは[CONTRIBUTING.md](CONTRIBUTING.md)、参加する人に守っていただくことは[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)、脆弱性の報告方法（公開のIssueにはしないでください）は[SECURITY.md](SECURITY.md)を参照してください。
 
 ## セキュリティ上の注意（開発中のMVP）
 

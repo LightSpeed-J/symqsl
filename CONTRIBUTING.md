@@ -1,16 +1,26 @@
 # Contributing to symqsl
 
-Thanks for your interest in symqsl. This project's goal is to become a dominant, MIT-licensed open-source way to confirm amateur radio QSOs on-chain — see `docs/project-management/project-charter.md` for the full background. Contributions are welcome.
+Thanks for your interest in symqsl. This project's goal is to become a dominant, MIT-licensed open-source way to confirm amateur radio QSOs on-chain — see `docs/project-management/project-charter.md` for the full background.
 
-## Before you start
+## Pull requests are not accepted
+
+This repository does not accept pull requests; the maintainer makes every change. What you can do:
+
+- **Use it.** Read, run, fork and modify the code under the [MIT License](LICENSE).
+- **Open an issue** for a bug report, a question or a suggestion (see below). A suggested fix is welcome as text or a diff inside the issue; the maintainer decides whether and how to apply it.
+- **Report a security vulnerability privately**, as [SECURITY.md](SECURITY.md) describes — never as a public issue.
+
+（日本語: プルリクエストは受け付けていません。コードはMITライセンスのもとで自由に参照・利用・フォーク・改変できます。不具合の報告・質問・提案はIssueで、脆弱性はSECURITY.mdの方法で非公開でお知らせください。リポジトリへの変更は、すべてメンテナーが行います。）
+
+## Before opening an issue
 
 Most of this project's development so far has happened through Claude Code pair-programming sessions with the maintainer, which is why the decision-making is unusually well-documented (see `docs/project-management/project-charter.md`'s 意思決定ログ / decision log) — reading that, plus `docs/README.md`'s index of the seven formal project documents, is the fastest way to understand *why* things are built the way they are before changing them.
 
-- **Small fixes** (typos, obvious bugs, doc corrections): open a PR directly.
-- **Anything larger** (new features, API changes, architectural changes): please open an issue first to discuss the approach before writing code. This project maps its domain logic directly onto SYMBOL blockchain mechanics in a specific way (see `docs/architecture/architecture.md` and `docs/internal-design/internal-design.md`), so a design discussion up front avoids wasted work.
 - Check `todo/TODO.md` first — it tracks known open work and in-progress decisions; your issue or idea might already be there.
+- For a bug, say which network (testnet/mainnet), how you got the CLI (a checkout or the standalone package, and its version) and the exact command and output — with private keys and anything else secret removed.
+- For a feature idea, note that this project maps its domain logic directly onto SYMBOL blockchain mechanics in a specific way (see `docs/architecture/architecture.md` and `docs/internal-design/internal-design.md`); explaining the problem you want solved helps more than a finished design.
 
-## Development setup
+## Development setup (to run, study or fork the code)
 
 You need Node.js 22.13 or later (`engines` in `package.json`; the server's account registry uses `node:sqlite`, available without a flag from 22.13). CI runs on Node.js 26.
 
@@ -22,9 +32,9 @@ npm run dev
 
 This connects to SYMBOL **testnet** by default — see `README.md` for details, including how to use the CLI client (`client/`) to sign transactions locally (the server never handles private keys).
 
-## Before opening a pull request
+## Checks
 
-Run the same checks CI (`.github/workflows/ci.yml`) runs, and make sure they all pass. `npm test` does not read your local `.env`, but variables exported in your shell (e.g. `AUTH_MODE=required`) still apply, so run it without them.
+The maintainer runs the same checks CI (`.github/workflows/ci.yml`) runs before every change; run them in a fork too. `npm test` does not read your local `.env`, but variables exported in your shell (e.g. `AUTH_MODE=required`) still apply, so run it without them.
 
 ```bash
 npm run typecheck
@@ -40,7 +50,7 @@ npm run build:cli
 
 `npm run lint:fix` and `npm run format` can auto-fix most style issues. See `docs/internal-design/internal-design.md` §11 (コーディングスタイル方針) for the coding-style policy — code should read as idiomatic for the language it's written in, not just "pass the compiler."
 
-If your change touches both code and one of `docs/requirements/`, `docs/architecture/`, or `docs/external-design/` (or a document another engineer/third party relies on), update that document in the same PR — `CLAUDE.md` and `docs/project-management/quality-assurance.md` describe why these are meant to stay in sync.
+Code and the documents under `docs/` are kept in step: a change to one of `docs/requirements/`, `docs/architecture/` or `docs/external-design/` (or a document another engineer/third party relies on) goes in the same commit as the code — `CLAUDE.md` and `docs/project-management/quality-assurance.md` describe why.
 
 ## Reporting bugs vs. security issues
 
@@ -50,4 +60,4 @@ Regular bugs: open a GitHub issue. Suspected security vulnerabilities (especiall
 
 ## License
 
-By contributing, you agree your contributions will be licensed under this project's [MIT License](LICENSE).
+The code is under the [MIT License](LICENSE). If you include a suggested fix (code or text) in an issue, you agree it may be used in this project under that license.

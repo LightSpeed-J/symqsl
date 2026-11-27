@@ -166,7 +166,9 @@ See the project documents under [`docs/`](docs/README.md) for the detailed speci
 
 Ongoing tasks are tracked separately from the project documents, in [`todo/`](todo/TODO.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we treat each other, and [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+## Contributing
+
+**Pull requests are not accepted.** You are welcome to read, use, fork and modify the code under the [MIT License](LICENSE). For bug reports, questions and suggestions, please open an [issue](https://github.com/LightSpeed-J/symqsl/issues); the maintainer makes every change to the repository. See [CONTRIBUTING.md](CONTRIBUTING.md) for details, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we treat each other, and [SECURITY.md](SECURITY.md) for how to report a vulnerability (not as a public issue).
 
 ## Security notice (MVP under development)
 
