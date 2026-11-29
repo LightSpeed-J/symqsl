@@ -33,13 +33,13 @@
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.5.1",
-    "eslint": "^10.10.0",
+    "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.8",
     "prettier": "^3.9.6",
     "symbol-sdk": "^3.3.3",
     "tsx": "^4.23.13",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.70.0",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^5.0.0"
   }
 }
