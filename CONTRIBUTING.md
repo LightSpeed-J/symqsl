@@ -17,7 +17,7 @@ This repository does not accept pull requests; the maintainer makes every change
 Most of this project's development so far has happened through Claude Code pair-programming sessions with the maintainer, which is why the decision-making is unusually well-documented (see `docs/project-management/project-charter.md`'s 意思決定ログ / decision log) — reading that, plus `docs/README.md`'s index of the seven formal project documents, is the fastest way to understand *why* things are built the way they are before changing them.
 
 - Check `todo/TODO.md` first — it tracks known open work and in-progress decisions; your issue or idea might already be there.
-- For a bug, say which network (testnet/mainnet), how you got the CLI (a checkout or the standalone package, and its version) and the exact command and output — with private keys and anything else secret removed.
+- For a bug, say which network (testnet/mainnet), how you got the CLI and its version (`npx --no-install symqsl --version` for the standalone package, or `npm run client -- --version` in a checkout — then also the commit, `git rev-parse --short HEAD`) and the exact command and output — with private keys and anything else secret removed.
 - For a feature idea, note that this project maps its domain logic directly onto SYMBOL blockchain mechanics in a specific way (see `docs/architecture/architecture.md` and `docs/internal-design/internal-design.md`); explaining the problem you want solved helps more than a finished design.
 
 ## Development setup (to run, study or fork the code)

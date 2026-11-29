@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.25.1 |
-| 最終更新日 | 2026-11-27 |
+| バージョン | 0.25.2 |
+| 最終更新日 | 2026-11-29 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -86,10 +86,11 @@ client/
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック、ネットワークの一致確認（§6.5参照）
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
-  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookup/outbox/attest/attestorsサブコマンド。`--network`でネットワークを選択）
+  cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookup/outbox/attest/attestorsサブコマンド。`--network`でネットワークを選択。`--version`は`client/`の1つ上の`package.json`の版を表示する。TODO-069）
   tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/{callsign,attestation}.ts`を含めてrootDirを repo root にする）
   tsconfig.build.json     単独パッケージ用のビルド設定（`tsconfig.json`を継承し、テストを除いて`../dist-cli/package`へ出力する）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
+  version.test.ts         リポジトリと単独パッケージの版の一致と、`--version`の表示の検証（TODO-069）
   commands/               読み取りのコマンド（get・pending・outbox・lookup・attest check）の処理。構造化した結果を返し、出力しない（CLIが使い、予定のMCPのモードも使う。TODO-066。§6.11）
   mcp/                    （予定、TODO-066）MCPサーバーのモード（`symqsl mcp`）。参照系のツールだけ。commands/を使い、鍵の読み込み・署名のモジュールは使わない（§6.11）
 
@@ -101,7 +102,7 @@ web/                    閲覧専用のWebページ（TODO-031）。ビルド不
 
 packaging/cli/          CLIクライアントの単独パッケージ（npmパッケージ`symqsl`）の`package.json`（`bin: symqsl`、依存は版を固定した`symbol-sdk`、`bundleDependencies`で依存一式を同梱）と`README.md`
 scripts/
-  build-cli-package.mjs  `npm run build:cli`の本体。`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れとタグ・版の食い違いを拒否する
+  build-cli-package.mjs  `npm run build:cli`の本体。リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめ（版番号は1つ。TODO-069）、`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れとタグ・版の食い違いを拒否する
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`・`directory/attestation.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -365,6 +366,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
 - 読み取りのコマンドの出力の固定（TODO-066、D8の(3)、2026-11-26）: `client/cli.readCommands.test.ts`は、`get`・`pending`・`outbox`・`lookup`・`attest check`を、本物のCLI（`tsx client/cli.ts`）の子プロセスとして、テストの中で立てた偽のsymqsl API（`127.0.0.1`。パスとクエリーが完全に一致するGETにだけ答え、受けた要求を記録する）に対して実行し、標準出力・標準エラー出力・終了コードをスナップショット（`client/__snapshots__/`）で固定する（33件）。対象は、5つのコマンドのそれぞれがサーバーのネットワークの違いで何も読まずに止まること、`get`（承認済み、厳密な確認の失敗〔信頼する証明者がいても証明を判定せず、証明の問い合わせもしない〕、サーバーの`data`と`messageHex`の不一致、交信の時刻・同じ基本のコールサインの注意、確定の時点での証明の判定、問い合わせの失敗・使える確定の時刻が無い・基本のコールサインを取り出せない場合の未検証、保存した送信のファイルの注意、カードのネットワークの違いと欠落、承認待ちの期限、ADIFへの書き出し〔証明の判定・BANDと周波数の警告・厳密な確認の失敗での拒否〕、引数の誤り）、`pending`（偽装したカード、厳密な規則に反するカード、自局が発行したカードを黙って除くこと、不完全な一覧、制御文字・双方向の書式文字のエスケープ、空の一覧）、`outbox`（各状態、次に確かめる時刻、`--prune`とサーバーが偽りうる旨の注意）、`lookup`（再検査を通らない自己申告と不完全な一覧）、`attest check`（信頼する証明者が無い場合、証明済み・取り消し済み・確かめられない場合、不完全な一覧と自己申告が無い場合）である。作るたびに変わる値（署名したトランザクションのハッシュ・期限、確定の時刻、交信の時刻、メッセージ、一時ディレクトリ、サーバーのポート）は、名前付きの記号に置き換えてから比べる。CLIが起動できなかった場合（読み込みの失敗）は、スナップショットにせず失敗させる。処理と表示の分離（§6.11）の間はスナップショットを作り直さず（`vitest -u`を使わない）、このテストが変わらないことで、利用者に見えるものが変わっていないことを確かめる。
+- 版番号（TODO-069、2026-11-29）: `client/version.test.ts`は、リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであること、CLI（`tsx client/cli.ts`の子プロセス）の`--version`がその版を`symqsl <版>`の形で表示すること、`--version`に他の引数が付くとき、およびコマンドの後に`--version`が付くとき（`outbox --version`等）にエラーになることを確かめる。CIは、インストールした単独パッケージの`--version`も確かめる（技術者向けの文書§2.4）。
 - MCPサーバーのモード（予定、TODO-066、§6.11）のテスト:MCPのモードについては、名前による起動の拒否と値による警告、子プロセスの環境変数が許可したものだけであること、ツールの入力に鍵・URL・ネットワークが無いこと、テストネット以外のサーバーでのエラー、結果の区分と、判定の理由・`notes`に信頼できない値が入らないこと、すべての文字列の無害化、標準出力にプロトコル以外を書かないこと、MCPのプロセスに鍵の読み込み・署名のモジュールが読み込まれないこと、`create`等の経路でSDKを読み込まないことを確かめる。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
@@ -444,3 +446,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.24.1 | 2026-11-26 | §9: 読み取りのコマンドの出力を固定するテスト（`client/cli.readCommands.test.ts`、TODO-066のD8の(3)）を追加 |
 | 0.25.0 | 2026-11-26 | TODO-066のD8の(4): 読み取りと署名のモジュールの分離（`signedApi.ts`・`qslCard.ts`・`attestationVerify.ts`）と、読み取りのコマンドの処理と表示の分離（`client/commands/`）を、§1・§4・§6.10・§6.11に反映。`qa-critic`・`security-critic`の指摘で、`CheckedServer`の実行時の確認、`judgeCardAttestations`の厳密な確認の守り、読み込みのグラフのテスト、MCPで残る作業の一覧を補った |
 | 0.25.1 | 2026-11-27 | 2026-11-27の公開前点検の指摘: `client/`が借用する`src/`のファイルを6つに訂正（`directory/attestation.ts`）。§1に`src/envParsers.ts`・`client/consent.ts`・`client/signingAccount.ts`を追加し、`routes/callsigns.ts`が証明・取り消しも扱うこと、`commands/`はMCPのモードが予定であることを明記。§4: `GET /callsigns/attestations`の180秒の時間制限と、`create`が署名の前に`qsoDateTimeUtc`の実在するUTCの日時の形を確かめること（`assertQsoDateTimeIsUtc`）を追記。§5: ADIFの`QSO_DATE`・`TIME_ON`の形の拒否を追記。§6.5: サーバーのネットワークを確かめるコマンドに`outbox`・`attest`を追加。§9: `pending`の自局発行の除外は`client/cli.readCommands.test.ts`で確かめていると訂正。§5: エクスポートが秒の無い`qsoDateTimeUtc`をHHMMの`TIME_ON`にすることを追記 |
+| 0.25.2 | 2026-11-29 | 版番号を1つにしたこと（TODO-069）を反映。§1の`cli.ts`に`--version`、`client/version.test.ts`、`build-cli-package.mjs`の版の一致の検査を追記。§9に`client/version.test.ts`を追加（`qa-critic`の指摘で、コマンドの後の`--version`の拒否も記載） |

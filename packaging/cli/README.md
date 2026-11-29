@@ -31,7 +31,10 @@ npx symqsl@<version> claim <your callsign> --server https://<symqsl server>
 npx symqsl@<version> lookup <callsign> --server https://<symqsl server>
 ```
 
-Run `npx symqsl@<version>` with no command for the full list (including `resubmit`, `outbox`, `attest`, `attestors`, `register` and `--to-callsign`).
+Run `npx symqsl@<version>` with no command for the full list (including `resubmit`, `outbox`, `attest`, `attestors`,
+`register` and `--to-callsign`). `--version` prints the version you have (say it when you report a problem); changes
+between versions are listed in the project's
+[CHANGELOG.md](https://github.com/LightSpeed-J/symqsl/blob/main/CHANGELOG.md).
 
 Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`, `attest create|cosign|revoke`) ask for the private key with a masked
 prompt. If the environment variable they read (`SENDER_PRIVATE_KEY`, or `COSIGNER_PRIVATE_KEY` for `approve`) is set,

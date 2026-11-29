@@ -8,6 +8,10 @@ Instead, use GitHub's private vulnerability reporting feature for this repositor
 
 If that option isn't visible, it means private vulnerability reporting hasn't been enabled for this repository yet — please open a regular issue asking the maintainer to enable it, without including any vulnerability details in that issue.
 
+## Supported versions
+
+Only the latest code on `main` (and, once the standalone CLI package is published to npm, its latest version) receives security fixes. The project is at version 0.x (see [CHANGELOG.md](CHANGELOG.md)); there are no maintained older release lines. Please say which version (`npx --no-install symqsl --version` (standalone package) or `npm run client -- --version` (checkout)) or commit you found the problem in.
+
 ## Scope
 
 This project targets the SYMBOL **testnet** by default; mainnet can be chosen explicitly but is experimental (see `docs/requirements/requirements.md` NFR-1). It is an early-stage MVP — see `README.md`'s "Security notice" section (in Japanese: `README.ja.md`'s "セキュリティ上の注意") and `docs/project-management/project-charter.md`'s risk register (`docs/project-management/project-charter.md#6-リスク課題一覧`) for already-known, tracked limitations. Reports about issues already listed there are still welcome, but check first to avoid duplicates.

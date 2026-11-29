@@ -164,7 +164,7 @@ See the project documents under [`docs/`](docs/README.md) for the detailed speci
 | [User guide](docs/user-guide/user-guide.md) ([English](docs/user-guide/user-guide.en.md)) | Preparation and usage for end users |
 | [Verifying a QSL card](docs/user-guide/verification-procedure.md) ([English](docs/user-guide/verification-procedure.en.md)) | How award managers and QSL managers can check a card is genuine themselves |
 
-Ongoing tasks are tracked separately from the project documents, in [`todo/`](todo/TODO.md).
+Ongoing tasks are tracked separately from the project documents, in [`todo/`](todo/TODO.md). Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md); `npm run client -- --version` prints the version you have.
 
 ## Contributing
 

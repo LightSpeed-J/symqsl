@@ -16,6 +16,9 @@ labels: bug
 
 ## Environment
 
+- symqsl version (`npx --no-install symqsl --version` (standalone package) or `npm run client -- --version` (checkout)):
+- How you got the CLI (checkout — then the commit, `git rev-parse --short HEAD` — or the standalone package):
+- Network (testnet/mainnet):
 - Node.js version:
 - `npm run typecheck` / `npm test` pass on a clean checkout? (yes/no):
 - Connecting to a `SYMBOL_NODE_URL` other than the default? (which one):

@@ -157,7 +157,7 @@ npm run client -- register
 | [エンドユーザ向けの文書](docs/user-guide/user-guide.md)（[英語版](docs/user-guide/user-guide.en.md)） | 利用者向けの事前準備・操作説明 |
 | [QSLカードの検証手順](docs/user-guide/verification-procedure.md)（[英語版](docs/user-guide/verification-procedure.en.md)） | アワードの運営者・QSLマネージャーが、カードの真正性を自分で確かめる手順 |
 
-進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。
+進行中のタスクは、プロジェクト文書とは別に[`todo/`](todo/TODO.md)で管理しています。版ごとの変更は[CHANGELOG.md](CHANGELOG.md)（英語）に記載しています。手元の版は`npm run client -- --version`で表示できます。
 
 ## 貢献について
 

@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to symqsl are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+The repository (server, CLI and web page) and the standalone CLI package (`packaging/cli/`) share one version number; `npx --no-install symqsl --version` (standalone package) or `npm run client -- --version` (checkout) prints it. While the version is 0.x, the HTTP API, the CLI's commands and options, and the files the CLI writes may change from one minor version to the next; every such change is listed here.
+
+（日本語: このファイルは symqsl の変更履歴です。リポジトリ〔サーバー・CLI・Webページ〕とCLIの単独パッケージは、同じ版番号を使います。版が0.xの間は、HTTPのAPI、CLIのコマンドとオプション、CLIが書き出すファイルが、マイナーバージョンの間で変わることがあります。変わる場合は、ここに記載します。）
+
+## [Unreleased]
+
+To be released as 0.1.0, the first public version of the repository. It has not been tagged or published to npm yet; the standalone CLI package is built from a checkout (see the README).
+
+### Added
+
+- **QSL cards on SYMBOL.** A card is an aggregate bonded transaction: the issuing station signs the QSO data, and the card settles only once the contacted station cosigns it. The CLI builds and signs everything locally; the server never receives a private key and only checks and relays signed payloads.
+- **CLI commands:** `create` (from JSON or a one-record ADIF file, to a public key or to a claimed callsign), `resubmit`, `approve`, `pending`, `get` (JSON or ADIF, with checks for award managers), `outbox`, `claim`, `lookup`, `attest` (third-party attestations of a callsign claim), `attestors`, `register` and `--version`.
+- **Safety checks in the CLI:** `approve` rebuilds the pending card and refuses anything but a QSL card addressed to you; `create` refuses cards no approver would accept and payments above its spending limits, and saves the signed submission so a failed relay can be completed with `resubmit` without a new bond.
+- **Server:** the REST API in `docs/external-design/external-design.md` (signed requests per RFC 9421, rate limits shared fairly between sources, an optional account registry), and a read-only web page for looking up cards.
+- **Callsign directory (stage 1):** self-asserted callsign claims on the station's own account, and attestations by third parties the user chooses to trust.
+- **Distribution:** a Dockerfile for the server, and a standalone CLI package with its dependencies bundled at the tested versions (`npm run build:cli`).
+- **Documents:** requirements, architecture, API specification, internal design, technical guide, user guide and a verification procedure for award managers, in Japanese (the source of truth) with English translations of the user-facing ones.
+
+### Known limitations
+
+- Testnet is the default. Mainnet works only when chosen explicitly, spends real XYM and is experimental until the mainnet check (TODO-050) is done.
+- A card must be approved within about 47 hours, or it expires and the issuer's bond (usually 10 XYM) is forfeited. There is no reject, cancel, extend or notification.
+- Callsign claims are self-asserted; nothing is shown as verified unless you trust an attestor.
+- `get` relies on the server's report that a card is approved (and of its public keys) until it verifies the confirmed transaction's signatures itself (TODO-072); award managers should follow the verification procedure in `docs/user-guide/`.
+- symqsl confirmations do not count for LoTW/DXCC awards.
+- Not implemented yet: the log-matching workflow without a bond or deadline (FR-6, TODO-048), and the MCP server mode for AI assistants (TODO-066).
+
+See `todo/TODO.md` for all open work and `docs/project-management/project-charter.md` for the tracked risks.
+
+[Unreleased]: https://github.com/LightSpeed-J/symqsl/commits/main

@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.18.2 (2026-11-27) |
+| Translated from | [`external-design.md`](external-design.md) version 0.19.0 (2026-11-29) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -14,6 +14,7 @@
 - Requests and responses are `application/json`. Request bodies must not be compressed (a JSON request body carrying a `Content-Encoding` other than `identity`, such as `gzip` or `deflate`, is refused with `415`). The body limit is 20 KB (beyond it, `413`).
 - Authentication: self-signed requests based on a limited subset of RFC 9421 (see the [project charter decision log](../project-management/project-charter.md#5-意思決定ログ)). See §1.1.
 - Date/time format: ISO 8601 (UTC, e.g. `2026-09-12T10:00:00Z`).
+- Version: this API is versioned by the version number the repository (server, CLI and web page) shares with the standalone CLI package (TODO-069). While the version is 0.x, the HTTP API may change from one minor version to the next; any such change is listed in `CHANGELOG.md` at the repository root.
 - Every response (both the API and the read-only browser page) carries a `Content-Security-Policy` header (a strict policy based on `default-src 'none'`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 - **Division of signing responsibility**: this API server never receives private keys. Building and signing the SYMBOL transactions (hash lock, aggregate bonded, cosignature) is done by the bundled CLI client (`client/`) in the user's local environment. The API server only relays and orchestrates: it provides network parameters (fees, mosaic id, etc.), announces already-signed transactions to the SYMBOL REST Gateway, waits for the hash lock to confirm, and controls the order in which transactions are sent.
 
@@ -834,3 +835,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-11-25 | `external-design.md` 0.18.0 | Followed 0.18.0 (new chapter 6, MCP tools — the CLI client's MCP server mode, FR-8, TODO-066, not yet implemented; translation history moved to chapter 7) |
 | 2026-11-26 | `external-design.md` 0.18.1 | Followed 0.18.1 (§3.4: the reference implementation of the rebuilt aggregate is now in `client/qslCard.ts`) |
 | 2026-11-27 | `external-design.md` 0.18.2 | Followed 0.18.2 (pre-publication review, 2026-11-27: chapter 2 states the accepted form of `qsoDateTimeUtc`; §3.2 adds `outbox` and `attest` to the commands that check the network; chapter 4's 429 row lists all five signed routes, adds `GET /transactions/:hash/status`/`GET /balances/:address` to the read budgets, `GET /callsigns/attestations` to the lookup budgets and `POST /callsigns/attestations`/`revocations` to the claim budgets) |
+| 2026-11-29 | `external-design.md` 0.19.0 | Followed 0.19.0 (chapter 1: the API's version — the version number shared by the repository and the standalone CLI package; while it is 0.x the API may change between minor versions, and changes are listed in `CHANGELOG.md`, TODO-069) |

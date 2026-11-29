@@ -1390,8 +1390,35 @@ function runAttestors(positional: string[], flags: Record<string, string>): void
   }
 }
 
+const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/**
+ * The CLI's version: the `version` of the package.json one level above `client/` — the repository's
+ * in a checkout, the npm package's once installed (the build keeps the two equal). `unknown` if it
+ * can't be read.
+ */
+function cliVersion(): string {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const version = typeof parsed === 'object' && parsed !== null && 'version' in parsed ? parsed.version : undefined;
+    return typeof version === 'string' && VERSION_PATTERN.test(version) ? version : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
+  if (command === '--version') {
+    if (rest.length > 0) {
+      throw new Error('--version takes no other arguments');
+    }
+    console.log(`symqsl ${cliVersion()}`);
+    return;
+  }
+  if (rest.includes('--version')) {
+    throw new Error(`--version must be used alone: ${CLI} --version`);
+  }
   const { flags, positional } = parseArgs(rest);
   if (flags.yes !== undefined && command !== 'approve' && command !== 'claim' && command !== 'attest') {
     throw new Error('--yes is only valid for approve, claim and attest (create always enforces its spending limits)');
@@ -1454,6 +1481,7 @@ async function main(): Promise<void> {
           `  ${CLI} pending --public-key <your PUBLIC key hex> [--server <url>]\n` +
           `  ${CLI} claim <your callsign> [--key-env NAME] [--server <url>] [--max-fee-xym <xym>] [--yes]\n` +
           `  ${CLI} lookup <callsign> [--server <url>]\n` +
+          `  ${CLI} --version\n` +
           '\nEvery command signs for testnet unless --network mainnet (or SYMQSL_NETWORK=mainnet) is given;\n' +
           "mainnet spends real XYM. The server's node must be on the same network, or the command stops.\n" +
           '\nAfter sending, `create` prints a request to forward to the contacted station (card ID, deadline,\n' +

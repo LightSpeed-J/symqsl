@@ -1,6 +1,6 @@
 {
   "name": "symqsl",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "SYMBOL blockchain based QSL card service for amateur radio stations",
   "main": "dist/index.js",

@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.18.2 |
-| 最終更新日 | 2026-11-27 |
+| バージョン | 0.19.0 |
+| 最終更新日 | 2026-11-29 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
 
@@ -14,6 +14,7 @@
 - リクエスト／レスポンスは `application/json`。リクエスト本文は圧縮しない（JSONの本文に`identity`以外の`Content-Encoding`〔`gzip`・`deflate`等〕を付けたリクエストは`415`で拒否する）。本文の上限は20KB（超えると`413`）。
 - 認証: RFC 9421の限定サブセットに基づく自己署名リクエスト方式（[プロジェクト管理文書 決定ログ](../project-management/project-charter.md#5-意思決定ログ)）。詳細は1.1節を参照。
 - 日時形式: ISO 8601（UTC、例 `2026-09-12T10:00:00Z`）。
+- 版: 本APIの版は、リポジトリ（サーバー・CLI・Webページ）とCLIの単独パッケージに共通の版番号で表す（TODO-069）。版が0.xの間は、HTTPのAPIがマイナーバージョンの間で変わりうる。変わる場合は、リポジトリ直下の`CHANGELOG.md`に記載する。
 - 全てのレスポンス（APIと閲覧用のWebページの両方）に、`Content-Security-Policy`（`default-src 'none'`を基本とする厳格な指定）・`X-Content-Type-Options: nosniff`・`Referrer-Policy: no-referrer`の各ヘッダーを付ける。
 - **署名の責務分担**: 本APIサーバーは秘密鍵を一切受け取らない。SYMBOLトランザクション（ハッシュロック・アグリゲートボンデッド・コサイン）の構築と署名は、利用者のローカル環境で同梱のCLIクライアント（`client/`）が行う。本APIサーバーは、署名済みのトランザクションをSYMBOL REST Gatewayへアナウンスする中継・オーケストレーション（手数料/モザイクID等のネットワークパラメータ提供、ハッシュロック確定待ち、送信順序の制御）のみを担う。
 
@@ -848,3 +849,4 @@ CLIの`lookup`と`attest check`と同じ処理を行う（3.2節・3.11節・3.1
 | 0.18.0 | 2026-11-25 | 6章「MCPツール」（CLIクライアントのMCPサーバーのモード、要求仕様書FR-8、TODO-066、未実装）を追加。変更履歴を7章に繰り下げ |
 | 0.18.1 | 2026-11-26 | 3.4節: 組み立て直すアグリゲートの参照実装の場所を`client/qslCard.ts`に更新（TODO-066のD8の(4)のモジュールの分離） |
 | 0.18.2 | 2026-11-27 | 2026-11-27の公開前点検の指摘: 2章の`qsoDateTimeUtc`に受け付ける形（RFC 3339のUTC、`YYYY-MM-DDTHH:MM[:SS[.小数]]Z`、実在する日時）と、CLIの`create`が拒否し`get`が警告することを明記。3.2節: ネットワークを確かめるコマンドに`outbox`・`attest`を追加。3.3節: 「どちらかの上限」を「いずれかの上限」に訂正。4章の429: 読み取りの共通の枠に`GET /transactions/:hash/status`・`GET /balances/:address`を、検索の枠に`GET /callsigns/attestations`を、申告の枠に`POST /callsigns/attestations`・`POST /callsigns/revocations`を追加 |
+| 0.19.0 | 2026-11-29 | 1章: 版（リポジトリとCLIの単独パッケージに共通の版番号。0.xの間はマイナーバージョンの間でAPIが変わることがあり、変更は`CHANGELOG.md`に記載する。TODO-069）を追加 |

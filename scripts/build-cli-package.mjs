@@ -17,6 +17,12 @@ const pkg = `${out}/package`;
 const release = process.argv.includes('--release');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const version = readJson(`${root}packaging/cli/package.json`).version;
+// One version line for the project: the repository's package.json and the CLI package's must agree,
+// so `symqsl --version` reports the same number from a checkout and from the installed package.
+const repoVersion = readJson(`${root}package.json`).version;
+if (repoVersion !== version) {
+  throw new Error(`package.json version ${repoVersion} differs from packaging/cli/package.json version ${version}`);
+}
 
 if (release) {
   const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });

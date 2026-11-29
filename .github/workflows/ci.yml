@@ -37,3 +37,4 @@ jobs:
           # --offline with an empty cache: proves the bundled package needs nothing from the registry.
           npm install --ignore-scripts --offline --cache "$RUNNER_TEMP/empty-cache" "$GITHUB_WORKSPACE"/dist-cli/symqsl-*.tgz
           npx --no-install symqsl 2>&1 | grep -q "symqsl create"
+          test "$(npx --no-install symqsl --version)" = "symqsl $(node -p 'require(process.env.GITHUB_WORKSPACE + "/packaging/cli/package.json").version')"
