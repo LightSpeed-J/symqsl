@@ -6,7 +6,7 @@ Please **do not** open a public GitHub issue for a suspected security vulnerabil
 
 Instead, use GitHub's private vulnerability reporting feature for this repository: go to the **Security** tab → **Advisories** → **Report a vulnerability**. This reaches the maintainer privately, without exposing the report (or any proof-of-concept) publicly before a fix is available.
 
-If that option isn't visible, it means private vulnerability reporting hasn't been enabled for this repository yet — please open a regular issue asking the maintainer to enable it, without including any vulnerability details in that issue.
+If that option isn't visible (you need to be signed in to GitHub), please open a regular issue asking the maintainer for a private way to report, without including any vulnerability details in that issue.
 
 ## Supported versions
 
