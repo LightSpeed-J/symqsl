@@ -30,6 +30,7 @@ npm run dev
 - `npm test` — vitest によるユニットテスト実行（単体テストは `npm test -- <ファイル名>` のように絞り込み可能）
 - `npm run lint` / `npm run lint:fix` — ESLint（型情報を使った規則を含む）によるコード品質チェック
 - `npm run format` / `npm run format:check` — Prettierによるフォーマット統一（対象はソースコードのみ、ドキュメントは対象外）
+- `npm run verify` — typecheck・lint・format:check・check:versioning・test・buildを順に実行し、失敗したものだけを表示する
 - `npm run check:versioning` — 文書と`todo/`の版・変更履歴の記録の検査（文書の版は`npm run doc:bump`で上げる。`npm run hooks:install`でこの検査を実行するpre-commitフックを入れる）
 
 上記のtypecheck・lint・format:check・test・check:versioning・buildは、`main`へのpushおよびすべてのPull Requestで[GitHub Actions](.github/workflows/ci.yml)により自動実行されます。

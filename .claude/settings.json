@@ -6,7 +6,9 @@
       "Bash(npm run typecheck)",
       "Bash(npm run format:check)",
       "Bash(npx prettier --check *)",
-      "Bash(gh run watch *)"
+      "Bash(gh run watch *)",
+      "Bash(npm run check:versioning)",
+      "Bash(npm run -s check:versioning)"
     ],
     "deny": [
       "Read(~/.ssh/**)",

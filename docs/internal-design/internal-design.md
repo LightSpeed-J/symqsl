@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.29.0 |
+| バージョン | 0.30.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -110,6 +110,10 @@ scripts/
   check-versioning.mjs   `npm run check:versioning`。作業ツリー（`--staged`ならgitのインデックス）の追跡対象のファイルに`versioning.mjs`の検査を行う。`--base <コミット>`で差分の検査も行う（CIは直前のコミットかPRの基準と、pre-commitフックは`HEAD`と比べる）。追跡対象のシンボリックリンクは読まない
   doc-bump.mjs           `npm run doc:bump -- <文書> <patch|minor|major> "<要約>"`。版を上げ、英訳があれば追随が要ることを示す
   install-hooks.mjs      `npm run hooks:install`（任意、クローンごとに1回）。pre-commitフックと、それが実行する検査のスクリプトを`.git/`に複製して入れる。追跡対象のディレクトリを`core.hooksPath`にすると、checkoutしたブランチが自分のフックを実行させられるため使わない。検査のスクリプトが変わったら`main`で入れ直す
+  todo.mjs / todoEdit.mjs `npm run todo`。`todo/`の行の追加・状態の変更・追記・完了（アーカイブへの移動とリンクの付け替え）・中止。結果が`check-versioning`の規則を新たに破るときは書き込まない
+  verify.mjs             `npm run verify`。CIの検査を順に実行し、失敗したものの出力の末尾だけを表示する
+  review-log.mjs         `npm run review:log`。QA・セキュリティレビューの実施記録に行を加え、文書の版を上げる
+  upstream-status.mjs    `npm run upstream:status`。上流待ちのTODOが確かめる、上流のissueの状態とパッケージの版（本文は表示しない）
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`・`directory/attestation.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -462,3 +466,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.27.1 | 2026-12-06 | §11.1: ESLintの禁止の対象に`SymbolFacade.Verifier`を追加（TODO-080） |
 | 0.28.0 | 2026-12-06 | §1に`scripts/changelog.mjs`（`--release`の`CHANGELOG.md`の検査、TODO-069）を追加し、`build-cli-package.mjs`の`--release`が拒否するものの記述を補った |
 | 0.29.0 | 2026-12-06 | §1に`scripts/versioning.mjs`・`check-versioning.mjs`・`doc-bump.mjs`・`install-hooks.mjs`（版と変更履歴の機械的な検査とpre-commitフック、TODO-082）を追加 |
+| 0.30.0 | 2026-12-06 | §1に`todo.mjs`・`verify.mjs`・`review-log.mjs`・`upstream-status.mjs`を追加。`check-versioning.mjs`が名前の変わった文書と版の見出しの削除を検査する |

@@ -55,7 +55,19 @@ const read = (path) => {
     return undefined; // deleted in the working tree
   }
 };
-const readBase = (path) => (base === undefined ? undefined : show(`${base}:${path}`));
+// A renamed file is compared with its old path's base text, so a rename cannot hide a rewritten history.
+const renamed = new Map();
+if (base !== undefined) {
+  const fields = git('diff', ...(staged ? ['--cached'] : []), '-M', '--name-status', '-z', base).split('\0');
+  for (let i = 0; i < fields.length;) {
+    const status = fields[i++];
+    if (status.startsWith('R') || status.startsWith('C')) {
+      const [from, to] = [fields[i++], fields[i++]];
+      if (status.startsWith('R')) renamed.set(to, from);
+    } else if (status !== '') i++;
+  }
+}
+const readBase = (path) => (base === undefined ? undefined : show(`${base}:${renamed.get(path) ?? path}`));
 
 if (base !== undefined && show(`${base}:package.json`) === undefined) {
   console.error(`check-versioning: cannot read commit ${base}`);
@@ -76,9 +88,11 @@ for (const path of files.filter((p) => p.startsWith('docs/') && p.endsWith('.md'
     if (original === undefined) continue;
     problems.push(...translationProblems(path, text, original, today));
     problems.push(...translationChangeProblems(path, readBase(path), text));
-  } else if (isVersionedDocument(text)) {
-    problems.push(...documentProblems(path, text, today));
-    problems.push(...documentChangeProblems(path, readBase(path), text));
+  } else {
+    const baseText = readBase(path);
+    if (isVersionedDocument(text)) problems.push(...documentProblems(path, text, today));
+    if (isVersionedDocument(text) || isVersionedDocument(baseText ?? ''))
+      problems.push(...documentChangeProblems(path, baseText, text));
   }
 }
 

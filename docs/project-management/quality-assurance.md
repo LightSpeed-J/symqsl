@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.42.0 |
+| バージョン | 0.43.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -133,6 +133,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-06 | TODO-080（5f3ddd1）のプロジェクト全体への反映と変更履歴の点検（ユーザーの依頼）: 全ての追跡対象のファイル（コード・文書・`todo/`）と、TODO-081の保留への変更 | 1 | T1合格 | なし | なし（Medium 1件: `security-review.md`の記録の変更に版・履歴が無い→0.32.0。Low 4件: `SymbolFacade.Verifier`がESLintの禁止を迂回できる→禁止に追加、`todo/`の書き方→追記の形と並び順を修正、TODO-081の判断が決定ログに無い→決定ログとR9に追記、`packaging/cli/README.md`にwasmのRUSTSECの記載が無い→追記） |
 | 2026-12-06 | TODO-069の残り（`scripts/changelog.mjs`・`changelog.test.mjs`、`build-cli-package.mjs`の`--release`、`release-cli.yml`のコメント、技術ガイド§2.4〔日英〕、内部設計§1、`todo/`）と、プロジェクト全体のバージョン管理の点検（パッケージの版、版の付いた文書14件と英訳5件、記録の表と変更履歴、`todo/`、gitのタグ） | 2 | T1合格 | High 1→1（試験が本物の`CHANGELOG.md`を読み、手順どおりのリリースのコミットで失敗してmainに入れられなくなる→固定の文字列で試験） | なし（Medium 2件: 公開する節に公開前の文言が残る→手順に追記し検査で拒否、2026-11-15の記録の行に版・履歴が無い→QA 0.41.0・セキュリティ0.33.0で記録。Low 12件は解消。過去〔9〜10月〕のコミット済みの履歴の行の書き換えは対応不要） |
 | 2026-12-06 | 版と変更履歴の機械的な検査（TODO-082）: `scripts/versioning.mjs`・`check-versioning.mjs`・`doc-bump.mjs`・`install-hooks.mjs`とテスト、`ci.yml`、`package.json`、`eslint.config.js`、`CLAUDE.md`・`CONTRIBUTING.md`・READMEの日英、内部設計§1 | 1 | T1合格 | なし | なし（114のコミットを各々の親と比べて誤検知が無いことと、過去の実際の誤り〔c57face・aa16e65等〕を検出することを確認。Medium 4件: 修正中のコミットのamendが拒否される→基準をupstreamに、nodeの更新でフックが壊れる→無ければPATHのnodeと再インストールの案内、日付がUTC→ローカルの日付、規則5つに試験が無い→追加。Low: `doc:bump`の誤りの表示を修正。名前の変わった文書・TODO-1000以降・古い複製の警告・許可リストへの`check:versioning`の追加は未対応） |
+| 2026-12-06 | 定型作業のスクリプト化とskill（TODO-083）とTODO-082の残りのLow: `scripts/todo.mjs`・`todoEdit.mjs`・`verify.mjs`・`review-log.mjs`・`upstream-status.mjs`、`check-versioning.mjs`・`versioning.mjs`・`install-hooks.mjs`、skill `commit-push`、`.claude/settings.json`、CLAUDE.md・CONTRIBUTING.md・READMEの日英・`todo/README.md`・内部設計§1 | 2 | T1合格 | High 1→1（完了したタスクへの`todo note`が完了の索引を壊し、検査も見逃した→対象を表の行に限り、セルの数を検査） | なし（Medium 3件: verifyが版の検査を基準無しで実行→`--base HEAD`、skillが別のコミットのCIを見うる→`--commit`、READMEの日英の対の記載漏れ→解消。Low 10件中9件を解消。アーカイブの行の`../TODO.md#`へのリンクは、行を書き換えない規則のため対応しない） |
 
 ## 9. 変更履歴
 
@@ -180,3 +181,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.40.0 | 2026-12-06 | §8にTODO-080の反映の点検の記録を追加 |
 | 0.41.0 | 2026-12-06 | §8の2026-11-15の記録（TODO-054・055）は、追加したとき（c57face）に版と変更履歴を更新していなかったため、ここで記録する（行の内容は変えない）。TODO-069の残りのQAの記録を§8に追加 |
 | 0.42.0 | 2026-12-06 | §8にTODO-082のQAの記録を追加 |
+| 0.43.0 | 2026-12-06 | §8にTODO-083のQAの記録を追加 |

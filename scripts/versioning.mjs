@@ -142,6 +142,8 @@ const keepsRows = (before, after) => before.every((row, i) => after[i]?.line ===
 /** Problems in how a versioned document changed since `baseText` (undefined: a new document). */
 export function documentChangeProblems(path, baseText, text) {
   if (baseText === undefined || baseText === text) return [];
+  if (isVersionedDocument(baseText) && !isVersionedDocument(text))
+    return [`${path}: the \`| バージョン |\` header was removed (the document would leave every check)`];
   const [before, after] = [parseVersionedDocument(baseText), parseVersionedDocument(text)];
   const problems = [];
   if (!keepsRows(before.rows, after.rows))
@@ -189,12 +191,20 @@ const PRIORITIES = { 高: 0, 中: 1, 低: 2 };
 const tableRows = (text) =>
   text
     .split('\n')
-    .filter((line) => /^\| TODO-\d{3} \|/.test(line))
+    .filter((line) => /^\| TODO-\d{3,} \|/.test(line))
     .map((line) => line.split(' | ').map((cell) => cell.replace(/^\| |\s\|$/g, '').trim()));
 
 /** Problems in todo/TODO.md and the archive files (`archives`: file name → text). */
 export function todoProblems(todoText, archives, today) {
   const problems = [];
+  let heading = '';
+  for (const line of todoText.split('\n')) {
+    if (line.startsWith('## ')) heading = line;
+    const match = /^\| (TODO-\d{3,}) \|/.exec(line);
+    const expected = heading.startsWith('## 完了') ? 5 : 8;
+    if (match !== null && line.split(' | ').length !== expected)
+      problems.push(`todo/TODO.md: the row of ${match[1]} has ${line.split(' | ').length} cells, not ${expected}`);
+  }
   const section = (name) => {
     const start = todoText.search(new RegExp(`^## ${name}`, 'm'));
     if (start === -1) return '';
@@ -270,9 +280,12 @@ export function todoProblems(todoText, archives, today) {
   }
   for (const id of archived.keys())
     if (!indexed.has(id)) problems.push(`todo/TODO.md: ${id} is archived but not in the 完了 index`);
-  for (const match of todoText.matchAll(/\[(TODO-\d{3})\]\(#[^)]*\)/g))
+  for (const match of todoText.matchAll(/\[(TODO-\d{3,})\]\(#[^)]*\)/g))
     if (archived.has(match[1]))
       problems.push(`todo/TODO.md: a link to ${match[1]} points at a section, but it is archived`);
+  for (const match of todoText.matchAll(/\[(TODO-\d{3,})\]\((?:\.\.\/)*(?:archive\/)?\d{4}-\d{2}\.md[^)]*\)/g))
+    if (!archived.has(match[1]))
+      problems.push(`todo/TODO.md: a link to ${match[1]} points at an archive file, but it is not archived`);
   return problems;
 }
 

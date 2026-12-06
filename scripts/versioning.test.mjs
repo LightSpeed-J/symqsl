@@ -240,3 +240,22 @@ describe('todo/ rules without other tests', () => {
     );
   });
 });
+
+describe('changes that would leave the checks', () => {
+  it('refuse removing the version header', () => {
+    expect(documentChangeProblems('a.md', GOOD, '# a\n\n本文。\n').join()).toContain('header was removed');
+  });
+
+  it('check IDs past TODO-999 and links to archive files', () => {
+    const big = [
+      row('TODO-1000', '進行中', '高', '2026-11-01', '2026-12-01'),
+      row('TODO-1000', '未着手', '高', '2026-11-01', '2026-12-01'),
+    ];
+    expect(todoProblems(todo(big, [], INDEX), ARCHIVE, TODAY).join()).toContain('TODO-1000');
+    const base = [row('TODO-002', '進行中', '高', '2026-11-01', '2026-12-01')];
+    expect(todoProblems(`${todo(base, [], INDEX)}\n[TODO-002](archive/2026-12.md)\n`, ARCHIVE, TODAY).join()).toContain(
+      'not archived',
+    );
+    expect(todoProblems(`${todo(base, [], INDEX)}\n[TODO-003](archive/2026-12.md)\n`, ARCHIVE, TODAY)).toEqual([]);
+  });
+});

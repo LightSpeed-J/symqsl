@@ -47,7 +47,7 @@ npm run build
 npm run build:cli
 ```
 
-`npm run check:versioning` checks how documents and `todo/` record versions and history; CI also checks the changes since the previous commit (a changed document needs a new version, committed history rows are never rewritten). Run `npm run hooks:install` once per clone, on a checkout you trust, to run that check on what you commit (it copies the hook and the check scripts into `.git/`, so a branch you check out cannot change what runs; re-run it after the check scripts change or Node.js is upgraded), and raise a document's version with `npm run doc:bump -- <file> <patch|minor|major> "<summary>"`.
+`npm run check:versioning` checks how documents and `todo/` record versions and history; CI also checks the changes since the previous commit (a changed document needs a new version, committed history rows are never rewritten). `npm run verify` runs these checks in turn except `build:cli` (add `-- --cli`), with the version check against `HEAD`, and prints only what fails. Run `npm run hooks:install` once per clone, on a checkout you trust, to run that check on what you commit (it copies the hook and the check scripts into `.git/`, so a branch you check out cannot change what runs; re-run it after the check scripts change or Node.js is upgraded), and raise a document's version with `npm run doc:bump -- <file> <patch|minor|major> "<summary>"`.
 
 (CI also installs the `build:cli` tarball into an empty project and checks the `symqsl` command starts.)
 

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.34.0 |
+| バージョン | 0.35.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -105,6 +105,7 @@
 | 2026-12-06 | CLIの単独パッケージの組み立ての変更（TODO-068の(1)〜(5)）: `scripts/build-cli-package.mjs`の同梱物の一覧との照合、同梱するパッケージからのファイルの除去（`symbol-sdk`の`dist/`、`bitcore-lib.js`）、`THIRD_PARTY_NOTICES.md`の作成、`packaging/cli/third-party/` | 1 | 合格（Critical/High無し） | なし | 除去は`npm ci`による`integrity`の照合の後で、実行時に読み込まれないことを確認（`symbol-sdk`の`exports`は`src/`だけ、`bitcore-lib`の入口は`index.js`）。新しいコードは外部のコマンドもネットワークも使わない。Low 3件: (1) 既定のEd25519の署名の実装（`symbol-crypto-wasm-node`のwasm）に`curve25519-dalek` 3.2.0（RUSTSEC-2024-0344）が含まれ、`npm audit`に見えない。文書の「網羅した」という書き方が誤り → 文書を訂正し、TODO-080で追跡（対応の時期はユーザーの判断）。(2) 一覧の文面の読み込み先のパスを検査していない → `removed`と同じ規則で全パスを検査。(3) `.`のパス・名前の不一致・遅延して読み込まれるファイルの除去 → 前の2つは修正、最後はスモークテストに署名を加える提案で未対応（今回の2つは読み込まれないことを確認済み） |
 | 2026-12-06 | CLIのEd25519の実装の切り替え（TODO-080）: `client/ed25519Backend.ts`（`SYMBOL_SDK_NO_WASM`）、`client/signatureCheck.ts`（位数の小さい公開鍵・S = 0の拒否）、CLIの検証5か所、`eslint.config.js`、テスト | 2 | 合格（Critical/High無し） | なし（第1ラウンドのMedium: JavaScriptの実装の検証が位数の小さい公開鍵に対する偽の署名を通す→`signatureCheck.ts`で解消。Low 2件も解消） | 第2ラウンドのLow 2件: 直接の検証を防ぐ仕組みが無い→ESLintで禁止して解消。大量の一覧による遅延→TODO-081（ユーザー判断で、実運用上の課題が確認されるまで受容するリスクとして保留） |
 | 2026-12-06 | 版と変更履歴の機械的な検査（TODO-082）: CIの手順（`fetch-depth: 0`、基準のコミットを`env`で渡す）、pre-commitフック、`scripts/check-versioning.mjs`（gitの呼び出し）・`install-hooks.mjs` | 2 | 合格（Critical/High無し） | High 1→1（追跡対象の`.githooks/`を`core.hooksPath`にしたため、checkoutしたブランチが自分のフックを実行させられた→フックと検査のスクリプトを`.git/`に複製する方式に変更し、`core.hooksPath`を解除） | なし（Low 5件: `--base`の先頭の`-`、シンボリックリンク、表示する文字列の制御文字、linked worktree、nodeの絶対パス→解消。`PATH`に`.`がある環境の前提は残る） |
+| 2026-12-06 | 定型作業のスクリプト化（TODO-083）: pre-commitフックの複製の古さの警告、`check-versioning.mjs`の名前の変更の検出、`upstream-status.mjs`、`todo.mjs`・`review-log.mjs`・`verify.mjs`、`.claude/settings.json`の許可リスト、skill `commit-push` | 1 | 合格（Critical/High無し） | なし | なし（Medium 1件: 許可リストのnpmのスクリプトは、checkoutしたブランチのコードを確認なしで実行する→信頼できない作業ツリーでは実行しない規則をCLAUDE.mdとskillに追加。Low 1件: 上流のラベル名→表示できるASCIIだけを表示） |
 
 ## 9. 変更履歴
 
@@ -144,3 +145,4 @@
 | 0.32.0 | 2026-12-06 | §8のTODO-080の記録の未解消・エスカレーションの欄に、TODO-081を受容するリスクとして保留するユーザー判断を反映 |
 | 0.33.0 | 2026-12-06 | §8の2026-11-15の記録2行（伏せ字の入力欄、TODO-054・055）は、追加したとき（c57face・aa16e65）に版と変更履歴を更新していなかったため、ここで記録する（行の内容は変えない） |
 | 0.34.0 | 2026-12-06 | TODO-082の`security-critic`レビュー（2ラウンド、合格）の結果を§8に記録 |
+| 0.35.0 | 2026-12-06 | §8にTODO-083の`security-critic`レビューの記録を追加 |

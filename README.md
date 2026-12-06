@@ -32,6 +32,7 @@ The default configuration connects to the SYMBOL **testnet**. Test XYM can be ob
 - `npm test` — run the unit tests with vitest (narrow to one file with `npm test -- <file>`)
 - `npm run lint` / `npm run lint:fix` — code-quality checks with ESLint (including type-aware rules)
 - `npm run format` / `npm run format:check` — formatting with Prettier (source code only, not documentation)
+- `npm run verify` — runs typecheck, lint, format:check, check:versioning, test and build in turn, printing only failures
 - `npm run check:versioning` — checks how documents and `todo/` record versions and history (`npm run doc:bump` raises a document's version; `npm run hooks:install` installs a pre-commit hook that runs it)
 
 The typecheck, lint, format:check, test, check:versioning and build steps above run automatically via [GitHub Actions](.github/workflows/ci.yml) on every push to `main` and on every pull request.

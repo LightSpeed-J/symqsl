@@ -19,7 +19,11 @@
     "format:check": "prettier --check .",
     "check:versioning": "node scripts/check-versioning.mjs",
     "doc:bump": "node scripts/doc-bump.mjs",
-    "hooks:install": "node scripts/install-hooks.mjs"
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "verify": "node scripts/verify.mjs",
+    "todo": "node scripts/todo.mjs",
+    "review:log": "node scripts/review-log.mjs",
+    "upstream:status": "node scripts/upstream-status.mjs"
   },
   "keywords": [],
   "author": "KINOSHITA, Keiji / JS1SPJ",
