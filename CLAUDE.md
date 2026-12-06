@@ -121,7 +121,7 @@ Separate from the QA loop, `docs/project-management/competitiveness-review.md` d
 
 ## Deferring findings
 
-For every review above and below (QA, security, competitiveness, sustainability, docs-steward's checks): when triage would defer a finding past making the repository public or past an npm release, list those findings and the reasons for the user and let them decide — never defer them on your own judgment (decision log 2026-11-29; each process document says so: the root `1.0.0` and the missing `CHANGELOG.md` were flagged three times and deferred that way).
+For every review above and below (QA, security, competitiveness, sustainability, docs-steward's checks): when triage would defer a finding past making the repository public or past an npm release, list those findings and the reasons for the user and let them decide — never defer them on your own judgment (decision log 2026-11-29; each process document says so).
 
 ## Issue triage
 
