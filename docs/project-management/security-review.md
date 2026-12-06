@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.36.0 |
+| バージョン | 0.37.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -36,9 +36,12 @@
 - 生成AIに向けた面（読み取りのコマンドの処理`client/commands/`と、予定のMCPのモード`client/mcp/`・起動の振り分け〔TODO-066〕）
 - サーバーのネットワーク越しの入力の検証（`src/routes/`に加え、実際の検証を行う`src/qsl/qslService.ts`・`src/directory/`・`src/symbol/transactionPayload.ts`、検証の基準となるノードの値を読む`src/symbol/restClient.ts`・`networkInfo.ts`・`chainReads.ts`、要求の署名の検証と流量の制限の`src/auth/`、`src/app.ts`）
 - 閲覧用のWebページ（`web/`）
-- CI・リリースのワークフロー（`.github/workflows/`）と、配布物の組み立て（`scripts/build-cli-package.mjs`・`packaging/cli/package.json`・`Dockerfile`）
+- CI・リリースのワークフロー（`.github/workflows/`）と、配布物の組み立て（`scripts/build-cli-package.mjs`・`packaging/cli/package.json`・`Dockerfile`）。公開のジョブ（OIDCの資格を持つ）では、インストールとリポジトリのスクリプトを実行せず、ハッシュは`env`で渡し、`run:`の中に`${{ }}`を書かない
 - 依存パッケージの追加・更新（サプライチェーンリスクの観点のみ）
 - ハッシュロック（資金）に関わる設計判断
+- Issueの仕分け（[Issue仕分けプロセス](issue-triage.md)、`.claude/agents/issue-triager.md`、`CLAUDE.md`の「Issue triage」）。Issueは攻撃者が制御しうる文章であり、Bash・`gh`の書き込み権限・`git push`を持つメインエージェントに届かないようにする手順そのものが守りであるため
+- 開発用の道具が、checkoutした作業ツリーのコードを確認なしで実行すること。`.claude/settings.json`の許可リストにある`npm run`のスクリプトと`npm run verify`は、確認なしで作業ツリーのコードを実行するため、信頼できないブランチやPRをcheckoutしている間は実行しない（`CLAUDE.md`の「Versions and history」・`.claude/skills/commit-push/SKILL.md`と同じ内容を保つ）
+- 秘密の情報の扱い: `.claude/settings.json`は資格情報のファイルの読み取りを拒否するが、メインエージェントのシェルは縛らない。メインエージェントは、どのセッションでも、それらのファイルをBashで読まず、`env`・`printenv`・鍵の変数の`echo`を実行しない（[Issue仕分けプロセス](issue-triage.md)§8と同じ内容）
 
 ## 5. 重大度分類
 
@@ -68,6 +71,7 @@
 - 鍵の扱い・署名・トランザクションの構築、または署名の前の確認に関わるコード（§4の`client/`の項目。例: `keyInput.ts`・`transactionBuilder.ts`・`signedApi.ts`・`httpSignature.ts`・`qslCard.ts`・`attestationBuilder.ts`・`attestationVerify.ts`・`cardVerification.ts`・`spendingLimits.ts`・`approvalNotice.ts`）を変更したとき
 - 生成AIに向けた面（§4）を変更したとき
 - ブラウザの画面（`web/`、§4）を変更したとき
+- Issueの仕分けの手順（§4）を変更したとき
 - ESLintの安全のための禁止の規則（`eslint.config.js`の`no-restricted-imports`・`no-restricted-properties`等。署名の検証・`Bip32`・鍵の読み込みの分離）を変更したとき
 - ネットワーク越しの入力の検証に関わるコード（§4のサーバーの項目）を変更したとき
 - リリースのワークフロー、または配布物の組み立て（公開のジョブが実行するか読み込むもの、配布物の中身を変えるもの）を変更したとき（`ci.yml`は上の区分Eの項）
@@ -118,6 +122,7 @@
 | 2026-12-06 | 版と変更履歴の機械的な検査（TODO-082）: CIの手順（`fetch-depth: 0`、基準のコミットを`env`で渡す）、pre-commitフック、`scripts/check-versioning.mjs`（gitの呼び出し）・`install-hooks.mjs` | 2 | 合格（Critical/High無し） | High 1→1（追跡対象の`.githooks/`を`core.hooksPath`にしたため、checkoutしたブランチが自分のフックを実行させられた→フックと検査のスクリプトを`.git/`に複製する方式に変更し、`core.hooksPath`を解除） | なし（Low 5件: `--base`の先頭の`-`、シンボリックリンク、表示する文字列の制御文字、linked worktree、nodeの絶対パス→解消。`PATH`に`.`がある環境の前提は残る） |
 | 2026-12-06 | 定型作業のスクリプト化（TODO-083）: pre-commitフックの複製の古さの警告、`check-versioning.mjs`の名前の変更の検出、`upstream-status.mjs`、`todo.mjs`・`review-log.mjs`・`verify.mjs`、`.claude/settings.json`の許可リスト、skill `commit-push` | 1 | 合格（Critical/High無し） | なし | なし（Medium 1件: 許可リストのnpmのスクリプトは、checkoutしたブランチのコードを確認なしで実行する→信頼できない作業ツリーでは実行しない規則をCLAUDE.mdとskillに追加。Low 1件: 上流のラベル名→表示できるASCIIだけを表示） |
 | 2026-12-06 | レビューの区分A〜F（TODO-084）: レビューの実施条件の変更（品質保証プロセス§7、セキュリティレビュー§7、`CLAUDE.md`、skill `commit-push`） | 2 | 合格（Critical/High無し） | High 2→2（テスト・コメント・文言だけと称すれば鍵・署名のファイルの変更がセキュリティレビューを免れた→§7の変更の項目は区分によらず実施。公開のジョブが実行するコードが区分Eだった→区分F） | なし（Medium 2件: `.claude/`の権限・観点、区分の無いファイルと区分A→解消。2ラウンド目のMedium 1件〔`web/`とESLintの安全のための禁止を§7の項目に追加〕・Low 1件〔`todo/README.md`を区分D〕を修正。Low修正の再確認は行わない） |
+| 2026-12-06 | CLAUDE.mdにしか無かった規則のdocs/への記載（TODO-085）: Issue仕分けプロセス（正本と写しの関係）、§4・§7の追加、鍵・`--yes`・`npx symqsl`の規則、エージェントの定義の参照 | 1 | 合格（Critical/High無し） | なし | なし（Low 4件: 公開のジョブの規則と秘密の情報の規則を§4に追加、新しい文書を同じコミットに入れた。正本と写しの機械的な照合は行わない） |
 
 ## 9. 変更履歴
 
@@ -159,3 +164,4 @@
 | 0.34.0 | 2026-12-06 | TODO-082の`security-critic`レビュー（2ラウンド、合格）の結果を§8に記録 |
 | 0.35.0 | 2026-12-06 | §8にTODO-083の`security-critic`レビューの記録を追加 |
 | 0.36.0 | 2026-12-06 | §7に、変更の区分（品質保証プロセス§7）との対応を追加（TODO-084）。§7の変更の項目に`web/`とESLintの安全のための禁止を追加。§8にTODO-084の記録を追加 |
+| 0.37.0 | 2026-12-06 | §4・§7に、Issueの仕分けの手順と、作業ツリーのコードを確認なしで実行する開発用の道具を追加（TODO-085）。§4に公開のジョブの規則と秘密の情報の扱いを追加。§8にTODO-085の記録を追加 |

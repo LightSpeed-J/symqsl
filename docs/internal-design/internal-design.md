@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.30.0 |
+| バージョン | 0.31.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -81,9 +81,9 @@ client/
   callsignResolution.ts    コールサインの自己申告の一覧の確かめ直しと、宛先の解決（§6.8参照）
   knownCallsigns.ts        過去に受け入れたコールサインごとの公開鍵の記録（§6.8参照）
   httpSignature.ts          HTTPリクエスト署名ヘッダーの構築（§7参照）
-  consent.ts              署名の前のy/Nの確認の規則（「y」「yes」だけを承諾とし、`--yes`が無ければ端末を必要とする。純粋関数。TODO-030 (b)）
+  consent.ts              署名の前のy/Nの確認の規則（「y」「yes」だけを承諾とし、`--yes`が無ければ端末を必要とする。純粋関数。TODO-030 (b)。`--yes`を受け付けるのは`approve`・`claim`・`attest`だけで、`create`は受け付けない。`create`は担保・手数料の上限の確認を常に行うため）
   signingAccount.ts       メインネットで環境変数の鍵により`create`が署名してよいかの判断（`mainnetAccountDecision`、純粋関数。TODO-058 (3)）
-  keyInput.ts             秘密鍵の読み取り（環境変数優先で、使ったことを表示する。無ければrawモードで読む伏せ字の入力欄。キー処理は純粋関数`applyMaskedInput`）
+  keyInput.ts             秘密鍵の読み取り（環境変数優先で、使ったことを表示する。無ければrawモードで読む伏せ字の入力欄。キー処理は純粋関数`applyMaskedInput`）。鍵はCLIの引数からは受け取らない（シェルの履歴やプロセスの一覧に残るため）。readlineの`_writeToOutput`を消して伏せる方式には戻さない（実際の端末でプロンプトの表示まで消えるため）。署名するコマンドは、y/Nの確認より前に鍵を求める
   pollUntil.ts            条件が満たされるまで一定間隔で問い合わせる（`claim`の確定待ち）
   displaySafe.ts           承認前に表示するQSO内容の制御文字・書式文字のエスケープ
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック、ネットワークの一致確認（§6.5参照）
@@ -98,7 +98,7 @@ client/
 
 web/                    閲覧専用のWebページ（TODO-031）。ビルド不要・依存パッケージ無しの素のES Module。サーバーが`/`で配信する（`WEB_UI_ENABLED`）
   index.html              ページ本体（インラインスクリプト無し。CSPで`script-src 'self'`に限定）
-  app.js                  `GET /qsl/:hash`・`GET /qsl/pending`の呼び出しと表示（表示はtextContentのみ。古い応答による上書きを防ぐ）
+  app.js                  `GET /qsl/:hash`・`GET /qsl/pending`の呼び出しと表示（表示はtextContentのみ。古い応答による上書きを防ぐ）。ページ自身の日英の文言は、英語の部分を`lang="en"`の要素に入れる（`bilingual`）。サーバーから来た文字列は`element`だけを通す。保留中の一覧の注記は`aria-describedby`で入力欄に結びつける（TODO-045）
   display.js              表示用の純粋関数（`displaySafe`: client/displaySafe.tsと同じ規則に加えて改行もエスケープ、`decodeMessage`: 表示専用の寛容な復号）
   style.css               スタイル（ライト・ダーク両対応）
 
@@ -107,9 +107,9 @@ scripts/
   build-cli-package.mjs  `npm run build:cli`の本体。リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめ（版番号は1つ。TODO-069）、`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、同梱物を`packaging/cli/third-party/inventory.json`と照合し（版・ライセンスの記載・許可リスト）、CLIが読み込まないブラウザ用のビルドを取り除き、`THIRD_PARTY_NOTICES.md`を作り、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れ、タグ・版の食い違い、`main`に無いコミット、`CHANGELOG.md`の記載の不足（`changelog.mjs`）を拒否する
   changelog.mjs          `build:cli -- --release`が使う`CHANGELOG.md`の検査。その版の`## [<版>] - YYYY-MM-DD`の節（実在する日付）がちょうど1つと、タグ`cli-v<版>`へのリンクの定義（`releases/tag/`か、それで終わる`compare/`）があること、日付が実行の日の翌日より後でないこと、その節が`[Unreleased]`の公開前の文言（「To be released」等）を残していないことを確かめる（TODO-069。`changelog.test.mjs`）
   versioning.mjs         版と変更履歴の検査（TODO-082）。版の付いた文書の冒頭の版・最終更新日と最後の履歴の行の一致、履歴の昇順と日付、英訳の「Translated from」と翻訳の履歴、`todo/`（IDの重複、状態と表、並び順、アーカイブ済みのTODOへの節のリンク、完了の一覧とアーカイブの対応）、パッケージの版の一致。基準のコミットとの差分では、中身が変わった文書の版が上がっていること、コミット済みの履歴の行とアーカイブの行が書き換えられていないことを確かめる。`bumpDocument`は版・最終更新日・履歴の行をまとめて更新する（`versioning.test.mjs`）
-  check-versioning.mjs   `npm run check:versioning`。作業ツリー（`--staged`ならgitのインデックス）の追跡対象のファイルに`versioning.mjs`の検査を行う。`--base <コミット>`で差分の検査も行う（CIは直前のコミットかPRの基準と、pre-commitフックは`HEAD`と比べる）。追跡対象のシンボリックリンクは読まない
+  check-versioning.mjs   `npm run check:versioning`。作業ツリー（`--staged`ならgitのインデックス）の追跡対象のファイルに`versioning.mjs`の検査を行う。`--base <コミット>`で差分の検査も行う（CIは直前のコミットかPRの基準と、pre-commitフックはpush済みのコミット〔upstream。無ければ`HEAD`〕と比べ、pushしていないコミットのamendを拒否しない）。追跡対象のシンボリックリンクは読まない
   doc-bump.mjs           `npm run doc:bump -- <文書> <patch|minor|major> "<要約>"`。版を上げ、英訳があれば追随が要ることを示す
-  install-hooks.mjs      `npm run hooks:install`（任意、クローンごとに1回）。pre-commitフックと、それが実行する検査のスクリプトを`.git/`に複製して入れる。追跡対象のディレクトリを`core.hooksPath`にすると、checkoutしたブランチが自分のフックを実行させられるため使わない。検査のスクリプトが変わったら`main`で入れ直す
+  install-hooks.mjs      `npm run hooks:install`（任意、クローンごとに1回）。pre-commitフックと、それが実行する検査のスクリプトを`.git/`に複製して入れる。追跡対象のディレクトリを`core.hooksPath`にすると、checkoutしたブランチが自分のフックを実行させられるため使わない。検査のスクリプトが変わったとき、およびNode.jsを更新したときは、`main`で入れ直す（フックは入れたときの`node`の絶対パスを使い、それが無ければ`PATH`の`node`で動いて入れ直しを案内する。複製が`HEAD`の検査のスクリプトと違えば警告する）
   todo.mjs / todoEdit.mjs `npm run todo`。`todo/`の行の追加・状態の変更・追記・完了（アーカイブへの移動とリンクの付け替え）・中止。結果が`check-versioning`の規則を新たに破るときは書き込まない
   verify.mjs             `npm run verify`。CIの検査を順に実行し、失敗したものの出力の末尾だけを表示する
   review-log.mjs         `npm run review:log`。QA・セキュリティレビューの実施記録に行を加え、文書の版を上げる
@@ -269,6 +269,7 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 承認期限の運用ルール（[エンドユーザ向けの文書](../user-guide/user-guide.md)§6、公開基準G3）を、利用者が実際に読むCLIの表示で伝える。
 
 - `create`・`resubmit`は、サーバーの`202`の後、`reportSent`で結果（標準出力のJSON。サーバーの応答を含むため`displaySafe`でエスケープする）を出す。サーバーが報告したカードのIDが手元で署名したものと違えば警告し、手元のIDを使うよう案内する。署名済みの申請のファイル（`symqsl-submission-<ID>.json`）は削除せず、別のサーバーまたはブロックエクスプローラーでカードが承認済みと確認できるか承認期限が過ぎるまで残すよう、また`get`でカードが見つからなければ`resubmit`で新たなハッシュロック無しに完了できることを、標準エラー出力に出す。`202`は、サーバーがアグリゲートを実際にアナウンスしたことを証明しないためである（故障した、または悪意のあるサーバーがハッシュロックだけをアナウンスしてアグリゲートを捨てた場合、ファイルが無いと別のサーバーから保証金を救えない。security-critic、G6のレビュー、2026-11-15、Medium）。`get`は、状態が`approved`で、IDが16進数64桁で、既定の名前（`symqsl-submission-`に大文字のIDの先頭16桁）の保存ファイルがカレントディレクトリにある場合に、このサーバーは承認済みと答えているので、そのことを別のサーバーまたはブロックエクスプローラーで確かめた後なら、そのファイルを削除してよい旨を出す（悪意のあるサーバーは、捨てたカードについても承認済みと偽って答えうるため。security-critic、G6のレビューのラウンド2）。その後、標準エラー出力に`approvalNoticeLines`の行を出す（`report`でエスケープする）。内容: (1) 期限までに承認されなければ失効し没収されること、承認待ちの一覧は取りこぼしがありうるため頼らないこと、(2) 相手局へそのまま送れる英文の依頼文（ネットワーク、UTCの承認期限〔分まで〕、`create`ではQSOの要約〔`toCallsign de fromCallsign`・日時・バンド・モード。どれかが英数字と`/:.+_-`だけの40文字以内でなければ出さない〕、カードのID、承認の準備の手順〔READMEの「Asked to approve a card?」の節、`APPROVE_GUIDE`〕、`npm run client -- approve <ID>`〔その節の手順に合わせたリポジトリの複製での形。共有できるサーバーなら`--server <URL>`と「自分のサーバーの起動は不要」の一文、メインネットなら`--network mainnet`を付ける。TODO-052が済むまで素の`npx symqsl`は示さない〕、最初に秘密鍵を尋ねられるが手元から出ないこと、承認に費用もXYMも要らないこと〔カードの宛先のアカウントに資金があれば、先に移すことを検討するよう促す。承認できるのは宛先のアカウントだけで、承認の時点で別のアカウントには切り替えられないため〕、案内のアドレスを自分で確かめること〔よく似た偽のリポジトリへの誘導への対策。リンクではなく、リポジトリのアドレスと節の名前で示す。security-criticの指摘〕、同じ交信で新しいIDを送ったら新しいほうだけを承認すること、承認しない場合は知らせてほしい旨）、(3) 確かめる日時と、発行局自身の`get`のコマンド（既定以外のサーバーなら`--server`、メインネットなら`--network mainnet`を付ける）、(4) 期限までは同じ交信のカードを作り直さないこと（相手局が承認しないと伝えた場合を除く）。
+- 実際の版をnpmに公開するまで（TODO-052）、文書とCLIの出力に、単独の`npx symqsl`を出さない（npmのレジストリから同名の別物を実行させうるため）。CLIの案内は、リポジトリから実行していれば`npm run client --`、そうでなければ`npx --no-install symqsl`とする
 - 確かめる日時（`suggestedCheckTimes`）は、送信の時刻と承認期限の中間と、期限の3時間前。後者が前者より前になる短い承認期限では、中間だけにする。
 - 送信の後（`afterSend`）、`create`・`resubmit`はカードのID・承認期限・送信の時刻・（`create`では）`toCallsign`を、手元の記録（`client/outbox.ts`、TODO-059）に加える。既定の場所は`$XDG_CONFIG_HOME/symqsl/outbox-<network>.json`（`SYMQSL_OUTBOX_FILE`を設定した場合は、その値の末尾に`.<network>`を付けたファイル）。読み書きは、`knownCallsigns.ts`と共通の`client/ownerOnlyFile.ts`で行う（シンボリックリンク、自分以外の所有、他者が書き込めるファイルやフォルダーを拒否し、開いた記述子で確かめ、書き込みは一時ファイルの改名で所有者だけにする）。同じIDは置き換える（`resubmit`。`resubmit`はコールサインを知らないため、`create`が記録した`toCallsign`を引き継ぐ）。`toCallsign`は英大文字・数字・`/`の32文字以内のものだけを記録する。記録や、`--ics`のファイルの書き出しに失敗しても警告だけにする（失敗に見えると、`create`をやり直して2つ目のハッシュロックを預けてしまうため）。
 - `outbox`は、記録したカードごとに`GET /qsl/:hash`で状態を読み（`404`は`not_found`、その他の失敗は`unknown`）、承認期限と、承認待ちなら次に確かめる日時を、`displaySafe`でエスケープしたJSONで出す。`--prune`は、承認済みのカードと、承認期限を過ぎて`rejected_or_expired`か`not_found`のカードを記録から消す（`prunable`）。消す直前にファイルを読み直し、判定したIDだけを除く（`removeFromOutbox`。同時に動いた`create`が記録したカードを失わないため）。消したIDを表示し、別のサーバーかブロックエクスプローラーで確かめるよう案内する（状態はサーバーの報告であり、悪意のあるサーバーは「承認済み」と偽りうるため。security-criticの指摘）。記録は、時刻を`toISOString()`の形に直してから、読み戻せる形かを確かめ、そうでなければ記録しない（1件の不正な記録で、記録全体が読めなくならないため）。
@@ -378,20 +379,25 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 - `src/auth/accountRegistry.ts`のテストは`createAccountRegistry(':memory:', ...)`でインメモリSQLiteを使い、ファイルシステムに触れない。`src/app.test.ts`・`src/routes/accounts.test.ts`も同様に、アカウントレジストリのDBパスを`:memory:`で上書きしている（既定の`./data/accounts.sqlite`はテストでは使わない）。
 
 - 読み取りのコマンドの出力の固定（TODO-066、D8の(3)、2026-11-26）: `client/cli.readCommands.test.ts`は、`get`・`pending`・`outbox`・`lookup`・`attest check`を、本物のCLI（`tsx client/cli.ts`）の子プロセスとして、テストの中で立てた偽のsymqsl API（`127.0.0.1`。パスとクエリーが完全に一致するGETにだけ答え、受けた要求を記録する）に対して実行し、標準出力・標準エラー出力・終了コードをスナップショット（`client/__snapshots__/`）で固定する（33件）。対象は、5つのコマンドのそれぞれがサーバーのネットワークの違いで何も読まずに止まること、`get`（承認済み、厳密な確認の失敗〔信頼する証明者がいても証明を判定せず、証明の問い合わせもしない〕、サーバーの`data`と`messageHex`の不一致、交信の時刻・同じ基本のコールサインの注意、確定の時点での証明の判定、問い合わせの失敗・使える確定の時刻が無い・基本のコールサインを取り出せない場合の未検証、保存した送信のファイルの注意、カードのネットワークの違いと欠落、承認待ちの期限、ADIFへの書き出し〔証明の判定・BANDと周波数の警告・厳密な確認の失敗での拒否〕、引数の誤り）、`pending`（偽装したカード、厳密な規則に反するカード、自局が発行したカードを黙って除くこと、不完全な一覧、制御文字・双方向の書式文字のエスケープ、空の一覧）、`outbox`（各状態、次に確かめる時刻、`--prune`とサーバーが偽りうる旨の注意）、`lookup`（再検査を通らない自己申告と不完全な一覧）、`attest check`（信頼する証明者が無い場合、証明済み・取り消し済み・確かめられない場合、不完全な一覧と自己申告が無い場合）である。作るたびに変わる値（署名したトランザクションのハッシュ・期限、確定の時刻、交信の時刻、メッセージ、一時ディレクトリ、サーバーのポート）は、名前付きの記号に置き換えてから比べる。CLIが起動できなかった場合（読み込みの失敗）は、スナップショットにせず失敗させる。処理と表示の分離（§6.11）の間はスナップショットを作り直さず（`vitest -u`を使わない）、このテストが変わらないことで、利用者に見えるものが変わっていないことを確かめる。
+- スナップショットを`vitest -u`で作り直して、リファクタリングを通してはならない。出力の変化が意図どおりのときだけ、差分を確かめてから更新する。
 - 版番号（TODO-069、2026-11-29）: `client/version.test.ts`は、リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであること、CLI（`tsx client/cli.ts`の子プロセス）の`--version`がその版を`symqsl <版>`の形で表示すること、`--version`に他の引数が付くとき、およびコマンドの後に`--version`が付くとき（`outbox --version`等）にエラーになることを確かめる。CIは、インストールした単独パッケージの`--version`も確かめる（技術者向けの文書§2.4）。
 - Ed25519の実装（TODO-080、2026-12-06）: `client/ed25519Backend.test.ts`は、`symbol-sdk`のJavaScriptの実装をRFC 8032のテストベクトルと、`node:crypto`・WebAssembly版との鍵・署名の一致（無作為の240件）で確かめ、新しいプロセスで実装の選択（`ed25519Backend.ts`・`facade.ts`・`signatureCheck.ts`のどれを読み込んでもJavaScriptの実装になり、どれも読み込まなければWebAssembly版になること）と、`cli.ts`の最初のimportを確かめる。`client/signatureCheck.test.ts`は、位数の小さい8点・位数の小さい成分を含む公開鍵・標準形でない符号化の拒否と、JavaScriptの実装だけなら通る偽の署名（WebAssembly版は拒否する）を`verifySignature`・`verifyTransactionSignature`が拒否することを確かめる
 - MCPサーバーのモード（予定、TODO-066、§6.11）のテスト:MCPのモードについては、名前による起動の拒否と値による警告、子プロセスの環境変数が許可したものだけであること、ツールの入力に鍵・URL・ネットワークが無いこと、テストネット以外のサーバーでのエラー、結果の区分と、判定の理由・`notes`に信頼できない値が入らないこと、すべての文字列の無害化、標準出力にプロトコル以外を書かないこと、MCPのプロセスに鍵の読み込み・署名のモジュールが読み込まれないこと、`create`等の経路でSDKを読み込まないことを確かめる。
 
+- 1つのテストのファイルだけを実行するには`npx vitest run <ファイル>`（例: `npx vitest run src/qsl/message.test.ts`）。
+- CI（`.github/workflows/ci.yml`）は、`main`へのpushとすべてのPRで、`typecheck`・`typecheck:client`・`lint`・`format:check`・`test`・`check:versioning`（直前のコミットかPRの基準と比べる）・`build`と、CLIの単独パッケージの組み立てとインストールの確認を実行する。actionsはコミットのSHAで固定する（`release-cli.yml`と同じ。TODO-017）。手元では`npm run verify`が検査を順に実行する（CLIの単独パッケージの組み立ては`-- --cli`を付けたときだけ、インストールの確認は行わない）。
+
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
 
-`CLAUDE.md`の「symbol-sdk v3 gotchas」セクションと同一内容を正本として管理する。要点のみ再掲:
+本節が正本であり、`CLAUDE.md`の「symbol-sdk v3 gotchas」はその写しである。
 
-- パッケージはESM専用。本プロジェクトも`"type": "module"`＋`tsconfig.json`の`module`/`moduleResolution: "NodeNext"`とし、相対importに`.js`拡張子を付与する。
-- `symbol-sdk`（暗号プリミティブ）と`symbol-sdk/symbol`（`SymbolFacade`等）でimport元が異なる。
-- 型なしディスクリプタ（`{type: 'transfer_transaction_v1', ...}`）は生の文字列／bigintを受け付けるが、生成後のモデルオブジェクトのセッター（例: `transaction.fee`）は`models.Amount`等でラップした値を要求する。
-- `facade.transactionFactory.static.attachSignature(...)`はREST送信用のJSON文字列をそのまま返す。
-- `SymbolFacade.cosignTransactionHash`は静的メソッド。
-- テストネットの`/network/properties`が返す`currencyMosaicId`はアポストロフィ区切り（例: `"0x72C0'212E'67A0'8BCE"`）を含むため、`BigInt`変換前に除去する。
+- パッケージはESM専用（`package.json`の`"type": "module"`）。本プロジェクトも`"type": "module"`＋`tsconfig.json`の`module`/`moduleResolution: "NodeNext"`とし、ソースが`.ts`でも相対importに`.js`拡張子を付ける。
+- import元が2つある: `symbol-sdk`（暗号プリミティブ。`PrivateKey`・`PublicKey`・`Hash256`）と`symbol-sdk/symbol`（`SymbolFacade`・`models`名前空間・`calculateTransactionFee`等）。
+- `symbol-sdk` v3にはHTTPクライアントが無い。ファサードはトランザクションの構築と署名だけを行い、ノードとの通信は本プロジェクトが行う。
+- 型なしディスクリプタ（`facade.transactionFactory.create({ type: 'transfer_transaction_v1', ... })`）は生の文字列・bigintを受け付けて内部で変換するが、生成後のモデルオブジェクトのセッター（例: `transaction.fee = ...`）は、生のbigintではなく`new models.Amount(...)`等でラップした値を要求する。
+- `facade.transactionFactory.static.attachSignature(transaction, signature)`は、RESTゲートウェイへそのままPUTするJSON文字列（`{"payload": "..."}`）を返す。別の直列化の手順は要らない。
+- `SymbolFacade.cosignTransactionHash(keyPair, hash, detached)`は（インスタンスではなく）静的メソッド。`detached: true`の連署は、`.toJson()`の結果がそのまま`/transactions/cosignature`の本文になる。
+- テストネットのノードの`/network/properties`が返す`currencyMosaicId`は、アポストロフィで桁を区切った形（例: `"0x72C0'212E'67A0'8BCE"`）である。`BigInt(...)`で変換する前に`'`を取り除く（`networkInfo.ts`）。
 
 ## 11. コーディングスタイル方針
 
@@ -415,7 +421,16 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 
 ### 11.3 LLMレビュー（`qa-critic`）が担う範囲
 
-リンターは構文パターンで検出できる項目に限られる。`qa-critic`は、型システムの表現力を活かせていない箇所（`any`・型アサーションへの安易な逃避で本来ある判別可能なユニオン型や`readonly`を使っていない等）や、このプロジェクトの既存の慣習（クラスを使わずプレーンな関数・モジュールで表現する等、`CLAUDE.md`参照）に反する設計判断など、機械的なルールだけでは拾えない「イディオムとして自然か」を判断する。リンターがクリーンな状態であることを前提に、その先の判断を担う。
+リンターは構文パターンで検出できる項目に限られる。`qa-critic`は、型システムの表現力を活かせていない箇所（`any`・型アサーションへの安易な逃避で本来ある判別可能なユニオン型や`readonly`を使っていない等）や、このプロジェクトの既存の慣習（下記）に反する設計判断など、機械的なルールだけでは拾えない「イディオムとして自然か」を判断する。リンターがクリーンな状態であることを前提に、その先の判断を担う。
+
+このプロジェクトの慣習（2026-12-06、TODO-085で実際のコードに合わせて定めた）:
+
+- エラーは`Error`を継承したクラスとし、呼び出し側が`instanceof`で区別できるようにする（例: `AggregateRelayError`・`SymbolRestError`）。
+- 小さく自己完結した、メモリ上の構造で、インスタンスを複数作るもの（レートリミッター・nonceのキャッシュ・同時実行の上限）は、フィールドを`private`・`readonly`にしたクラスにしてよい。
+- Expressの組み立てと、状態や依存を受け取る部品（アプリ・ルーター・認証のミドルウェア・アカウントの登録簿）は、依存を受け取る関数（`createX(deps)`）が返す形にする（例: `createApp`・`createQslRouter`・`createRequireSignedRequest`・`createAccountRegistry`）。
+- ドメインのサービス（`qslService.ts`・`directoryService.ts`・`restClient.ts`等）は、モジュールの設定（`config`）を読み、関数をエクスポートするモジュールとする。
+- プロセスに1つのキャッシュは、モジュールの変数に持つ（例: `networkInfo.ts`・`facade.ts`）。
+- それ以外は、エクスポートした普通の関数とする。
 
 ## 12. 変更履歴
 
@@ -467,3 +482,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.28.0 | 2026-12-06 | §1に`scripts/changelog.mjs`（`--release`の`CHANGELOG.md`の検査、TODO-069）を追加し、`build-cli-package.mjs`の`--release`が拒否するものの記述を補った |
 | 0.29.0 | 2026-12-06 | §1に`scripts/versioning.mjs`・`check-versioning.mjs`・`doc-bump.mjs`・`install-hooks.mjs`（版と変更履歴の機械的な検査とpre-commitフック、TODO-082）を追加 |
 | 0.30.0 | 2026-12-06 | §1に`todo.mjs`・`verify.mjs`・`review-log.mjs`・`upstream-status.mjs`を追加。`check-versioning.mjs`が名前の変わった文書と版の見出しの削除を検査する |
+| 0.31.0 | 2026-12-06 | §1（鍵をCLIの引数で受け取らない・`--yes`と`create`・`web/`の日英とアクセシビリティ・フックの基準とNode.jsの更新）、§6.9（単独の`npx symqsl`を出さない）、§9（スナップショットの更新・1ファイルのテスト・CI）、§10を正本に、§11.3にコーディングの慣習を定めた（TODO-085） |
