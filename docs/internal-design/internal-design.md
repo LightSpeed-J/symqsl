@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.25.2 |
-| 最終更新日 | 2026-11-29 |
+| バージョン | 0.26.0 |
+| 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -100,9 +100,9 @@ web/                    閲覧専用のWebページ（TODO-031）。ビルド不
   display.js              表示用の純粋関数（`displaySafe`: client/displaySafe.tsと同じ規則に加えて改行もエスケープ、`decodeMessage`: 表示専用の寛容な復号）
   style.css               スタイル（ライト・ダーク両対応）
 
-packaging/cli/          CLIクライアントの単独パッケージ（npmパッケージ`symqsl`）の`package.json`（`bin: symqsl`、依存は版を固定した`symbol-sdk`、`bundleDependencies`で依存一式を同梱）と`README.md`
+packaging/cli/          CLIクライアントの単独パッケージ（npmパッケージ`symqsl`）の`package.json`（`bin: symqsl`、依存は版を固定した`symbol-sdk`、`bundleDependencies`で依存一式を同梱）と`README.md`。`third-party/`に、同梱物の一覧`inventory.json`（パス・版・ライセンス・例外・取り除くファイル・取り込まれたコード。TODO-068）と、配布物に文面の無いライセンスの文面（`licenses/`）
 scripts/
-  build-cli-package.mjs  `npm run build:cli`の本体。リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめ（版番号は1つ。TODO-069）、`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れとタグ・版の食い違いを拒否する
+  build-cli-package.mjs  `npm run build:cli`の本体。リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめ（版番号は1つ。TODO-069）、`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、同梱物を`packaging/cli/third-party/inventory.json`と照合し（版・ライセンスの記載・許可リスト）、CLIが読み込まないブラウザ用のビルドを取り除き、`THIRD_PARTY_NOTICES.md`を作り、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れとタグ・版の食い違いを拒否する
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`・`directory/attestation.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -293,7 +293,7 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - **標準出力の保護**: MCPのモードでは標準出力をプロトコルだけに使う。`client/commands/`の関数が標準出力に書かないことと、`mcp`の実行中に標準出力へプロトコル以外が書かれないことを、テストで確かめる。
 - **誤りの防止**: ESLintの`no-restricted-imports`（パターンでの指定）で、`client/mcp/**`・`client/commands/**`から`keyInput`・`httpSignature`・`signedApi`・`transactionBuilder`・`attestationBuilder`と、それらをすべて読み込む`cli`を読み込めないようにし、`symbol-sdk`の`PrivateKey`・`KeyPair`も禁じた（2026-11-26、`eslint.config.js`）。保証ではない（動的な`import()`や間接的な読み込みは検出できない）ため、`client/commands/imports.test.ts`が、`client/commands/`の各モジュールから実行時の読み込み（型だけの読み込みを除く）をたどり、これらに届かないことと、動的な`import()`が無いことを確かめる。MCPの子プロセスについては、実際に読み込まれたモジュールの一覧も、実装の際にテストで確かめる。
 - **権限**: 子プロセスは、Node.jsの権限モデル（`--permission`）の下で、読み取りをパッケージのディレクトリとテストネット用の手元の記録のファイルのあるフォルダー（`ownerOnlyFile.ts`がフォルダーの権限も確かめるため）に限り、書き込みと子プロセスの起動を禁じて動かす（`symbol-crypto-wasm-node`の`.wasm`が読み込めることを確かめる）。権限モデルはネットワークの通信を制限せず、回避の脆弱性もあったため、できる限りの補助である。
-- **配布**: `@modelcontextprotocol/server`・`@modelcontextprotocol/core`・`zod`（4.6.6以降）を、リポジトリのルートでは開発用の依存、`packaging/cli/package.json`では版を固定した依存と`bundleDependencies`に加える。`scripts/build-cli-package.mjs`では、直接の依存の版の一致の検査をすべての直接の依存に広げ、同梱するパッケージの名前を許可リストと照合し、`files`とファイル一覧の検査に`client/commands/`・`client/mcp/`・入口のモジュールの出力と`THIRD_PARTY_NOTICES`を加え、MCPの2つのパッケージのLICENSEがあることと新たな`NOTICE`のファイルが無いことを確かめる。`@modelcontextprotocol/server`に取り込まれた第三者のコードは、ソースマップから取り出した一覧をリポジトリの一覧と照合し、脆弱性を確かめ、`THIRD_PARTY_NOTICES`に含める（TODO-068）。
+- **配布**: `@modelcontextprotocol/server`・`@modelcontextprotocol/core`・`zod`（4.6.6以降）を、リポジトリのルートでは開発用の依存、`packaging/cli/package.json`では版を固定した依存と`bundleDependencies`に加える。`scripts/build-cli-package.mjs`では、直接の依存の版の一致の検査をすべての直接の依存に広げ、同梱物の一覧（`packaging/cli/third-party/inventory.json`、TODO-068）にMCPのSDKとその依存を加え、`files`とファイル一覧の検査に`client/commands/`・`client/mcp/`・入口のモジュールの出力と`THIRD_PARTY_NOTICES.md`を加え、MCPの2つのパッケージのLICENSEがあることと新たな`NOTICE`のファイルが無いことを確かめる。`@modelcontextprotocol/server`に取り込まれた第三者のコードは、ソースマップから取り出した一覧をリポジトリの一覧と照合し、脆弱性を確かめ、`THIRD_PARTY_NOTICES`に含める（TODO-068）。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -447,3 +447,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.25.0 | 2026-11-26 | TODO-066のD8の(4): 読み取りと署名のモジュールの分離（`signedApi.ts`・`qslCard.ts`・`attestationVerify.ts`）と、読み取りのコマンドの処理と表示の分離（`client/commands/`）を、§1・§4・§6.10・§6.11に反映。`qa-critic`・`security-critic`の指摘で、`CheckedServer`の実行時の確認、`judgeCardAttestations`の厳密な確認の守り、読み込みのグラフのテスト、MCPで残る作業の一覧を補った |
 | 0.25.1 | 2026-11-27 | 2026-11-27の公開前点検の指摘: `client/`が借用する`src/`のファイルを6つに訂正（`directory/attestation.ts`）。§1に`src/envParsers.ts`・`client/consent.ts`・`client/signingAccount.ts`を追加し、`routes/callsigns.ts`が証明・取り消しも扱うこと、`commands/`はMCPのモードが予定であることを明記。§4: `GET /callsigns/attestations`の180秒の時間制限と、`create`が署名の前に`qsoDateTimeUtc`の実在するUTCの日時の形を確かめること（`assertQsoDateTimeIsUtc`）を追記。§5: ADIFの`QSO_DATE`・`TIME_ON`の形の拒否を追記。§6.5: サーバーのネットワークを確かめるコマンドに`outbox`・`attest`を追加。§9: `pending`の自局発行の除外は`client/cli.readCommands.test.ts`で確かめていると訂正。§5: エクスポートが秒の無い`qsoDateTimeUtc`をHHMMの`TIME_ON`にすることを追記 |
 | 0.25.2 | 2026-11-29 | 版番号を1つにしたこと（TODO-069）を反映。§1の`cli.ts`に`--version`、`client/version.test.ts`、`build-cli-package.mjs`の版の一致の検査を追記。§9に`client/version.test.ts`を追加（`qa-critic`の指摘で、コマンドの後の`--version`の拒否も記載） |
+| 0.26.0 | 2026-12-06 | §1: `packaging/cli/third-party/`（同梱物の一覧とライセンスの文面）と、`build-cli-package.mjs`の同梱物の照合・ブラウザ用のビルドの除去・`THIRD_PARTY_NOTICES.md`の作成を追記。§6.11の`build-cli-package.mjs`の変更を、名前の許可リストから同梱物の一覧に合わせた（TODO-068） |

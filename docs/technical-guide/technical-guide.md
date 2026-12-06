@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.22.4 |
-| 最終更新日 | 2026-11-29 |
+| バージョン | 0.23.0 |
+| 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -100,13 +100,15 @@ npm ci
 npm run build:cli     # dist-cli/package/ を作り、dist-cli/symqsl-<版>.tgz にまとめる
 ```
 
-`build:cli`（`scripts/build-cli-package.mjs`）は、次のことを行い、どれかに違反すれば失敗する。
+`build:cli`（`scripts/build-cli-package.mjs`）は、次のことを行い、どれかに違反すれば失敗する（番号は内容の区別で、実行の順序とは一致しない。6の照合と7の除去は、4の後、5の前に行う）。
 
 1. リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめる。版番号は、リポジトリ（サーバー・CLI・Webページ）とCLIの単独パッケージで1つである（TODO-069）。CLIの`--version`は、`client/`の1つ上の`package.json`（リポジトリを複製した場合はリポジトリの、インストールした場合はパッケージの）`version`を表示する。版ごとの変更は、リポジトリ直下の`CHANGELOG.md`に記録する。
 2. `packaging/cli/package.json`で固定した`symbol-sdk`の版が、リポジトリで試験している版と同じであることを確かめる。
 3. リポジトリの`package-lock.json`をCLIに必要な分だけに絞り込んで`npm-shrinkwrap.json`を作り、すべての版がリポジトリで試験した版と同じで、インストールスクリプトを持つパッケージが無いことを確かめる。
 4. その依存一式をパッケージに同梱する（`bundleDependencies`）。利用者がインストールするとき、レジストリから他に何も取得しないため、後から公開された別の版や差し替えられた版が、秘密鍵を入力する端末に入ることはない。npmは依存先の`npm-shrinkwrap.json`に必ずしも従わないため、同梱で固定する。
 5. パッケージに入るファイル（同梱した依存を除く）が、決められた一覧とちょうど一致することを確かめる。
+6. 同梱物のライセンスを確かめる（TODO-068）。同梱する依存一式（パスと版）が、確認済みの一覧`packaging/cli/third-party/inventory.json`とちょうど一致すること、各パッケージの`package.json`のライセンスの記載が一覧の`declared`と同じであること、一覧の`license`が許可リスト（MIT・ISC・BSD-2-Clause・BSD-3-Clause・Apache-2.0・MPL-2.0・BlueOak-1.0.0）にあるか、無ければ例外の理由（`exception`）が書かれていることを確かめる。そのうえで、各パッケージのライセンスの文面を集めた`THIRD_PARTY_NOTICES.md`を作り、パッケージに入れる。配布物にライセンスのファイルが無いものは、`packaging/cli/third-party/licenses/`に置いた文面（出典つき）を使う。そのうちパッケージのREADMEから取った文面は、READMEにそのまま含まれていることを確かめる。依存を更新して同梱物が変わると、このビルドは失敗する。新しい版のライセンスを確かめてから一覧を手で直す。
+7. CLIが読み込まないブラウザ用のビルド（`symbol-sdk`の`dist/`、`bitcore-lib`の`bitcore-lib.js`）を、同梱する複製から取り除く。`symbol-sdk`の`dist/`には、ソースマップによると103のパッケージ（そのうち51は同梱物に無いもの）と、ライセンスの無いwasmのクレートのブラウザ版が埋め込まれていて、そのまま同梱するとそれらも再配布することになるためである。取り除くパスと理由は一覧の`removed`に書き、`THIRD_PARTY_NOTICES.md`にも記載する（同梱する複製は、そのためnpmの配布物とは異なる）。取り除く前に、4の`npm ci`が、各パッケージのtarballを、3で照合した`integrity`と突き合わせる（取り除く前のnpmの配布物そのものを確かめる）。
 
 CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`・`--offline`・空のキャッシュでインストールし（レジストリから何も取得しなくてもインストールできることの確認）、`symqsl`コマンドが起動することと、`symqsl --version`の表示が`packaging/cli/package.json`の版と一致することを確かめる。
 
@@ -119,6 +121,8 @@ CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`
 5. 利用者が使う版（`0.0.0`の仮の版を除く）を公開する前に、テストネットでの実地の実証（TODO-002）が済んでいることを確かめる（2026-11-15に完了）。
 
 **同梱した依存の署名について**: 同梱した依存は、`symqsl`のtarballの完全性と来歴証明でまとめて守られる。個々の依存パッケージのnpmレジストリの署名（`npm audit signatures`）は、利用者の端末では確かめられない。その代わり、ビルド時に、各依存の完全性ハッシュ（`integrity`）と取得元（`registry.npmjs.org`）がリポジトリの`package-lock.json`と一致することを確かめている。
+
+**同梱物の脆弱性について**: リポジトリの`npm audit --omit=dev`はサーバーの依存だけを見る（`symbol-sdk`はリポジトリでは開発用の依存のため）。CLIの同梱物は、`npm run build:cli`の後に`dist-cli/package`で`npm audit --omit=dev`を実行して確かめる。2026-12-06時点で報告されるのは、追跡中の2つの勧告（`bn.js`・`elliptic`）による5件（[TODO-046](../../todo/TODO.md)）だけである。ただし`npm audit`は、パッケージの中に取り込まれたコード（ロックファイルに現れないもの）を見ない。それらは一覧の`embedded`に記録し、手で追う。ブラウザ用のビルドを除くと次の3つである。(a) `symbol-sdk`の`src/impl/external/tweetnacl-nacl-fast-symbol.js`（tweetnacl-jsの改変版。パブリックドメイン。WebAssemblyが使えないときのEd25519と`SharedKey`で使う）。(b) `symbol-crypto-wasm-node`の`symbol_crypto_wasm_bg.wasm`（既定で使われるEd25519の署名の実装。Rustのクレートを含み、そのうち`curve25519-dalek` 3.2.0はRUSTSEC-2024-0344〔4.1.3で修正〕の範囲にある。上流に`Cargo.lock`が無く、取り込まれたクレートの全体は分からない。[TODO-080](../../todo/TODO.md)）。(c) `bitcore-mnemonic`の`lib/pbkdf2.js`（上流の表示は「BSD License」のみで条文が無い。CLIは呼ばない）。
 
 公開までは、利用者には、ビルドした`.tgz`を`npm install --ignore-scripts <.tgzのパス>`でインストールし、`npx --no-install symqsl`で実行するよう案内する（READMEのとおり）。`--no-install`を付けないと、npmのレジストリから同名のパッケージを取得してしまう。
 
@@ -231,3 +235,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.22.2 | 2026-11-23 | §4のトラブルシューティングに、`network`の無いサーバーの拒否と、`get`のメッセージの厳密な確認の警告を追加（TODO-064） |
 | 0.22.3 | 2026-11-27 | §2.3: `CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`が証明の送信・取り消しにも効くこと、`RATE_LIMIT_FREE_PER_MINUTE`の値を`GET /callsigns/attestations`の接続元IP単位の上限にも使うことを追記（2026-11-27の公開前点検の指摘）。§2.1: 依存の導入を`npm ci`に改めた（READMEと揃え、ロックファイルの版のまま入れる）。§4.3: 交信日時の形の誤りで`create`が止まる場合の行を追加 |
 | 0.22.4 | 2026-11-29 | §2.4: 版番号を1つにしたこと（TODO-069）に合わせ、`build:cli`の検査にリポジトリと単独パッケージの`version`の一致を追加し、CIのスモークテストでの`--version`の確認、CLIの`--version`と`CHANGELOG.md`、公開の手順での両方の`version`と`CHANGELOG.md`の更新を追記 |
+| 0.23.0 | 2026-12-06 | §2.4: `build:cli`の検査に、同梱物の一覧との照合・ライセンスの許可リスト・`THIRD_PARTY_NOTICES.md`の作成（6）と、CLIが読み込まないブラウザ用のビルドの除去（7）を追加し、同梱物の脆弱性の確かめ方を追記（TODO-068） |

@@ -1,0 +1,658 @@
+{
+  "$comment": "Every package bundled into the standalone CLI package and the license symqsl relies on for it (TODO-068). scripts/build-cli-package.mjs refuses a build whose bundled tree differs from this list, whose package.json license differs from `declared`, or whose `license` is not allowed and has no `exception`; it writes THIRD_PARTY_NOTICES.md from `notice`. A dependency update must update this file by hand after checking the new license.",
+  "allowedLicenses": ["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0", "BlueOak-1.0.0"],
+  "packages": [
+    {
+      "path": "node_modules/@noble/hashes",
+      "name": "@noble/hashes",
+      "version": "2.3.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/@types/node",
+      "name": "@types/node",
+      "version": "26.5.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/available-typed-arrays",
+      "name": "available-typed-arrays",
+      "version": "1.0.7",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/base-x",
+      "name": "base-x",
+      "version": "3.0.11",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE.md"
+      }
+    },
+    {
+      "path": "node_modules/bech32",
+      "name": "bech32",
+      "version": "2.0.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/bitcore-lib",
+      "name": "bitcore-lib",
+      "version": "11.5.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      },
+      "removed": {
+        "paths": ["bitcore-lib.js"],
+        "reason": "browser build (browserify bundle of other packages), never loaded by the CLI: the package main is index.js"
+      }
+    },
+    {
+      "path": "node_modules/bitcore-lib/node_modules/inherits",
+      "name": "inherits",
+      "version": "2.0.1",
+      "declared": "ISC",
+      "license": "ISC",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/bitcore-mnemonic",
+      "name": "bitcore-mnemonic",
+      "version": "11.5.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      },
+      "embedded": [
+        {
+          "file": "lib/pbkdf2.js",
+          "note": "code taken from https://github.com/stayradiated/pbkdf2-sha512, whose header reads only \"Copyright (c) 2014, JP Richardson Copyright (c) 2010-2011 Intalio Pte, All Rights Reserved\" and whose upstream LICENSE file says only \"BSD License\", with no license text. It is loaded with symbol-sdk but the CLI never calls it (mnemonic code, banned by the project lint rules)."
+        }
+      ]
+    },
+    {
+      "path": "node_modules/bn.js",
+      "name": "bn.js",
+      "version": "4.11.8",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "bn.js@4.11.8.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/brorand",
+      "name": "brorand",
+      "version": "1.1.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "brorand@1.1.0.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/bs58",
+      "name": "bs58",
+      "version": "4.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "bs58@4.0.1.txt",
+        "source": "https://github.com/cryptocoinjs/bs58/blob/ec21ace130d0c08cc317448952b679ec1b93f17d/LICENSE (added upstream on 2018-06-21, after 4.0.1; the 4.0.1 README states MIT)"
+      }
+    },
+    {
+      "path": "node_modules/buffer-compare",
+      "name": "buffer-compare",
+      "version": "1.1.1",
+      "declared": null,
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      },
+      "exception": "package.json declares no license; the bundled LICENSE file is the MIT license"
+    },
+    {
+      "path": "node_modules/call-bind",
+      "name": "call-bind",
+      "version": "1.0.9",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/call-bind-apply-helpers",
+      "name": "call-bind-apply-helpers",
+      "version": "1.0.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/call-bound",
+      "name": "call-bound",
+      "version": "1.0.4",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/core-util-is",
+      "name": "core-util-is",
+      "version": "1.0.3",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/define-data-property",
+      "name": "define-data-property",
+      "version": "1.1.4",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/dunder-proto",
+      "name": "dunder-proto",
+      "version": "1.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/elliptic",
+      "name": "elliptic",
+      "version": "6.6.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "elliptic@6.6.1.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/elliptic/node_modules/bn.js",
+      "name": "bn.js",
+      "version": "4.12.5",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/es-define-property",
+      "name": "es-define-property",
+      "version": "1.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/es-errors",
+      "name": "es-errors",
+      "version": "1.3.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/es-object-atoms",
+      "name": "es-object-atoms",
+      "version": "1.1.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/for-each",
+      "name": "for-each",
+      "version": "0.3.5",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/function-bind",
+      "name": "function-bind",
+      "version": "1.1.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/get-intrinsic",
+      "name": "get-intrinsic",
+      "version": "1.3.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/get-proto",
+      "name": "get-proto",
+      "version": "1.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/gopd",
+      "name": "gopd",
+      "version": "1.2.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/has-property-descriptors",
+      "name": "has-property-descriptors",
+      "version": "1.0.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/has-symbols",
+      "name": "has-symbols",
+      "version": "1.1.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/has-tostringtag",
+      "name": "has-tostringtag",
+      "version": "1.0.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/hash-base",
+      "name": "hash-base",
+      "version": "3.1.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/hash.js",
+      "name": "hash.js",
+      "version": "1.1.7",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "hash.js@1.1.7.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/hasown",
+      "name": "hasown",
+      "version": "2.0.4",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/hmac-drbg",
+      "name": "hmac-drbg",
+      "version": "1.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "hmac-drbg@1.0.1.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/inherits",
+      "name": "inherits",
+      "version": "2.0.4",
+      "declared": "ISC",
+      "license": "ISC",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/is-callable",
+      "name": "is-callable",
+      "version": "1.2.7",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/is-typed-array",
+      "name": "is-typed-array",
+      "version": "1.1.15",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/isarray",
+      "name": "isarray",
+      "version": "1.0.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "isarray@1.0.0.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/lodash",
+      "name": "lodash",
+      "version": "4.18.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/math-intrinsics",
+      "name": "math-intrinsics",
+      "version": "1.1.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/minimalistic-assert",
+      "name": "minimalistic-assert",
+      "version": "1.0.1",
+      "declared": "ISC",
+      "license": "ISC",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/minimalistic-crypto-utils",
+      "name": "minimalistic-crypto-utils",
+      "version": "1.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "minimalistic-crypto-utils@1.0.1.txt",
+        "verbatimIn": "README.md",
+        "source": "the LICENSE section of the package README.md"
+      }
+    },
+    {
+      "path": "node_modules/possible-typed-array-names",
+      "name": "possible-typed-array-names",
+      "version": "1.1.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/process-nextick-args",
+      "name": "process-nextick-args",
+      "version": "2.0.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "license.md"
+      }
+    },
+    {
+      "path": "node_modules/readable-stream",
+      "name": "readable-stream",
+      "version": "2.3.8",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/readable-stream/node_modules/safe-buffer",
+      "name": "safe-buffer",
+      "version": "5.1.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/ripemd160",
+      "name": "ripemd160",
+      "version": "2.0.3",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/safe-buffer",
+      "name": "safe-buffer",
+      "version": "5.2.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/set-function-length",
+      "name": "set-function-length",
+      "version": "1.2.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/string_decoder",
+      "name": "string_decoder",
+      "version": "1.1.1",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/string_decoder/node_modules/safe-buffer",
+      "name": "safe-buffer",
+      "version": "5.1.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/symbol-crypto-wasm-node",
+      "name": "symbol-crypto-wasm-node",
+      "version": "0.1.1",
+      "declared": null,
+      "license": null,
+      "exception": "no license is declared or shipped (risk R5); upstream request https://github.com/symbol/symbol/pull/2274; to be fetched from the registry instead of bundled unless upstream clarifies it before the first release (TODO-068 (6))",
+      "embedded": [
+        {
+          "file": "symbol_crypto_wasm_bg.wasm",
+          "note": "compiled Rust code (the Ed25519 signer symbol-sdk uses by default). The crate (sdk/javascript/wasm in https://github.com/symbol/symbol) declared dependencies including these when 0.1.1 was published in April 2023: curve25519-dalek 3 (BSD-3-Clause; the binary contains 3.2.0, which is in the range of RUSTSEC-2024-0344, fixed in 4.1.3), sha2 0.9, sha3 0.10 (sha3 0.10.7 and keccak 0.1.3 in the binary), zeroize, hex, serde 1, wasm-bindgen, js-sys 0.3 and console_error_panic_hook 0.1 (MIT or Apache-2.0); the binary also shows block-buffer 0.9.0 and 0.10.4. Upstream has no Cargo.lock, so the full list of compiled-in crates and their notices cannot be given; npm audit does not see any of them."
+        }
+      ]
+    },
+    {
+      "path": "node_modules/symbol-sdk",
+      "name": "symbol-sdk",
+      "version": "3.3.3",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "text": "symbol-sdk@3.3.3.txt",
+        "source": "standard MIT text: the package declares MIT but ships no license text; the holder is the package author field (Symbol Contributors); upstream request: https://github.com/symbol/symbol/pull/2274"
+      },
+      "removed": {
+        "paths": ["dist"],
+        "reason": "browser build (a webpack bundle whose source map names 103 packages, 51 of them not otherwise bundled, and a web build of the symbol-crypto-wasm crate), never loaded by the CLI: the package exports only src/"
+      },
+      "embedded": [
+        {
+          "file": "src/impl/external/tweetnacl-nacl-fast-symbol.js",
+          "note": "a modified copy of tweetnacl-js nacl-fast (https://github.com/dchest/tweetnacl-js, public domain / Unlicense): custom hash functions, pruned, ES6. symbol-sdk uses it for Ed25519 when WebAssembly is unavailable or SYMBOL_SDK_NO_WASM is set, and in SharedKey. npm audit does not see it."
+        }
+      ]
+    },
+    {
+      "path": "node_modules/to-buffer",
+      "name": "to-buffer",
+      "version": "1.2.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/to-buffer/node_modules/isarray",
+      "name": "isarray",
+      "version": "2.0.5",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/typed-array-buffer",
+      "name": "typed-array-buffer",
+      "version": "1.0.3",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/undici-types",
+      "name": "undici-types",
+      "version": "8.9.0",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/unorm",
+      "name": "unorm",
+      "version": "1.6.0",
+      "declared": "MIT or GPL-2.0",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE.md"
+      },
+      "exception": "dual-licensed MIT or GPL-2.0; symqsl uses and redistributes it under MIT"
+    },
+    {
+      "path": "node_modules/util-deprecate",
+      "name": "util-deprecate",
+      "version": "1.0.2",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    },
+    {
+      "path": "node_modules/which-typed-array",
+      "name": "which-typed-array",
+      "version": "1.1.22",
+      "declared": "MIT",
+      "license": "MIT",
+      "notice": {
+        "file": "LICENSE"
+      }
+    }
+  ]
+}

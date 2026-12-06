@@ -60,4 +60,8 @@ limits and safety notes.
 CLI never calls that code (it is banned in the project's lint rules), so the affected functions do not run; the project
 tracks this as TODO-046 and re-checks it with every `symbol-sdk` update.
 
-License: MIT.
+License: the MIT license in `LICENSE` covers symqsl's own code. The bundled dependencies are each under their own
+license; `THIRD_PARTY_NOTICES.md` lists them with their license texts. To keep out code the CLI never loads, the
+bundled copies of `symbol-sdk` and `bitcore-lib` leave out their browser builds, so they differ from the packages
+published on npm. One bundled package, `symbol-crypto-wasm-node` (used by `symbol-sdk`), declares no license; the
+project has asked its authors to state one.

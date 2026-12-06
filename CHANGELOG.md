@@ -18,6 +18,7 @@ To be released as 0.1.0, the first public version of the repository. It has not 
 - **Server:** the REST API in `docs/external-design/external-design.md` (signed requests per RFC 9421, rate limits shared fairly between sources, an optional account registry), and a read-only web page for looking up cards.
 - **Callsign directory (stage 1):** self-asserted callsign claims on the station's own account, and attestations by third parties the user chooses to trust.
 - **Distribution:** a Dockerfile for the server, and a standalone CLI package with its dependencies bundled at the tested versions (`npm run build:cli`).
+- **Third-party notices:** the standalone CLI package includes `THIRD_PARTY_NOTICES.md` with the license of each bundled dependency (one, `symbol-crypto-wasm-node`, declares none), and its build refuses a dependency tree or license that has not been reviewed. The bundled copies of `symbol-sdk` and `bitcore-lib` leave out their browser builds, which the CLI never loads.
 - **Documents:** requirements, architecture, API specification, internal design, technical guide, user guide and a verification procedure for award managers, in Japanese (the source of truth) with English translations of the user-facing ones.
 
 ### Known limitations

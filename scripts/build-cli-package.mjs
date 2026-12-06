@@ -8,7 +8,7 @@
 // a commit that is not on origin/main, and, under GitHub Actions, a tag that does not match the
 // package version. Publishing itself is a separate step (docs/technical-guide/technical-guide.md §2.4).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -99,10 +99,125 @@ execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no
   stdio: 'inherit',
 });
 
+// Licenses of what we redistribute (TODO-068): the bundled tree must be exactly the reviewed
+// inventory, each package must still declare what the inventory recorded, and every license must be
+// on the allowlist or carry a recorded exception. THIRD_PARTY_NOTICES.md then carries each package's
+// license text, including those whose published package ships none.
+const thirdParty = `${root}packaging/cli/third-party`;
+const inventory = readJson(`${thirdParty}/inventory.json`);
+const inventoried = new Map(inventory.packages.map((entry) => [entry.path, entry]));
+const treeKeys = Object.keys(shrinkwrap).filter((path) => path !== '');
+if (
+  JSON.stringify(treeKeys.map((path) => `${path}@${shrinkwrap[path].version}`).sort()) !==
+  JSON.stringify(inventory.packages.map((entry) => `${entry.path}@${entry.version}`).sort())
+) {
+  throw new Error(
+    'the bundled tree differs from packaging/cli/third-party/inventory.json: check the licenses of the changed packages and update it',
+  );
+}
+// Every path the inventory names is a plain path inside its package (or inside third-party/licenses):
+// no `.`/`..` segments, nothing absolute, so a crafted entry cannot delete or read anything else.
+const insidePath = (path, what) => {
+  if (
+    typeof path !== 'string' ||
+    !/^[A-Za-z0-9_@-][A-Za-z0-9._@-]*(\/[A-Za-z0-9_@-][A-Za-z0-9._@-]*)*$/.test(path) ||
+    path.split('/').some((segment) => segment === '.' || segment === '..')
+  ) {
+    throw new Error(`inventory.json: ${what} ${path} is not a plain relative path`);
+  }
+  return path;
+};
+const readInside = (base, path, what) => {
+  const target = `${base}/${insidePath(path, what)}`;
+  if (!existsSync(target)) throw new Error(`inventory.json: ${what} ${path} does not exist`);
+  return target;
+};
+// Browser builds the CLI never loads are left out of the bundled copies: they embed many other
+// packages (and, in symbol-sdk, another build of the unlicensed wasm crate) that would otherwise be
+// redistributed too. Each removal is listed with its reason in inventory.json and in the notices.
+// This runs after `npm ci` has checked every tarball against its pinned integrity.
+for (const entry of inventory.packages) {
+  for (const removed of entry.removed?.paths ?? []) {
+    rmSync(readInside(`${pkg}/${entry.path}`, removed, `${entry.path}: removed path`), { recursive: true });
+  }
+}
+const notices = [
+  '# Third-party notices',
+  '',
+  `The symqsl CLI ${version} bundles the packages below. symqsl's own code is under the MIT license in LICENSE;`,
+  'each bundled package is under its own license, reproduced here where one is available. Where noted, files the',
+  'CLI never loads were left out of the bundled copy, which therefore differs from the package published on npm.',
+];
+const listed = new Map();
+for (const path of treeKeys.sort()) {
+  const entry = inventoried.get(path);
+  const manifest = readJson(`${pkg}/${path}/package.json`);
+  if (manifest.name !== entry.name) {
+    throw new Error(`${path}: package.json names ${manifest.name}, inventory.json records ${entry.name}`);
+  }
+  const declared = manifest.license ?? null;
+  if (declared !== entry.declared) {
+    throw new Error(`${path}: package.json declares license ${declared}, inventory.json records ${entry.declared}`);
+  }
+  const hasException = typeof entry.exception === 'string' && entry.exception !== '';
+  if ((!inventory.allowedLicenses.includes(entry.license) || entry.declared !== entry.license) && !hasException) {
+    throw new Error(
+      `${path}: license ${entry.license} (declared ${entry.declared}) needs an exception in inventory.json`,
+    );
+  }
+  let text;
+  let source;
+  if (entry.notice?.file !== undefined) {
+    text = readFileSync(readInside(`${pkg}/${path}`, entry.notice.file, `${path}: notice.file`), 'utf8');
+    source = `${entry.notice.file} in the package`;
+  } else if (entry.notice?.text !== undefined) {
+    text = readFileSync(readInside(`${thirdParty}/licenses`, entry.notice.text, `${path}: notice.text`), 'utf8');
+    source = entry.notice.source;
+    if (typeof source !== 'string' || source === '') throw new Error(`${path}: notice.text needs a notice.source`);
+    // Text taken from the package's own README must still be found there word for word.
+    if (entry.notice.verbatimIn !== undefined) {
+      const readme = readInside(`${pkg}/${path}`, entry.notice.verbatimIn, `${path}: notice.verbatimIn`);
+      if (!readFileSync(readme, 'utf8').includes(text.trim())) {
+        throw new Error(`${path}: ${entry.notice.text} is not found verbatim in its ${entry.notice.verbatimIn}`);
+      }
+    }
+  } else if (!hasException) {
+    // A license text left out silently would break the very notice requirement this file is for.
+    throw new Error(`${path}: inventory.json gives no notice and no exception`);
+  }
+  if (text?.includes('```')) throw new Error(`${path}: its license text contains a code fence`);
+  // Code from elsewhere inside a package, under its own terms (reviewed by hand, TODO-068 (4)).
+  for (const embedded of entry.embedded ?? []) readInside(`${pkg}/${path}`, embedded.file, `${path}: embedded.file`);
+  // The same name and version can sit at two paths of the tree; its notice is listed once.
+  const heading = `## ${entry.name} ${entry.version}`;
+  const facts = JSON.stringify({ ...entry, path: undefined });
+  const first = listed.get(heading);
+  if (first !== undefined) {
+    // Listed once, so a second copy must not carry notes the first one lacks.
+    if (facts !== first) throw new Error(`${path}: differs from the other ${entry.name} ${entry.version} entry`);
+    continue;
+  }
+  listed.set(heading, facts);
+  notices.push('', heading, '', `- License: ${entry.license ?? 'none declared'}`);
+  if (entry.declared !== entry.license) notices.push(`- Declared by the package: ${entry.declared ?? 'nothing'}`);
+  if (hasException) notices.push(`- Note: ${entry.exception}`);
+  if (entry.removed !== undefined) {
+    notices.push(`- Left out of the bundled copy: ${entry.removed.paths.join(', ')} (${entry.removed.reason})`);
+  }
+  for (const embedded of entry.embedded ?? []) notices.push(`- Contains ${embedded.file}: ${embedded.note}`);
+  if (text === undefined) {
+    notices.push('', 'No license text is available.');
+  } else {
+    notices.push(`- Text from: ${source}`, '', '```text', text.trimEnd(), '```');
+  }
+}
+writeFileSync(`${pkg}/THIRD_PARTY_NOTICES.md`, notices.join('\n') + '\n');
+
 // Exactly these files may ship: no stray scratch files, test helpers or newly imported server code.
 const EXPECTED_FILES = [
   'LICENSE',
   'README.md',
+  'THIRD_PARTY_NOTICES.md',
   'client/adif.js',
   'client/apiClient.js',
   'client/approvalNotice.js',
