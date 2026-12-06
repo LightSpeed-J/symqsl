@@ -1,5 +1,5 @@
 import { PublicKey, Signature } from 'symbol-sdk';
-import { NetworkTimestamp, SymbolFacade, Verifier, models as sc } from 'symbol-sdk/symbol';
+import { NetworkTimestamp, SymbolFacade, models as sc } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import {
   attestationKey,
@@ -10,6 +10,7 @@ import {
   type Revocation,
 } from '../src/directory/attestation.js';
 import type { DirectoryNetwork } from '../src/directory/callsign.js';
+import { verifySignature, verifyTransactionSignature } from './signatureCheck.js';
 
 // The one attestation shape and the checks of confirmed attestations and revocations a verifier
 // runs (TODO-023). Nothing here signs or reads a key: it is shared by the signing builder
@@ -187,8 +188,8 @@ export function verifyConfirmedAttestation(
     aggregate.signature = new sc.Signature(Uint8Array.from(Buffer.from(fields.signature, 'hex')));
     const hash = facade.hashTransaction(aggregate);
     if (hash.toString() !== fields.hash.toUpperCase()) return undefined;
-    if (!facade.verifyTransaction(aggregate, aggregate.signature)) return undefined;
-    if (!new Verifier(stationPublicKey).verify(hash.bytes, new Signature(cosignature.signature))) return undefined;
+    if (!verifyTransactionSignature(facade, aggregate)) return undefined;
+    if (!verifySignature(stationPublicKey, hash.bytes, new Signature(cosignature.signature))) return undefined;
     if (stationPublicKey.toString() === fields.signerPublicKey.toUpperCase()) return undefined;
     const timestampMs = confirmedUnixMs(facade, fields.timestamp, fields.deadline);
     if (timestampMs === undefined) return undefined;
@@ -244,7 +245,7 @@ export function verifyConfirmedRevocation(
     });
     transfer.signature = new sc.Signature(Uint8Array.from(Buffer.from(fields.signature, 'hex')));
     if (facade.hashTransaction(transfer).toString() !== fields.hash.toUpperCase()) return undefined;
-    if (!facade.verifyTransaction(transfer, transfer.signature)) return undefined;
+    if (!verifyTransactionSignature(facade, transfer)) return undefined;
     const timestampMs = confirmedUnixMs(facade, fields.timestamp, fields.deadline);
     if (timestampMs === undefined) return undefined;
     return {

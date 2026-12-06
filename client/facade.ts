@@ -1,3 +1,6 @@
+// Every key and signature goes through a facade: make sure symbol-sdk uses its JavaScript Ed25519
+// here too, not only when cli.ts is the entry point (TODO-080).
+import './ed25519Backend.js';
 import { SymbolFacade } from 'symbol-sdk/symbol';
 
 export type SymbolNetwork = 'mainnet' | 'testnet';

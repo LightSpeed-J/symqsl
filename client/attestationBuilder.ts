@@ -10,6 +10,7 @@ import {
 } from '../src/directory/attestation.js';
 import type { DirectoryNetwork } from '../src/directory/callsign.js';
 import { addressOf, createAttestationAggregate, HEX } from './attestationVerify.js';
+import { verifyTransactionSignature } from './signatureCheck.js';
 import { applyFee, type BuiltTransaction } from './transactionBuilder.js';
 
 // Building, cosigning and checking third-party attestations and revocations (TODO-023, design study
@@ -174,7 +175,7 @@ export function checkAttestationRequest(params: {
   if (hash !== request.hash.toUpperCase()) {
     return { ok: false, reason: 'it is not exactly an attestation of your account (it may contain anything else)' };
   }
-  if (!facade.verifyTransaction(aggregate, aggregate.signature)) {
+  if (!verifyTransactionSignature(facade, aggregate)) {
     return { ok: false, reason: "the attestor's signature does not verify" };
   }
   return { ok: true, aggregate, attestation, hash };

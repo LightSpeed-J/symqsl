@@ -2,6 +2,7 @@ import { PublicKey } from 'symbol-sdk';
 import { SymbolFacade, models as sc } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import type { PendingQslCardView } from '../src/qsl/types.js';
+import { verifyTransactionSignature } from './signatureCheck.js';
 
 // The QSL card's one aggregate shape and the approver's check of a pending card against it
 // (risk R9 / TODO-032). Nothing here signs or reads a key: it is shared by the signing builder
@@ -111,7 +112,7 @@ export function verifyPendingQslCard(params: {
         'transactions, e.g. ones moving your funds, or be addressed to someone else)',
     };
   }
-  if (!facade.verifyTransaction(aggregate, aggregate.signature)) {
+  if (!verifyTransactionSignature(facade, aggregate)) {
     return { ok: false, reason: "the issuing station's signature does not verify" };
   }
   return { ok: true, message };

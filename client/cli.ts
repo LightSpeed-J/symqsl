@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// First, before anything can use a key: sign with symbol-sdk's JavaScript Ed25519 (TODO-080).
+import './ed25519Backend.js';
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';

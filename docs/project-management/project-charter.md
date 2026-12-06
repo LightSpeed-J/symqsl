@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書 |
-| バージョン | 0.41.0 |
+| バージョン | 0.42.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -127,6 +127,7 @@ MVP段階。SYMBOL**テストネット**を既定の接続先とするREST API�
 | 2026-11-29 | GitHubのIssueへの対応は、読むだけのサブエージェント`issue-triager`が仕分けて案を出し、メインエージェントがユーザーの1件ごとの承認の後に、返信・ラベル・クローズを行う。Issueの状態はGitHubで持ち、対応すると決めた作業だけをTODOに登録する。あわせて、`.claude/settings.json`で認証情報等のファイルの読み取りを禁じ、ラベル`needs-info`を作る | ユーザー判断（推奨どおり）。Issueは誰でも書ける入力で、AIへの指示を仕込む攻撃の入口になる。書き込みの権限を持つエージェントに直接読ませず、読む役と実行する役を分け、人の承認を挟む。定義と手順は`security-critic`・`qa-critic`の3巡の精査を経た |
 | 2026-12-01 | リスクR5について、上流（symbol/symbol）に、`sdk/javascript`と`symbol-crypto-wasm-node`の元のクレートへMITのLICENSEを加えるPR（[#2274](https://github.com/symbol/symbol/pull/2274)。MITと判断した根拠を示し、不適切なら拒否してほしいと明記）を出した。CLIの最初の公開（TODO-052の(5)）までに上流が`symbol-crypto-wasm-node`のライセンスを明らかにしない場合、CLIの単独パッケージはこれを同梱せず、利用者がインストールの際にnpmのレジストリから直接取得する形にする。`symbol-sdk`本体は、公式の`symbol-npm`アカウントが公開したパッケージのMITの記載を根拠に、MITの標準の文面を出典つきで添えて同梱する（[TODO-068](../../todo/TODO.md)の(6)） | ユーザー判断。上流の回答が無いまま2か月半が過ぎ、待つだけでは解決しないため。中身の無い差し替えパッケージでJS実装に固定する案は、評価ではリスクは低い（wasm版とJS版の鍵・署名は一致し、テストも通る）が、SDKにできるだけ手を入れないことを優先して採らない。同梱しない場合、そのパッケージの版と内容は配布物の固定（shrinkwrap・同梱）の外に出るため、実装の際に`security-critic`の評価を受ける |
 | 2026-12-06 | CLIの単独パッケージの同梱物のライセンス（[TODO-068](../../todo/TODO.md)の(1)〜(5)）: 同梱物の一覧（`packaging/cli/third-party/inventory.json`）と`THIRD_PARTY_NOTICES.md`を設け、ライセンスの許可リスト（MIT・ISC・BSD-2-Clause・BSD-3-Clause・Apache-2.0・MPL-2.0・BlueOak-1.0.0）を`build:cli`で確かめる。例外は次のとおり。`buffer-compare`（`package.json`にライセンスの記載が無いが、同梱のLICENSEのファイルはMIT）、`unorm`（MITとGPL-2.0の二重ライセンスで、MITを選ぶ）、`symbol-crypto-wasm-node`（ライセンスが無い。R5、2026-12-01の方針のまま）。取り込まれたコードとして、`bitcore-mnemonic`の`lib/pbkdf2.js`（上流の表示は「BSD License」のみで条文が無い。CLIは呼ばない）を、条文が無いまま受け入れる。他に、`symbol-sdk`のtweetnacl-jsの改変版（パブリックドメイン）と、`symbol-crypto-wasm-node`のwasmに含まれるRustのクレート（全体は不明。`curve25519-dalek`はBSD-3-Clause）があり、一覧の`embedded`に記録する。また、CLIが読み込まないブラウザ用のビルド（`symbol-sdk`の`dist/`、`bitcore-lib`の`bitcore-lib.js`）を同梱する複製から取り除く。そのため同梱する複製はnpmの配布物と異なり、そのことと取り除いたものを`THIRD_PARTY_NOTICES.md`とCLIのREADMEに明記する | ユーザー判断（取り除くことの法的なリスクを評価したうえで）。MITは改変と再配布を認め、表示を残すことだけを求めるため、使わないファイルを除いても条件を満たせる。ブラウザ用のビルドには、ソースマップによると103のパッケージ（そのうち51は同梱物に無いもの。版は分からない）と、`symbol-crypto-wasm-node`と同じクレートのブラウザ版が埋め込まれていて、同梱すると表示が不完全なまま再配布することになる。2026-12-01の「SDKにできるだけ手を入れない」は、実行するコードを差し替えないことの意味で、実行されないファイルの除去はこれに反しない。取り除く前に、npmの配布物と同一であること（`integrity`）を照合する |
+| 2026-12-06 | CLIは、`symbol-sdk`のEd25519（鍵の導出・署名・検証）を、既定のWebAssembly版（`symbol-crypto-wasm-node` 0.1.1。`curve25519-dalek` 3.2.0を含み、RUSTSEC-2024-0344の範囲）ではなく、`symbol-sdk`のJavaScriptの実装（tweetnacl-jsの改変版）で行う。`client/ed25519Backend.ts`が`SYMBOL_SDK_NO_WASM`を設定し、`cli.ts`が最初に読み込む（[TODO-080](../../todo/archive/2026-12.md)） | ユーザー判断（TODO-080の案(2)）。`symbol-sdk`の上流の活動が少なく、WebAssembly版の再公開による解決は見込みにくい。JavaScriptの実装は、秘密の値を扱う算術（体の演算・スカラー倍・`cswap`・`modL`）がtweetnacl-js 1.0.3と同一で、ハッシュ関数だけを差し替えている（@noble/hashesのSHA-512）。RFC 8032のテストベクトル、`node:crypto`（OpenSSL）とWebAssembly版との鍵・署名の一致と、有効な署名の検証（無作為の240件）、標準形でないSの拒否をテストで確かめる。ただし検証は一致しない: JavaScriptの実装は、WebAssembly版とSymbolのノードが拒否する、位数の小さい公開鍵（単位元なら、R = 単位元・S = 0が任意のメッセージで通る）とS = 0を受け入れる（qa-critic・security-criticが指摘）。そこでCLIの検証はすべて`client/signatureCheck.ts`を通し、公開鍵が素数位数の部分群の単位元でない点の標準形の符号化であることとS ≠ 0を先に確かめる。JavaScriptでは実行時間が一定であることを言語が保証しないが、tweetnaclは秘密の値で分岐しない設計で、既知の問題は無い。署名は1回約1.6ms（WebAssembly版は約0.05ms）で、CLIの使い方では問題にならない。WebAssembly版は`symbol-sdk`が静的に読み込むため、同梱からは外せない（R5・TODO-068の(6)は変わらない） |
 
 ## 6. リスク・課題一覧
 
@@ -210,3 +211,4 @@ MVP段階。SYMBOL**テストネット**を既定の接続先とするREST API�
 | 0.39.0 | 2026-11-29 | 2章の体制にIssueの仕分け担当（`issue-triager`）を追加し、決定ログにIssueへの対応の体制を記録 |
 | 0.40.0 | 2026-12-01 | 決定ログ: R5について上流へのPR（#2274）と、回答が無い場合に`symbol-crypto-wasm-node`を同梱しない方針を記録。R5の対応を更新 |
 | 0.41.0 | 2026-12-06 | 決定ログ: CLIの単独パッケージの同梱物のライセンスの一覧・許可リスト・例外と、ブラウザ用のビルドを同梱する複製から取り除くこと（TODO-068の(1)〜(5)）を記録。R5の対応方針に、`symbol-sdk`の`dist/`のwasmの除去を追記 |
+| 0.42.0 | 2026-12-06 | 決定ログ: CLIのEd25519を`symbol-sdk`のJavaScriptの実装に切り替える判断（TODO-080）を記録 |

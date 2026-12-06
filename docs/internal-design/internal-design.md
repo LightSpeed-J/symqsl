@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.26.0 |
+| バージョン | 0.27.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -60,6 +60,8 @@ src/
 
 client/
   facade.ts             ネットワーク（testnet／mainnet）ごとのSymbolFacadeの取得（既定はtestnet）
+  ed25519Backend.ts     `cli.ts`が最初に読み込むモジュール（`facade.ts`・`signatureCheck.ts`も読み込むため、`cli.ts`以外の入口でも効く）。`SYMBOL_SDK_NO_WASM`を設定し、`symbol-sdk`の鍵の導出・署名・検証を、WebAssembly版（`curve25519-dalek` 3.2.0を含む。RUSTSEC-2024-0344）ではなくJavaScriptの実装（tweetnacl-jsの改変版）で行わせる（TODO-080）。`ed25519Backend.test.ts`が、RFC 8032のテストベクトルと、`node:crypto`・WebAssembly版との鍵・署名の一致を確かめる
+  signatureCheck.ts     CLIが行う署名の検証（`verifyTransactionSignature`・`verifySignature`）。JavaScriptの実装の検証は、WebAssembly版とSymbolのノードが拒否する入力（位数の小さい公開鍵・位数の小さい成分を含む公開鍵・標準形でない公開鍵の符号化・S = 0）を受け入れる（単位元を公開鍵とすると、R = 単位元・S = 0が任意のメッセージで検証を通る）。これらを先に拒否してからsymbol-sdkの検証を呼ぶ（TODO-080、リスクR9）。公開の値だけを扱うので、点の演算はBigIntによる素朴な実装で、実行時間の一定は求めない。`qslCard.ts`・`attestationVerify.ts`・`attestationBuilder.ts`の検証はすべてこれを通す
   transactionBuilder.ts   トランザクションの構築・署名（旧 src/symbol/transactionBuilder.ts）
   qslCard.ts              QSLカードのアグリゲートの唯一の形（createQslAggregate）と承認前の検証（verifyPendingQslCard）。署名・鍵の読み込みを行わない（TODO-066。§4）
   adif.ts                 QslCardData ⇔ ADIF形式の相互変換（純粋関数）
@@ -292,6 +294,7 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - **ツール**: `client/mcp/`の各ツールは、入力をzodのスキーマで検証し、ネットワークを確かめ（呼ぶたびに`getNetworkParams`と`assertServerNetwork`。応答は60秒まで使い回す。ネットワークは`testnet`に固定）、`client/commands/`の関数を呼んで、その値を`structuredContent`と`content`に整形するだけにする。検証の処理を`client/mcp/`に持たない。すべての文字列を`displaySafeLine`で無害化し、切った値には印を付ける（`export_adif`のADIFの記録だけは`displaySafe`とし、改行と長さの制限を適用しない）。`structuredContent`の最初の項目を`verdict`とする。`content`は固定の形式の判定の行で始め、`issuerSupplied`・`serverReported`は応答ごとに乱数で作る区切りの間にJSONで書く。1回の呼び出しで送るAPIの要求の数に上限を設ける（`lookup_callsign`の証明の問い合わせ等）。
 - **標準出力の保護**: MCPのモードでは標準出力をプロトコルだけに使う。`client/commands/`の関数が標準出力に書かないことと、`mcp`の実行中に標準出力へプロトコル以外が書かれないことを、テストで確かめる。
 - **誤りの防止**: ESLintの`no-restricted-imports`（パターンでの指定）で、`client/mcp/**`・`client/commands/**`から`keyInput`・`httpSignature`・`signedApi`・`transactionBuilder`・`attestationBuilder`と、それらをすべて読み込む`cli`を読み込めないようにし、`symbol-sdk`の`PrivateKey`・`KeyPair`も禁じた（2026-11-26、`eslint.config.js`）。保証ではない（動的な`import()`や間接的な読み込みは検出できない）ため、`client/commands/imports.test.ts`が、`client/commands/`の各モジュールから実行時の読み込み（型だけの読み込みを除く）をたどり、これらに届かないことと、動的な`import()`が無いことを確かめる。MCPの子プロセスについては、実際に読み込まれたモジュールの一覧も、実装の際にテストで確かめる。
+- **Ed25519の実装**: 子プロセスの環境変数は許可したものだけだが、`facade.ts`と`signatureCheck.ts`が`ed25519Backend.ts`を読み込むため、子プロセスでも`symbol-sdk`のJavaScriptの実装と`signatureCheck.ts`の拒否が効き、CLIと同じ検証になる（TODO-080）。
 - **権限**: 子プロセスは、Node.jsの権限モデル（`--permission`）の下で、読み取りをパッケージのディレクトリとテストネット用の手元の記録のファイルのあるフォルダー（`ownerOnlyFile.ts`がフォルダーの権限も確かめるため）に限り、書き込みと子プロセスの起動を禁じて動かす（`symbol-crypto-wasm-node`の`.wasm`が読み込めることを確かめる）。権限モデルはネットワークの通信を制限せず、回避の脆弱性もあったため、できる限りの補助である。
 - **配布**: `@modelcontextprotocol/server`・`@modelcontextprotocol/core`・`zod`（4.6.6以降）を、リポジトリのルートでは開発用の依存、`packaging/cli/package.json`では版を固定した依存と`bundleDependencies`に加える。`scripts/build-cli-package.mjs`では、直接の依存の版の一致の検査をすべての直接の依存に広げ、同梱物の一覧（`packaging/cli/third-party/inventory.json`、TODO-068）にMCPのSDKとその依存を加え、`files`とファイル一覧の検査に`client/commands/`・`client/mcp/`・入口のモジュールの出力と`THIRD_PARTY_NOTICES.md`を加え、MCPの2つのパッケージのLICENSEがあることと新たな`NOTICE`のファイルが無いことを確かめる。`@modelcontextprotocol/server`に取り込まれた第三者のコードは、ソースマップから取り出した一覧をリポジトリの一覧と照合し、脆弱性を確かめ、`THIRD_PARTY_NOTICES`に含める（TODO-068）。
 
@@ -367,6 +370,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 - 読み取りのコマンドの出力の固定（TODO-066、D8の(3)、2026-11-26）: `client/cli.readCommands.test.ts`は、`get`・`pending`・`outbox`・`lookup`・`attest check`を、本物のCLI（`tsx client/cli.ts`）の子プロセスとして、テストの中で立てた偽のsymqsl API（`127.0.0.1`。パスとクエリーが完全に一致するGETにだけ答え、受けた要求を記録する）に対して実行し、標準出力・標準エラー出力・終了コードをスナップショット（`client/__snapshots__/`）で固定する（33件）。対象は、5つのコマンドのそれぞれがサーバーのネットワークの違いで何も読まずに止まること、`get`（承認済み、厳密な確認の失敗〔信頼する証明者がいても証明を判定せず、証明の問い合わせもしない〕、サーバーの`data`と`messageHex`の不一致、交信の時刻・同じ基本のコールサインの注意、確定の時点での証明の判定、問い合わせの失敗・使える確定の時刻が無い・基本のコールサインを取り出せない場合の未検証、保存した送信のファイルの注意、カードのネットワークの違いと欠落、承認待ちの期限、ADIFへの書き出し〔証明の判定・BANDと周波数の警告・厳密な確認の失敗での拒否〕、引数の誤り）、`pending`（偽装したカード、厳密な規則に反するカード、自局が発行したカードを黙って除くこと、不完全な一覧、制御文字・双方向の書式文字のエスケープ、空の一覧）、`outbox`（各状態、次に確かめる時刻、`--prune`とサーバーが偽りうる旨の注意）、`lookup`（再検査を通らない自己申告と不完全な一覧）、`attest check`（信頼する証明者が無い場合、証明済み・取り消し済み・確かめられない場合、不完全な一覧と自己申告が無い場合）である。作るたびに変わる値（署名したトランザクションのハッシュ・期限、確定の時刻、交信の時刻、メッセージ、一時ディレクトリ、サーバーのポート）は、名前付きの記号に置き換えてから比べる。CLIが起動できなかった場合（読み込みの失敗）は、スナップショットにせず失敗させる。処理と表示の分離（§6.11）の間はスナップショットを作り直さず（`vitest -u`を使わない）、このテストが変わらないことで、利用者に見えるものが変わっていないことを確かめる。
 - 版番号（TODO-069、2026-11-29）: `client/version.test.ts`は、リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであること、CLI（`tsx client/cli.ts`の子プロセス）の`--version`がその版を`symqsl <版>`の形で表示すること、`--version`に他の引数が付くとき、およびコマンドの後に`--version`が付くとき（`outbox --version`等）にエラーになることを確かめる。CIは、インストールした単独パッケージの`--version`も確かめる（技術者向けの文書§2.4）。
+- Ed25519の実装（TODO-080、2026-12-06）: `client/ed25519Backend.test.ts`は、`symbol-sdk`のJavaScriptの実装をRFC 8032のテストベクトルと、`node:crypto`・WebAssembly版との鍵・署名の一致（無作為の240件）で確かめ、新しいプロセスで実装の選択（`ed25519Backend.ts`・`facade.ts`・`signatureCheck.ts`のどれを読み込んでもJavaScriptの実装になり、どれも読み込まなければWebAssembly版になること）と、`cli.ts`の最初のimportを確かめる。`client/signatureCheck.test.ts`は、位数の小さい8点・位数の小さい成分を含む公開鍵・標準形でない符号化の拒否と、JavaScriptの実装だけなら通る偽の署名（WebAssembly版は拒否する）を`verifySignature`・`verifyTransactionSignature`が拒否することを確かめる
 - MCPサーバーのモード（予定、TODO-066、§6.11）のテスト:MCPのモードについては、名前による起動の拒否と値による警告、子プロセスの環境変数が許可したものだけであること、ツールの入力に鍵・URL・ネットワークが無いこと、テストネット以外のサーバーでのエラー、結果の区分と、判定の理由・`notes`に信頼できない値が入らないこと、すべての文字列の無害化、標準出力にプロトコル以外を書かないこと、MCPのプロセスに鍵の読み込み・署名のモジュールが読み込まれないこと、`create`等の経路でSDKを読み込まないことを確かめる。
 
 ## 10. 既知の技術的注意点（`symbol-sdk` v3 固有）
@@ -393,6 +397,7 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 - `scripts/**/*.mjs`（Nodeのビルド用スクリプト）はコア規則と`process`・`URL`のグローバル変数の定義だけを適用する。生成物の`dist-cli/`はESLint・Prettierの対象外である。
 - 閲覧用のWebページ（`web/**/*.js`）は素のJavaScriptで、型検査の対象外である。ESLintはコア規則（`js.configs.recommended`）とブラウザのグローバル変数の定義だけを適用し、`typescript-eslint`の型情報を使った規則（Promiseの誤用等）は適用されない。Prettierの対象には含まれる。重複する表示ロジックは`client/webDisplay.test.ts`で補う。
 - `client/`・`src/`では、`symbol-sdk`の`Bip32`のインポートをESLintの`no-restricted-imports`で禁止している（`Bip32`はパッケージのルートからだけ公開されている。動的な`import()`はこの規則では検出できない）。`Bip32`（ニーモニック・HD鍵）は、脆弱性の報告がある`bitcore-lib`系（固定版の`bn.js`、修正版の無い`elliptic`）の上で動くため、使わないことを前提にそのリスクを受け入れている（[TODO-046](../../todo/TODO.md)）。
+- `client/`・`src/`では、`symbol-sdk/symbol`の`Verifier`のインポート（ESLintの`no-restricted-imports`）と、`verifyTransaction`というプロパティの使用（`no-restricted-properties`）を禁止している。`symbol-sdk`のJavaScriptのEd25519の検証は位数の小さい公開鍵に対する偽の署名を通すため、署名の検証は`client/signatureCheck.ts`を通す（TODO-080）。例外は`signatureCheck.ts`とそのテストだけ。動的な読み込みや別名を介した参照は検出できない
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
 
 ### 11.2 `typescript-eslint`とTypeScript 7系の非互換について
@@ -448,3 +453,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.25.1 | 2026-11-27 | 2026-11-27の公開前点検の指摘: `client/`が借用する`src/`のファイルを6つに訂正（`directory/attestation.ts`）。§1に`src/envParsers.ts`・`client/consent.ts`・`client/signingAccount.ts`を追加し、`routes/callsigns.ts`が証明・取り消しも扱うこと、`commands/`はMCPのモードが予定であることを明記。§4: `GET /callsigns/attestations`の180秒の時間制限と、`create`が署名の前に`qsoDateTimeUtc`の実在するUTCの日時の形を確かめること（`assertQsoDateTimeIsUtc`）を追記。§5: ADIFの`QSO_DATE`・`TIME_ON`の形の拒否を追記。§6.5: サーバーのネットワークを確かめるコマンドに`outbox`・`attest`を追加。§9: `pending`の自局発行の除外は`client/cli.readCommands.test.ts`で確かめていると訂正。§5: エクスポートが秒の無い`qsoDateTimeUtc`をHHMMの`TIME_ON`にすることを追記 |
 | 0.25.2 | 2026-11-29 | 版番号を1つにしたこと（TODO-069）を反映。§1の`cli.ts`に`--version`、`client/version.test.ts`、`build-cli-package.mjs`の版の一致の検査を追記。§9に`client/version.test.ts`を追加（`qa-critic`の指摘で、コマンドの後の`--version`の拒否も記載） |
 | 0.26.0 | 2026-12-06 | §1: `packaging/cli/third-party/`（同梱物の一覧とライセンスの文面）と、`build-cli-package.mjs`の同梱物の照合・ブラウザ用のビルドの除去・`THIRD_PARTY_NOTICES.md`の作成を追記。§6.11の`build-cli-package.mjs`の変更を、名前の許可リストから同梱物の一覧に合わせた（TODO-068） |
+| 0.27.0 | 2026-12-06 | §1に`client/ed25519Backend.ts`（`symbol-sdk`のEd25519をJavaScriptの実装に切り替える）と`client/signatureCheck.ts`（JavaScriptの実装の検証が受け入れる位数の小さい公開鍵・S = 0を拒否する）を追加。§6.11に子プロセスのEd25519の実装、§9に2つのテスト、§11.1に`Verifier`・`verifyTransaction`の使用の禁止を追記（TODO-080） |

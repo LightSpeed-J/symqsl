@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.30.0 |
+| バージョン | 0.31.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -103,6 +103,7 @@
 | 2026-12-06 | GitHub Actionsの更新（TODO-065、Node.js 20の非推奨への対応）: `ci.yml`・`release-cli.yml`の`actions/checkout` v7.0.1・`actions/setup-node` v7.2.0・`actions/upload-artifact` v7.0.2・`actions/download-artifact` v8.0.2（コミットのSHAで固定）、`release-cli.yml`の2つのジョブの`package-manager-cache: false` | 1 | 合格（Critical/High無し） | なし | 4つのSHAが公式のリポジトリのタグの指すコミットで、既定のブランチに含まれることを確認。破壊的な変更（checkoutの認証情報の保存先、setup-nodeの自動キャッシュと`NODE_AUTH_TOKEN`の廃止、upload/download-artifactの展開先とダイジェストの検査）は、どちらのワークフローも弱めない。Low 2件: (1) setup-node v7.2.0は公開から4日で、様子見の期間を置いていない（差分は確認済みで不審な点無し）。(2) 信頼された公開（OIDC）の経路はコードを読んで確かめただけで、最初の`cli-v*`のリリース（TODO-052）が端から端までの確認になる（失敗しても何も公開されない）。範囲外: Actionsの更新を知らせる設定（Dependabotの`github-actions`）が無い |
 | 2026-12-06 | DependabotのPR #2・#3と同じ更新（開発用の依存のみ）: `cross-spawn` 7.0.6→7.1.2（GHSA-ghv9-86vm-4v8m〔Critical〕・GHSA-m6qr-m48x-3xhh・GHSA-w3gc-668g-rf8f〔High〕、Windowsでのコマンド・引数の注入）、`minimatch` 11.0.9→11.0.10（GHSA-3924-r96c-gp9w〔Low〕）。`npm update --ignore-scripts`で手元で作り、PRの差分と一致することを確認 | 1 | 合格（Critical/High無し） | なし | 取得元がregistry.npmjs.org、`integrity`がレジストリと一致、公開者は前の版と同じ、インストールスクリプト・新しい依存は無い。公開された版の中身を比べ、変更は勧告の修正に対応するものだけ（ネットワーク・難読化・バイナリ無し）。どちらも`"dev": true`で、CLIのパッケージにもサーバーの実行時にも入らない。Linux・macOSでは`cross-spawn`の振る舞いは変わらない。Low 1件: 新しい版は公開から約1週間で、`cross-spawn` 7.1.2には来歴の証明が無い（中身を確認済み。更新を待つ期間の設定はTODO-073の(1)で検討中） |
 | 2026-12-06 | CLIの単独パッケージの組み立ての変更（TODO-068の(1)〜(5)）: `scripts/build-cli-package.mjs`の同梱物の一覧との照合、同梱するパッケージからのファイルの除去（`symbol-sdk`の`dist/`、`bitcore-lib.js`）、`THIRD_PARTY_NOTICES.md`の作成、`packaging/cli/third-party/` | 1 | 合格（Critical/High無し） | なし | 除去は`npm ci`による`integrity`の照合の後で、実行時に読み込まれないことを確認（`symbol-sdk`の`exports`は`src/`だけ、`bitcore-lib`の入口は`index.js`）。新しいコードは外部のコマンドもネットワークも使わない。Low 3件: (1) 既定のEd25519の署名の実装（`symbol-crypto-wasm-node`のwasm）に`curve25519-dalek` 3.2.0（RUSTSEC-2024-0344）が含まれ、`npm audit`に見えない。文書の「網羅した」という書き方が誤り → 文書を訂正し、TODO-080で追跡（対応の時期はユーザーの判断）。(2) 一覧の文面の読み込み先のパスを検査していない → `removed`と同じ規則で全パスを検査。(3) `.`のパス・名前の不一致・遅延して読み込まれるファイルの除去 → 前の2つは修正、最後はスモークテストに署名を加える提案で未対応（今回の2つは読み込まれないことを確認済み） |
+| 2026-12-06 | CLIのEd25519の実装の切り替え（TODO-080）: `client/ed25519Backend.ts`（`SYMBOL_SDK_NO_WASM`）、`client/signatureCheck.ts`（位数の小さい公開鍵・S = 0の拒否）、CLIの検証5か所、`eslint.config.js`、テスト | 2 | 合格（Critical/High無し） | なし（第1ラウンドのMedium: JavaScriptの実装の検証が位数の小さい公開鍵に対する偽の署名を通す→`signatureCheck.ts`で解消。Low 2件も解消） | 第2ラウンドのLow 2件: 直接の検証を防ぐ仕組みが無い→ESLintで禁止して解消。大量の一覧による遅延→TODO-081（npmへの公開の前にユーザーが判断） |
 
 ## 9. 変更履歴
 
@@ -138,3 +139,4 @@
 | 0.28.0 | 2026-12-06 | TODO-065（GitHub Actionsの更新）の`security-critic`レビュー（1ラウンド、Critical/High無し、合格）の結果を§8に記録。§9の表の末尾に誤って残っていた2026-11-27の記録の行を§8の日付順の位置に移した |
 | 0.29.0 | 2026-12-06 | DependabotのPR #2・#3と同じ更新（`cross-spawn`・`minimatch`、開発用の依存）の`security-critic`レビュー（1ラウンド、合格）の結果を§8に記録 |
 | 0.30.0 | 2026-12-06 | TODO-068の(1)〜(5)の`security-critic`レビュー（1ラウンド、合格）の結果を§8に記録 |
+| 0.31.0 | 2026-12-06 | TODO-080の`security-critic`レビュー（2ラウンド、合格）の結果を§8に記録 |

@@ -21,6 +21,10 @@ To be released as 0.1.0, the first public version of the repository. It has not 
 - **Third-party notices:** the standalone CLI package includes `THIRD_PARTY_NOTICES.md` with the license of each bundled dependency (one, `symbol-crypto-wasm-node`, declares none), and its build refuses a dependency tree or license that has not been reviewed. The bundled copies of `symbol-sdk` and `bitcore-lib` leave out their browser builds, which the CLI never loads.
 - **Documents:** requirements, architecture, API specification, internal design, technical guide, user guide and a verification procedure for award managers, in Japanese (the source of truth) with English translations of the user-facing ones.
 
+### Security
+
+- The CLI derives keys, signs and verifies with `symbol-sdk`'s JavaScript Ed25519 implementation, not its default WebAssembly build: that build (`symbol-crypto-wasm-node` 0.1.1) contains `curve25519-dalek` 3.2.0, which is affected by RUSTSEC-2024-0344 and has not been republished upstream. Keys and signatures are unchanged (checked against the RFC 8032 vectors, `node:crypto` and the WebAssembly build). Because the JavaScript verify alone accepts signatures made against small-order public keys, which the WebAssembly build and the Symbol node refuse, every signature the CLI checks (pending cards, attestations) now also has its public key and S checked first.
+
 ### Known limitations
 
 - Testnet is the default. Mainnet works only when chosen explicitly, spends real XYM and is experimental until the mainnet check (TODO-050) is done.

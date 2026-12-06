@@ -16,6 +16,11 @@ const NO_BIP32 = {
   importNames: ['Bip32'],
   message: 'Bip32 runs on unpatched bitcore-lib dependencies; see TODO-046 before using it.',
 };
+// With symbol-sdk's JavaScript Ed25519 (TODO-080), its Verifier and SymbolFacade.verifyTransaction accept
+// "signatures" against small-order public keys that nobody made: verify through client/signatureCheck.ts.
+const VERIFY_MESSAGE =
+  'Verify signatures with client/signatureCheck.ts, which refuses small-order public keys (TODO-080).';
+const NO_VERIFIER = { name: 'symbol-sdk/symbol', importNames: ['Verifier'], message: VERIFY_MESSAGE };
 
 export default tseslint.config(
   { ignores: ['dist/**', 'dist-cli/**', 'node_modules/**'] },
@@ -47,7 +52,7 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_BIP32],
+          paths: [NO_BIP32, NO_VERIFIER],
         },
       ],
     },
@@ -64,6 +69,7 @@ export default tseslint.config(
         {
           paths: [
             NO_BIP32,
+            NO_VERIFIER,
             {
               name: 'symbol-sdk',
               importNames: ['PrivateKey'],
@@ -92,6 +98,20 @@ export default tseslint.config(
           ],
         },
       ],
+    },
+  },
+  {
+    files: ['client/**/*.ts', 'src/**/*.ts'],
+    rules: {
+      'no-restricted-properties': ['error', { property: 'verifyTransaction', message: VERIFY_MESSAGE }],
+    },
+  },
+  {
+    // The one place that may call symbol-sdk's verify, and its test, which shows what that accepts on its own.
+    files: ['client/signatureCheck.ts', 'client/signatureCheck.test.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [NO_BIP32] }],
+      'no-restricted-properties': 'off',
     },
   },
   {
