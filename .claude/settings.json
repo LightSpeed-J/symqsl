@@ -1,5 +1,13 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(npm run typecheck:client)",
+      "Bash(npm run lint)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run format:check)",
+      "Bash(npx prettier --check *)",
+      "Bash(gh run watch *)"
+    ],
     "deny": [
       "Read(~/.ssh/**)",
       "Read(~/.gnupg/**)",
