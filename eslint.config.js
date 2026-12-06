@@ -103,7 +103,11 @@ export default tseslint.config(
   {
     files: ['client/**/*.ts', 'src/**/*.ts'],
     rules: {
-      'no-restricted-properties': ['error', { property: 'verifyTransaction', message: VERIFY_MESSAGE }],
+      'no-restricted-properties': [
+        'error',
+        { property: 'verifyTransaction', message: VERIFY_MESSAGE },
+        { object: 'SymbolFacade', property: 'Verifier', message: VERIFY_MESSAGE },
+      ],
     },
   },
   {

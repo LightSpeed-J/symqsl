@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.27.0 |
+| バージョン | 0.27.1 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -397,7 +397,7 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 - `scripts/**/*.mjs`（Nodeのビルド用スクリプト）はコア規則と`process`・`URL`のグローバル変数の定義だけを適用する。生成物の`dist-cli/`はESLint・Prettierの対象外である。
 - 閲覧用のWebページ（`web/**/*.js`）は素のJavaScriptで、型検査の対象外である。ESLintはコア規則（`js.configs.recommended`）とブラウザのグローバル変数の定義だけを適用し、`typescript-eslint`の型情報を使った規則（Promiseの誤用等）は適用されない。Prettierの対象には含まれる。重複する表示ロジックは`client/webDisplay.test.ts`で補う。
 - `client/`・`src/`では、`symbol-sdk`の`Bip32`のインポートをESLintの`no-restricted-imports`で禁止している（`Bip32`はパッケージのルートからだけ公開されている。動的な`import()`はこの規則では検出できない）。`Bip32`（ニーモニック・HD鍵）は、脆弱性の報告がある`bitcore-lib`系（固定版の`bn.js`、修正版の無い`elliptic`）の上で動くため、使わないことを前提にそのリスクを受け入れている（[TODO-046](../../todo/TODO.md)）。
-- `client/`・`src/`では、`symbol-sdk/symbol`の`Verifier`のインポート（ESLintの`no-restricted-imports`）と、`verifyTransaction`というプロパティの使用（`no-restricted-properties`）を禁止している。`symbol-sdk`のJavaScriptのEd25519の検証は位数の小さい公開鍵に対する偽の署名を通すため、署名の検証は`client/signatureCheck.ts`を通す（TODO-080）。例外は`signatureCheck.ts`とそのテストだけ。動的な読み込みや別名を介した参照は検出できない
+- `client/`・`src/`では、`symbol-sdk/symbol`の`Verifier`のインポート（ESLintの`no-restricted-imports`）と、`verifyTransaction`というプロパティ・`SymbolFacade.Verifier`の使用（`no-restricted-properties`）を禁止している。`symbol-sdk`のJavaScriptのEd25519の検証は位数の小さい公開鍵に対する偽の署名を通すため、署名の検証は`client/signatureCheck.ts`を通す（TODO-080）。例外は`signatureCheck.ts`とそのテストだけ。動的な読み込みや別名を介した参照は検出できない
 - コマンド: `npm run lint` / `npm run lint:fix` / `npm run format` / `npm run format:check`。
 
 ### 11.2 `typescript-eslint`とTypeScript 7系の非互換について
@@ -454,3 +454,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.25.2 | 2026-11-29 | 版番号を1つにしたこと（TODO-069）を反映。§1の`cli.ts`に`--version`、`client/version.test.ts`、`build-cli-package.mjs`の版の一致の検査を追記。§9に`client/version.test.ts`を追加（`qa-critic`の指摘で、コマンドの後の`--version`の拒否も記載） |
 | 0.26.0 | 2026-12-06 | §1: `packaging/cli/third-party/`（同梱物の一覧とライセンスの文面）と、`build-cli-package.mjs`の同梱物の照合・ブラウザ用のビルドの除去・`THIRD_PARTY_NOTICES.md`の作成を追記。§6.11の`build-cli-package.mjs`の変更を、名前の許可リストから同梱物の一覧に合わせた（TODO-068） |
 | 0.27.0 | 2026-12-06 | §1に`client/ed25519Backend.ts`（`symbol-sdk`のEd25519をJavaScriptの実装に切り替える）と`client/signatureCheck.ts`（JavaScriptの実装の検証が受け入れる位数の小さい公開鍵・S = 0を拒否する）を追加。§6.11に子プロセスのEd25519の実装、§9に2つのテスト、§11.1に`Verifier`・`verifyTransaction`の使用の禁止を追記（TODO-080） |
+| 0.27.1 | 2026-12-06 | §11.1: ESLintの禁止の対象に`SymbolFacade.Verifier`を追加（TODO-080） |

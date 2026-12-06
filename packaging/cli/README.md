@@ -58,7 +58,9 @@ limits and safety notes.
 
 `npm audit` reports advisories for `bn.js` and `elliptic`, reached through `symbol-sdk`'s mnemonic/HD-wallet code. The
 CLI never calls that code (it is banned in the project's lint rules), so the affected functions do not run; the project
-tracks this as TODO-046 and re-checks it with every `symbol-sdk` update.
+tracks this as TODO-046 and re-checks it with every `symbol-sdk` update. Likewise, the bundled `symbol-crypto-wasm-node`
+(WebAssembly) contains `curve25519-dalek` 3.2.0, affected by RUSTSEC-2024-0344, which `npm audit` cannot see. The
+CLI loads it but never calls it: it signs and verifies with `symbol-sdk`'s JavaScript Ed25519 instead.
 
 License: the MIT license in `LICENSE` covers symqsl's own code. The bundled dependencies are each under their own
 license; `THIRD_PARTY_NOTICES.md` lists them with their license texts. To keep out code the CLI never loads, the
