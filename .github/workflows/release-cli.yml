@@ -26,13 +26,15 @@ jobs:
     outputs:
       sha512: ${{ steps.hash.outputs.sha512 }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          # No cache restore in a release job (setup-node v5+ caches automatically in some setups).
+          package-manager-cache: false
       # Only what the build needs: lint and the test suite already passed for this commit on main
       # (ci.yml; --release refuses a commit not on main), and running them here would only give more
       # dev tools a chance to tamper with the tarball before it is hashed.
@@ -49,7 +51,7 @@ jobs:
           npx --no-install symqsl 2>&1 | grep -q "symqsl create"
       - id: hash
         run: echo "sha512=$(/usr/bin/sha512sum dist-cli/symqsl-*.tgz | /usr/bin/cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-tarball
           path: dist-cli/symqsl-*.tgz
@@ -64,11 +66,12 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cli-tarball
       # The hash arrives through env, never pasted into the script text (a build-side value like
