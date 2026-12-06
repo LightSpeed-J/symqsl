@@ -16,7 +16,10 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:versioning": "node scripts/check-versioning.mjs",
+    "doc:bump": "node scripts/doc-bump.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs"
   },
   "keywords": [],
   "author": "KINOSHITA, Keiji / JS1SPJ",

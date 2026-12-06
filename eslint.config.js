@@ -129,7 +129,7 @@ export default tseslint.config(
   {
     // Node build scripts (plain ES modules, e.g. the CLI packaging script).
     files: ['scripts/**/*.mjs'],
-    languageOptions: { sourceType: 'module', globals: { process: 'readonly', URL: 'readonly' } },
+    languageOptions: { sourceType: 'module', globals: { console: 'readonly', process: 'readonly', URL: 'readonly' } },
   },
   eslintConfigPrettier,
 );

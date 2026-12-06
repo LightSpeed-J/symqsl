@@ -30,11 +30,14 @@ npm run lint              # eslint . (type-aware; see docs/internal-design/inter
 npm run lint:fix          # eslint . --fix
 npm run format            # prettier --write . (source code only, not docs/*.md)
 npm run format:check      # prettier --check .
+npm run check:versioning  # versions/history of docs, translations, todo/ (see "Versions and history")
+npm run doc:bump -- <file> <patch|minor|major> "<summary>"   # raise a document's version
+npm run hooks:install     # once per clone, on main: pre-commit hook (copied into .git/) runs check:versioning
 ```
 
 `.env` (copy from `.env.example`) configures `SYMBOL_NODE_URL`, `PORT`, `HOST` (default `127.0.0.1`, TODO-061; the Docker image sets `0.0.0.0`, so don't put `HOST` in an env file passed to the container), `HASH_LOCK_AMOUNT_XYM`, `HASH_LOCK_DURATION_BLOCKS` (plus the auth and rate-limit settings listed in `docs/technical-guide/technical-guide.md` §2.3). Node.js >= 22.13 is required (`engines` in `package.json`: `node:sqlite` unflagged); CI and development use 26. `src/config.ts` skips `.env` under vitest (TODO-056), so a local `AUTH_MODE=required` no longer breaks `npm test`; its value parsers live in `src/envParsers.ts`.
 
-`.github/workflows/ci.yml` runs `typecheck`, `typecheck:client`, `lint`, `format:check`, `test`, and `build` automatically on every push to `main` and every PR (its actions are pinned to commit SHAs, like `release-cli.yml`'s) — this doesn't replace running them yourself before committing, but is the mechanical backstop `sustainability-critic` flagged as missing (TODO-017).
+`.github/workflows/ci.yml` runs `typecheck`, `typecheck:client`, `lint`, `format:check`, `test`, `check:versioning` (against the previous commit), and `build` automatically on every push to `main` and every PR (its actions are pinned to commit SHAs, like `release-cli.yml`'s) — this doesn't replace running them yourself before committing, but is the mechanical backstop `sustainability-critic` flagged as missing (TODO-017).
 
 ## Coding style
 
@@ -105,6 +108,10 @@ The five signed POSTs carry RFC 9421-subset signatures (`Content-Digest`/`Signat
 - The per-source budget (`SIGNED_REQUESTS_PER_IP_PER_MINUTE`) is charged first, before any digest or signature work; the per-signer budget (`RATE_LIMIT_FREE_PER_MINUTE`) only after verification.
 - `AUTH_MODE`: `observation` (default; failures are only logged, which keeps `npm test` and local development working) or `required`, which needs `PUBLIC_AUTHORITY` at startup — the request's own `Host` is controlled by whoever relays it (TODO-029). Use `required` before exposing a deployment beyond localhost.
 - The account registry (`src/auth/accountRegistry.ts`, `node:sqlite`) confirms a signature over `registrationChallengeMessage({ challengeId, nonce })`, never over the bare nonce.
+
+## Versions and history
+
+Versioned documents (`| バージョン |` header), their English translations and `todo/` are checked mechanically (TODO-082): `npm run check:versioning` (also in CI against the previous commit, and in a pre-commit hook against what is pushed (the upstream, else `HEAD`; so amending an unpushed commit works), installed with `npm run hooks:install`). The hook and the check scripts it runs are copies under `.git/`, so no branch can change them — never point `core.hooksPath` at a tracked directory (a checked-out branch could then run its own hooks); re-run `hooks:install` on `main` after the check scripts change or Node.js is upgraded. Raise a document's version only with `npm run doc:bump -- <file> <patch|minor|major> "<summary>"` (header, 最終更新日 and history row together; one bump per document per commit is enough, amend the summary of that uncommitted row if the change grows). Committed history rows and archived todo rows are append-only — never rewrite them; record a correction as a new row. Never commit with `--no-verify` to get past the hook: fix what it reports.
 
 ## Quality assurance loop
 

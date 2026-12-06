@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.28.0 |
+| バージョン | 0.29.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -106,6 +106,10 @@ packaging/cli/          CLIクライアントの単独パッケージ（npmパ�
 scripts/
   build-cli-package.mjs  `npm run build:cli`の本体。リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめ（版番号は1つ。TODO-069）、`client/tsconfig.build.json`でビルドし、`packaging/cli/`の2ファイルと`LICENSE`を加え、リポジトリの`package-lock.json`から`npm-shrinkwrap.json`を作って依存一式を同梱し、同梱物を`packaging/cli/third-party/inventory.json`と照合し（版・ライセンスの記載・許可リスト）、CLIが読み込まないブラウザ用のビルドを取り除き、`THIRD_PARTY_NOTICES.md`を作り、ファイル一覧を検証して`dist-cli/`に`npm pack`する（技術者向け文書§2.4）。`--release`は作業ツリーの汚れ、タグ・版の食い違い、`main`に無いコミット、`CHANGELOG.md`の記載の不足（`changelog.mjs`）を拒否する
   changelog.mjs          `build:cli -- --release`が使う`CHANGELOG.md`の検査。その版の`## [<版>] - YYYY-MM-DD`の節（実在する日付）がちょうど1つと、タグ`cli-v<版>`へのリンクの定義（`releases/tag/`か、それで終わる`compare/`）があること、日付が実行の日の翌日より後でないこと、その節が`[Unreleased]`の公開前の文言（「To be released」等）を残していないことを確かめる（TODO-069。`changelog.test.mjs`）
+  versioning.mjs         版と変更履歴の検査（TODO-082）。版の付いた文書の冒頭の版・最終更新日と最後の履歴の行の一致、履歴の昇順と日付、英訳の「Translated from」と翻訳の履歴、`todo/`（IDの重複、状態と表、並び順、アーカイブ済みのTODOへの節のリンク、完了の一覧とアーカイブの対応）、パッケージの版の一致。基準のコミットとの差分では、中身が変わった文書の版が上がっていること、コミット済みの履歴の行とアーカイブの行が書き換えられていないことを確かめる。`bumpDocument`は版・最終更新日・履歴の行をまとめて更新する（`versioning.test.mjs`）
+  check-versioning.mjs   `npm run check:versioning`。作業ツリー（`--staged`ならgitのインデックス）の追跡対象のファイルに`versioning.mjs`の検査を行う。`--base <コミット>`で差分の検査も行う（CIは直前のコミットかPRの基準と、pre-commitフックは`HEAD`と比べる）。追跡対象のシンボリックリンクは読まない
+  doc-bump.mjs           `npm run doc:bump -- <文書> <patch|minor|major> "<要約>"`。版を上げ、英訳があれば追随が要ることを示す
+  install-hooks.mjs      `npm run hooks:install`（任意、クローンごとに1回）。pre-commitフックと、それが実行する検査のスクリプトを`.git/`に複製して入れる。追跡対象のディレクトリを`core.hooksPath`にすると、checkoutしたブランチが自分のフックを実行させられるため使わない。検査のスクリプトが変わったら`main`で入れ直す
 ```
 
 依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`・`directory/attestation.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
@@ -457,3 +461,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.27.0 | 2026-12-06 | §1に`client/ed25519Backend.ts`（`symbol-sdk`のEd25519をJavaScriptの実装に切り替える）と`client/signatureCheck.ts`（JavaScriptの実装の検証が受け入れる位数の小さい公開鍵・S = 0を拒否する）を追加。§6.11に子プロセスのEd25519の実装、§9に2つのテスト、§11.1に`Verifier`・`verifyTransaction`の使用の禁止を追記（TODO-080） |
 | 0.27.1 | 2026-12-06 | §11.1: ESLintの禁止の対象に`SymbolFacade.Verifier`を追加（TODO-080） |
 | 0.28.0 | 2026-12-06 | §1に`scripts/changelog.mjs`（`--release`の`CHANGELOG.md`の検査、TODO-069）を追加し、`build-cli-package.mjs`の`--release`が拒否するものの記述を補った |
+| 0.29.0 | 2026-12-06 | §1に`scripts/versioning.mjs`・`check-versioning.mjs`・`doc-bump.mjs`・`install-hooks.mjs`（版と変更履歴の機械的な検査とpre-commitフック、TODO-082）を追加 |
