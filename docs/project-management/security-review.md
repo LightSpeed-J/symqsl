@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.28.0 |
+| バージョン | 0.29.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -101,6 +101,7 @@
 | 2026-11-29 | Dependabotの更新のPR #1（eslint 10.10.0→10.16.0、typescript-eslint 8.70.0→8.74.0、minimatch 10.2.6→11.0.9、新規の推移的依存`@isaacs/nonrecursive-glob-match` 1.1.0 等、開発用の依存のみ。GHSA-g3hv-75wg-m249の修正） | 1 | 合格（Critical/High無し） | なし | 変わった18件すべてについて、取得元がregistry.npmjs.org、`integrity`がレジストリと一致、インストールスクリプト無し、ライセンスはMIT・Apache-2.0・ISC・BlueOak-1.0.0（許容的）を確認。開発用だけで、サーバーの実行時の依存・CLIの単独パッケージ・Dockerの実行用ステージには入らない。minimatchは11.0.9の1つだけで、脆弱な版は残らない。elliptic・bn.js（TODO-046）は変わらない。Low 3件: (1) 新規の`@isaacs/nonrecursive-glob-match`は若く、repository欄と来歴（provenance）が無い（minimatchの作者が公開した、依存もスクリプトも無い純粋なコード。受け入れる。次に更新されるときに中身を比べる）、(2) 公開から数日の版がある（受け入れる。Dependabotの`cooldown`は[TODO-073](../../todo/TODO.md)の(1)の`.github/dependabot.yml`で検討する）、(3) minimatchの大きな版上げでESLintの対象の指定が変わりうる → 取り込んだ後に`eslint --print-config client/commands/get.ts`で、鍵・署名のモジュールの`import`を禁じる規則が効いていることを確認した。外部からのPRは受け付けない方針のため、PRはマージせず、メンテナーがコミットをmainに取り込んだ（`git cherry-pick -x`）。取り込んだ後の全チェック（716件のテスト、lint、型検査、ビルド、CLIのパッケージのビルド）は合格 |
 | 2026-11-29 | GitHubのIssueの仕分けの体制（新設の`.claude/agents/issue-triager.md`、`.claude/settings.json`の読み取りの禁止、`CLAUDE.md`の「Issue triage」、プロジェクト管理文書0.39.0、TODO-073）。Issueは誰でも書ける入力で、GitHubへの書き込みとプッシュの権限を持つエージェントへの指示の仕込みの入口になる | 3 | 合格（ラウンド3でCritical/High無し） | なし | ラウンド1: High 2件（(1) 仕分け役がホームディレクトリの認証情報〔`~/.npmrc`・`gh`の認証情報〕や`.env`も読めた → 読めるファイルを`git ls-files`の一覧に限り、`.claude/settings.json`で認証情報等の読み取りを禁じた〔ユーザーの承認〕、(2) 承認した返信をシェルの文字列で投稿すると、Issue由来の`$(…)`が実行されうる → 投稿は`--body-file`だけ）。Medium 4件（報告を通じてIssueの文がメインエージェントに届く、返信の下書きのリンク・`@`・HTML・コマンド、非表示・編集では秘密が消えない・`security`のラベル、メインエージェントの手順が無い）・Low 2件を反映。ラウンド2: Medium 1件（脆弱性のIssueが公開のTODOの行になりうる → 作らない）・Low 3件を反映。ラウンド3: Medium 1件（`gh issue close`が成功時にIssueの題名を表示し、攻撃者の文がメインエージェントに届く → 実行の出力は捨て、終了コードだけを見る）・Low 5件（一覧の書き出しのリダイレクトの明記、シェルの履歴・起動ファイルの読み取りの禁止〔環境変数で渡す秘密鍵が残りうる〕、`.env`の変種、仕分け役の定義のコマンドの`-R`、ラベル名の引用）を反映。ラウンド3の後の修正は再レビューしていない。確かめられなかったこと: 読み取りの禁止がGrep/Globにも効くか、`./`の解釈、100件を超えるコメントの書き出し |
 | 2026-12-06 | GitHub Actionsの更新（TODO-065、Node.js 20の非推奨への対応）: `ci.yml`・`release-cli.yml`の`actions/checkout` v7.0.1・`actions/setup-node` v7.2.0・`actions/upload-artifact` v7.0.2・`actions/download-artifact` v8.0.2（コミットのSHAで固定）、`release-cli.yml`の2つのジョブの`package-manager-cache: false` | 1 | 合格（Critical/High無し） | なし | 4つのSHAが公式のリポジトリのタグの指すコミットで、既定のブランチに含まれることを確認。破壊的な変更（checkoutの認証情報の保存先、setup-nodeの自動キャッシュと`NODE_AUTH_TOKEN`の廃止、upload/download-artifactの展開先とダイジェストの検査）は、どちらのワークフローも弱めない。Low 2件: (1) setup-node v7.2.0は公開から4日で、様子見の期間を置いていない（差分は確認済みで不審な点無し）。(2) 信頼された公開（OIDC）の経路はコードを読んで確かめただけで、最初の`cli-v*`のリリース（TODO-052）が端から端までの確認になる（失敗しても何も公開されない）。範囲外: Actionsの更新を知らせる設定（Dependabotの`github-actions`）が無い |
+| 2026-12-06 | DependabotのPR #2・#3と同じ更新（開発用の依存のみ）: `cross-spawn` 7.0.6→7.1.2（GHSA-ghv9-86vm-4v8m〔Critical〕・GHSA-m6qr-m48x-3xhh・GHSA-w3gc-668g-rf8f〔High〕、Windowsでのコマンド・引数の注入）、`minimatch` 11.0.9→11.0.10（GHSA-3924-r96c-gp9w〔Low〕）。`npm update --ignore-scripts`で手元で作り、PRの差分と一致することを確認 | 1 | 合格（Critical/High無し） | なし | 取得元がregistry.npmjs.org、`integrity`がレジストリと一致、公開者は前の版と同じ、インストールスクリプト・新しい依存は無い。公開された版の中身を比べ、変更は勧告の修正に対応するものだけ（ネットワーク・難読化・バイナリ無し）。どちらも`"dev": true`で、CLIのパッケージにもサーバーの実行時にも入らない。Linux・macOSでは`cross-spawn`の振る舞いは変わらない。Low 1件: 新しい版は公開から約1週間で、`cross-spawn` 7.1.2には来歴の証明が無い（中身を確認済み。更新を待つ期間の設定はTODO-073の(1)で検討中） |
 
 ## 9. 変更履歴
 
@@ -134,3 +135,4 @@
 | 0.26.0 | 2026-11-29 | DependabotのPR #1（開発用の依存の更新）のレビュー（1ラウンド、合格）の結果を§8に記録 |
 | 0.27.0 | 2026-11-29 | Issueの仕分けの体制のレビュー（3ラウンド、High 2件発見・解消、合格）の結果を§8に記録 |
 | 0.28.0 | 2026-12-06 | TODO-065（GitHub Actionsの更新）の`security-critic`レビュー（1ラウンド、Critical/High無し、合格）の結果を§8に記録。§9の表の末尾に誤って残っていた2026-11-27の記録の行を§8の日付順の位置に移した |
+| 0.29.0 | 2026-12-06 | DependabotのPR #2・#3と同じ更新（`cross-spawn`・`minimatch`、開発用の依存）の`security-critic`レビュー（1ラウンド、合格）の結果を§8に記録 |
