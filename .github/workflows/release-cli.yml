@@ -40,8 +40,9 @@ jobs:
       # dev tools a chance to tamper with the tarball before it is hashed.
       - run: npm ci --ignore-scripts
       - run: npm run typecheck:client
-      # --release: refuses a dirty tree, a tag that does not match packaging/cli/package.json, and a
-      # tagged commit that is not on main.
+      # --release: refuses a dirty tree, a tag that does not match packaging/cli/package.json, a
+      # tagged commit that is not on main, and a version without its dated CHANGELOG.md section and
+      # tag link (scripts/changelog.mjs).
       - run: npm run build:cli -- --release
       - name: Smoke-test the packed CLI offline
         run: |

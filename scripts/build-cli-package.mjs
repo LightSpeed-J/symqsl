@@ -5,11 +5,13 @@
 // the result into dist-cli/.
 //
 // `--release` (used by .github/workflows/release-cli.yml) additionally refuses a dirty working tree,
-// a commit that is not on origin/main, and, under GitHub Actions, a tag that does not match the
+// a commit that is not on origin/main, a version without its dated section and tag link in
+// CHANGELOG.md (scripts/changelog.mjs), and, under GitHub Actions, a tag that does not match the
 // package version. Publishing itself is a separate step (docs/technical-guide/technical-guide.md §2.4).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { changelogReleaseProblems } from './changelog.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = `${root}dist-cli`;
@@ -39,6 +41,8 @@ if (release) {
   } catch {
     throw new Error('--release: the commit being released is not on origin/main');
   }
+  const changelogProblems = changelogReleaseProblems(readFileSync(`${root}CHANGELOG.md`, 'utf8'), version);
+  if (changelogProblems.length > 0) throw new Error(`--release: ${changelogProblems.join('; ')}`);
   const tag = process.env.GITHUB_REF_NAME;
   if (tag !== undefined && tag !== `cli-v${version}`) {
     throw new Error(
