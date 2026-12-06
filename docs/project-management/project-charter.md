@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書 |
-| バージョン | 0.43.0 |
+| バージョン | 0.44.0 |
 | 最終更新日 | 2026-12-06 |
 | 対象システム | symqsl |
 
@@ -129,6 +129,7 @@ MVP段階。SYMBOL**テストネット**を既定の接続先とするREST API�
 | 2026-12-06 | CLIの単独パッケージの同梱物のライセンス（[TODO-068](../../todo/TODO.md)の(1)〜(5)）: 同梱物の一覧（`packaging/cli/third-party/inventory.json`）と`THIRD_PARTY_NOTICES.md`を設け、ライセンスの許可リスト（MIT・ISC・BSD-2-Clause・BSD-3-Clause・Apache-2.0・MPL-2.0・BlueOak-1.0.0）を`build:cli`で確かめる。例外は次のとおり。`buffer-compare`（`package.json`にライセンスの記載が無いが、同梱のLICENSEのファイルはMIT）、`unorm`（MITとGPL-2.0の二重ライセンスで、MITを選ぶ）、`symbol-crypto-wasm-node`（ライセンスが無い。R5、2026-12-01の方針のまま）。取り込まれたコードとして、`bitcore-mnemonic`の`lib/pbkdf2.js`（上流の表示は「BSD License」のみで条文が無い。CLIは呼ばない）を、条文が無いまま受け入れる。他に、`symbol-sdk`のtweetnacl-jsの改変版（パブリックドメイン）と、`symbol-crypto-wasm-node`のwasmに含まれるRustのクレート（全体は不明。`curve25519-dalek`はBSD-3-Clause）があり、一覧の`embedded`に記録する。また、CLIが読み込まないブラウザ用のビルド（`symbol-sdk`の`dist/`、`bitcore-lib`の`bitcore-lib.js`）を同梱する複製から取り除く。そのため同梱する複製はnpmの配布物と異なり、そのことと取り除いたものを`THIRD_PARTY_NOTICES.md`とCLIのREADMEに明記する | ユーザー判断（取り除くことの法的なリスクを評価したうえで）。MITは改変と再配布を認め、表示を残すことだけを求めるため、使わないファイルを除いても条件を満たせる。ブラウザ用のビルドには、ソースマップによると103のパッケージ（そのうち51は同梱物に無いもの。版は分からない）と、`symbol-crypto-wasm-node`と同じクレートのブラウザ版が埋め込まれていて、同梱すると表示が不完全なまま再配布することになる。2026-12-01の「SDKにできるだけ手を入れない」は、実行するコードを差し替えないことの意味で、実行されないファイルの除去はこれに反しない。取り除く前に、npmの配布物と同一であること（`integrity`）を照合する |
 | 2026-12-06 | CLIは、`symbol-sdk`のEd25519（鍵の導出・署名・検証）を、既定のWebAssembly版（`symbol-crypto-wasm-node` 0.1.1。`curve25519-dalek` 3.2.0を含み、RUSTSEC-2024-0344の範囲）ではなく、`symbol-sdk`のJavaScriptの実装（tweetnacl-jsの改変版）で行う。`client/ed25519Backend.ts`が`SYMBOL_SDK_NO_WASM`を設定し、`cli.ts`が最初に読み込む（[TODO-080](../../todo/archive/2026-12.md)） | ユーザー判断（TODO-080の案(2)）。`symbol-sdk`の上流の活動が少なく、WebAssembly版の再公開による解決は見込みにくい。JavaScriptの実装は、秘密の値を扱う算術（体の演算・スカラー倍・`cswap`・`modL`）がtweetnacl-js 1.0.3と同一で、ハッシュ関数だけを差し替えている（@noble/hashesのSHA-512）。RFC 8032のテストベクトル、`node:crypto`（OpenSSL）とWebAssembly版との鍵・署名の一致と、有効な署名の検証（無作為の240件）、標準形でないSの拒否をテストで確かめる。ただし検証は一致しない: JavaScriptの実装は、WebAssembly版とSymbolのノードが拒否する、位数の小さい公開鍵（単位元なら、R = 単位元・S = 0が任意のメッセージで通る）とS = 0を受け入れる（qa-critic・security-criticが指摘）。そこでCLIの検証はすべて`client/signatureCheck.ts`を通し、公開鍵が素数位数の部分群の単位元でない点の標準形の符号化であることとS ≠ 0を先に確かめる。JavaScriptでは実行時間が一定であることを言語が保証しないが、tweetnaclは秘密の値で分岐しない設計で、既知の問題は無い。署名は1回約1.6ms（WebAssembly版は約0.05ms）で、CLIの使い方では問題にならない。WebAssembly版は`symbol-sdk`が静的に読み込むため、同梱からは外せない（R5・TODO-068の(6)は変わらない） |
 | 2026-12-06 | 悪意あるサーバーが返す大量の一覧による`pending`・`lookup`の遅延（[TODO-081](../../todo/TODO.md)。TODO-080の`security-critic`の第2ラウンドのLow）は、受容するリスクとして保留し、性能の問題として実運用上の課題が確認されるまでは対応しない。npmへの公開（TODO-052）の前提にしない | ユーザー判断。鍵・資金への影響は無く、偽の署名が通るわけでもない（遅くなるだけで、利用者は中断できる） |
+| 2026-12-06 | レビューの要否と範囲は、変更が何を変えるかで決める6つの区分（A 記録だけ／B 意味を変えない文書／C 説明の文書・製品のコードのテスト・コメント・文言〔承認のときに見せる内容と警告の文を除く〕／D 規範の文書〔規模によらない〕／E 開発用の道具／F 製品のコード・鍵・署名・公開・依存）で決める（[品質保証プロセス](quality-assurance.md)§7、[TODO-084](../../todo/TODO.md)） | ユーザー判断。レビューがトークンを最も多く使い開発が進まなくなっていたため、軽い区分で確かめる範囲を絞り、その分を規範の文書と製品のコードに使う。文書を正として管理するため、規範の文書は変更の量によらず完全なレビューとする |
 
 ## 6. リスク・課題一覧
 
@@ -214,3 +215,4 @@ MVP段階。SYMBOL**テストネット**を既定の接続先とするREST API�
 | 0.41.0 | 2026-12-06 | 決定ログ: CLIの単独パッケージの同梱物のライセンスの一覧・許可リスト・例外と、ブラウザ用のビルドを同梱する複製から取り除くこと（TODO-068の(1)〜(5)）を記録。R5の対応方針に、`symbol-sdk`の`dist/`のwasmの除去を追記 |
 | 0.42.0 | 2026-12-06 | 決定ログ: CLIのEd25519を`symbol-sdk`のJavaScriptの実装に切り替える判断（TODO-080）を記録 |
 | 0.43.0 | 2026-12-06 | 決定ログ: TODO-081を受容するリスクとして保留する判断を記録。R9の対応状況に、署名の検証が`client/signatureCheck.ts`を通すこと（TODO-080）を追記 |
+| 0.44.0 | 2026-12-06 | 決定ログに、レビューの区分（TODO-084）を追加 |
