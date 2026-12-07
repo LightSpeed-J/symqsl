@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.45.0 |
+| バージョン | 0.46.0 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -131,6 +131,7 @@
 | 2026-12-08 | TODO-087: strict CLI argument parsing (client/cliArgs.ts, cli.ts, build-cli-package.mjs file list) | 3 | Pass (T1) | 0/0 | Accepted: argv in error messages is escaped by displaySafe in main; a file whose name starts with a dash needs ./ |
 | 2026-12-08 | TODO-088: startup warning for observation mode (src/config.ts, src/envParsers.ts) | 2 | Pass (T1) | 0/0 | For the user: before the Docker image is advertised for internet hosting, decide whether to make AUTH_MODE=required the default or refuse to start in observation mode. A proxy leaving no trace in HOST/TRUST_PROXY/PUBLIC_AUTHORITY cannot be detected (documented limit of a settings-based check) |
 | 2026-12-08 | TODO-090: node error text and response size (restClient.ts, chainReads.ts, networkInfo.ts, qslService.ts waitForConfirmation, chain.ts) | 3 | Pass (T1) | 0/0 | Accepted: about 4 MiB per node response (only a hostile node; budgets bound the rate). Optional hardening not done: try/catch around the 202 body cancel (no realistic trigger) |
+| 2026-12-08 | TODO-070: risk R12 and decision log 2026-12-08 (bus factor 1, release approval), TODO-094 | 2 | Pass (T1) | 0/0 | TODO-094 to be written before TODO-052 (5); user tasks: phishing-resistant 2FA on GitHub and npm, disallow tokens after (4) |
 
 ## 9. 変更履歴
 
@@ -181,3 +182,4 @@
 | 0.43.0 | 2026-12-08 | R1: Medium, leftover positionals ignored (one-dash or typographic-dash flags, a value after a boolean flag); now refused. R2: Lows, more dash-like characters (U+30FC, U+00AD and others) and the --name=value error echoing the value; fixed. R3: confirmation (client in section 4 scope), no findings |
 | 0.44.0 | 2026-12-08 | R1: Medium, a same-machine reverse proxy with HOST=127.0.0.1 got no warning (now TRUST_PROXY and PUBLIC_AUTHORITY count too); Lows: Docker wording, message completeness, boundary tests. R2: Lows, boundary tests missing (added), from-host not counted (now counted) |
 | 0.45.0 | 2026-12-08 | R1: Mediums, node text still reached clients and the log via the failure code and networkInfo messages (code form only, values no longer quoted); Lows: redirects followed (now refused), node 401/407 passed through (now 502). R2: Low, zero-width and bidi marks (blanked). R3: confirmation incl. hash-lock relay rules with nodeStatus, no findings |
+| 0.46.0 | 2026-12-08 | R1: Mediums, R12 claimed protection against unauthorised publishing that one maintainer's accounts do not give (reworded, account hardening recorded), no user guidance on genuine releases (TODO-094); Lows: conditions for adding a co-maintainer, claim resting on unregistered trusted publisher. R2: Low, provenance does not prove intent (noted on TODO-094) |
