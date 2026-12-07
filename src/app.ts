@@ -86,7 +86,9 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   const authMode = overrides.authMode ?? config.authMode;
   const replayWindowSeconds = overrides.authReplayWindowSeconds ?? config.authReplayWindowSeconds;
 
-  const nonceCache = new NonceCache(replayWindowSeconds * 2 * 1000);
+  // `created` is accepted while |now - created| <= W with `now` in whole seconds, i.e. for just
+  // under 2W + 1 s; keep each pair a little longer than that.
+  const nonceCache = new NonceCache((replayWindowSeconds * 2 + 2) * 1000);
   const rateLimitPerMinute = overrides.rateLimitPerMinute ?? config.rateLimitFreeTierPerMinute;
   const rateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
   // A separate instance (not the same `rateLimiter` used by POST /qsl's IP-keyed fallback budget):

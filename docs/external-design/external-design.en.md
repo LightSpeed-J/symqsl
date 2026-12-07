@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.19.0 (2026-11-29) |
+| Translated from | [`external-design.md`](external-design.md) version 0.20.0 (2026-12-07) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -27,7 +27,7 @@ Requests to `POST /qsl`, `POST /qsl/:hash/approve`, `POST /callsigns/claims`, `P
 | Header | Description |
 |---|---|
 | `Content-Digest` | Per RFC 9530. SHA-256 digest of the request body (`sha-256=:<base64>:` form) |
-| `Signature-Input` | Per RFC 9421. Lists the covered components (`@method`, `@authority`, `@path`, `content-digest`) and carries `created` (signing time, UNIX seconds), `nonce` (unique value against replay), `keyid` (the signer's SYMBOL public key, 64 hex digits) and `alg="ed25519"` |
+| `Signature-Input` | Per RFC 9421. Lists the covered components (`@method`, `@authority`, `@path`, `content-digest`) and carries `created` (signing time, UNIX seconds), `nonce` (unique value against replay; 1–64 characters of the base64 alphabet `A-Za-z0-9+/=`, anything longer is treated as invalid), `keyid` (the signer's SYMBOL public key, 64 hex digits) and `alg="ed25519"` |
 | `Signature` | Per RFC 9421. Ed25519 signature (base64) over the canonical string built from the components above |
 
 **Request example**
@@ -836,3 +836,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-11-26 | `external-design.md` 0.18.1 | Followed 0.18.1 (§3.4: the reference implementation of the rebuilt aggregate is now in `client/qslCard.ts`) |
 | 2026-11-27 | `external-design.md` 0.18.2 | Followed 0.18.2 (pre-publication review, 2026-11-27: chapter 2 states the accepted form of `qsoDateTimeUtc`; §3.2 adds `outbox` and `attest` to the commands that check the network; chapter 4's 429 row lists all five signed routes, adds `GET /transactions/:hash/status`/`GET /balances/:address` to the read budgets, `GET /callsigns/attestations` to the lookup budgets and `POST /callsigns/attestations`/`revocations` to the claim budgets) |
 | 2026-11-29 | `external-design.md` 0.19.0 | Followed 0.19.0 (chapter 1: the API's version — the version number shared by the repository and the standalone CLI package; while it is 0.x the API may change between minor versions, and changes are listed in `CHANGELOG.md`, TODO-069) |
+| 2026-12-07 | `external-design.md` 0.20.0 | Followed 0.20.0 (§1.1: `nonce` is limited to 1–64 characters) |

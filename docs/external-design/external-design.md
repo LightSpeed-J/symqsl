@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.19.0 |
-| 最終更新日 | 2026-11-29 |
+| バージョン | 0.20.0 |
+| 最終更新日 | 2026-12-07 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
 
@@ -27,7 +27,7 @@
 | ヘッダー | 説明 |
 |---|---|
 | `Content-Digest` | RFC 9530準拠。リクエストボディのSHA-256ダイジェスト（`sha-256=:<base64>:`形式） |
-| `Signature-Input` | RFC 9421準拠。署名対象コンポーネント（`@method`・`@authority`・`@path`・`content-digest`）と、`created`（署名時刻、UNIX秒）・`nonce`（リプレイ防止用の一意値）・`keyid`（署名者のSYMBOL公開鍵、64桁hex）・`alg="ed25519"`を含む |
+| `Signature-Input` | RFC 9421準拠。署名対象コンポーネント（`@method`・`@authority`・`@path`・`content-digest`）と、`created`（署名時刻、UNIX秒）・`nonce`（リプレイ防止用の一意値。base64の文字〔`A-Za-z0-9+/=`〕で1〜64文字。これより長いものは不正として扱う）・`keyid`（署名者のSYMBOL公開鍵、64桁hex）・`alg="ed25519"`を含む |
 | `Signature` | RFC 9421準拠。上記コンポーネントから構築した正規化文字列に対するEd25519署名（base64） |
 
 **リクエスト例**
@@ -850,3 +850,4 @@ CLIの`lookup`と`attest check`と同じ処理を行う（3.2節・3.11節・3.1
 | 0.18.1 | 2026-11-26 | 3.4節: 組み立て直すアグリゲートの参照実装の場所を`client/qslCard.ts`に更新（TODO-066のD8の(4)のモジュールの分離） |
 | 0.18.2 | 2026-11-27 | 2026-11-27の公開前点検の指摘: 2章の`qsoDateTimeUtc`に受け付ける形（RFC 3339のUTC、`YYYY-MM-DDTHH:MM[:SS[.小数]]Z`、実在する日時）と、CLIの`create`が拒否し`get`が警告することを明記。3.2節: ネットワークを確かめるコマンドに`outbox`・`attest`を追加。3.3節: 「どちらかの上限」を「いずれかの上限」に訂正。4章の429: 読み取りの共通の枠に`GET /transactions/:hash/status`・`GET /balances/:address`を、検索の枠に`GET /callsigns/attestations`を、申告の枠に`POST /callsigns/attestations`・`POST /callsigns/revocations`を追加 |
 | 0.19.0 | 2026-11-29 | 1章: 版（リポジトリとCLIの単独パッケージに共通の版番号。0.xの間はマイナーバージョンの間でAPIが変わることがあり、変更は`CHANGELOG.md`に記載する。TODO-069）を追加 |
+| 0.20.0 | 2026-12-07 | 1.1節: `nonce`を1〜64文字に限る（2026-12-07のレビューの指摘の修正） |

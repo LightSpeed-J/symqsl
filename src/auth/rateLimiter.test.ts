@@ -30,6 +30,26 @@ describe('FixedWindowRateLimiter', () => {
     expect(limiter.checkAndConsume('a')).toBe(true);
   });
 
+  it('resets a key once its own window lapses, even before the next sweep', () => {
+    // The sweep runs at most once per window and here falls before 'a' starts its window, so
+    // only checkAndConsume's own lapse check can restart 'a' on time (not at the next sweep,
+    // almost two windows later).
+    let now = 0;
+    const limiter = new FixedWindowRateLimiter(1, 1000, () => now);
+
+    expect(limiter.checkAndConsume('other')).toBe(true); // first call: the sweep runs at 0
+    now = 500;
+    expect(limiter.checkAndConsume('a')).toBe(true); // 'a' window: 500..1500
+    expect(limiter.checkAndConsume('a')).toBe(false);
+    now = 1000;
+    expect(limiter.checkAndConsume('a')).toBe(false); // sweep at 1000; 'a' still in its window
+    now = 1499;
+    expect(limiter.checkAndConsume('a')).toBe(false);
+    now = 1500;
+    expect(limiter.checkAndConsume('a')).toBe(true); // next sweep would be at 2000
+    expect(limiter.checkAndConsume('a')).toBe(false); // the fresh window has a budget of 1 again
+  });
+
   it('sweeps stale entries so a stream of distinct keys does not grow the map forever', () => {
     // Regression test for a Medium security finding (security-critic, TODO-028 round 1): without a
     // sweep, an attacker (or organic traffic) using many distinct keys over time — trivial for

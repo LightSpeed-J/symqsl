@@ -20,6 +20,12 @@ describe('parseSignatureInputHeader', () => {
     expect(parseSignatureInputHeader(value)?.keyid).toBe(VALID_KEYID);
   });
 
+  it('accepts a nonce of up to 64 characters (the CLI sends 24)', () => {
+    const nonce = 'A'.repeat(64);
+    const value = `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="${nonce}";keyid="${VALID_KEYID}";alg="ed25519"`;
+    expect(parseSignatureInputHeader(value)?.nonce).toBe(nonce);
+  });
+
   it.each([
     ['undefined header', undefined],
     [
@@ -46,6 +52,10 @@ describe('parseSignatureInputHeader', () => {
     [
       'wrong alg',
       `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="n";keyid="${VALID_KEYID}";alg="ed25519-legacy"`,
+    ],
+    [
+      'a nonce longer than 64 characters (it is kept in the replay cache)',
+      `sig1=("@method" "@authority" "@path" "content-digest");created=1;nonce="${'a'.repeat(65)}";keyid="${VALID_KEYID}";alg="ed25519"`,
     ],
     [
       'missing quotes around nonce',

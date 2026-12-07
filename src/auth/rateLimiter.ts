@@ -16,21 +16,19 @@ export class FixedWindowRateLimiter {
     private readonly now: () => number = Date.now,
   ) {}
 
-  // Unlike `NonceCache` (which sweeps on every access), an entry here can't just be deleted once
-  // its window lapses — `checkAndConsume` below already treats a lapsed window as "start fresh" via
-  // the same `nowMs - entry.windowStart >= this.windowMs` condition, so sweeping is purely a memory
+  // `checkAndConsume` below treats a lapsed window as "start fresh" via the same
+  // `nowMs - entry.windowStart >= this.windowMs` condition, so sweeping is purely a memory
   // reclamation pass, not a correctness one. Still needed: a stream of distinct keys (e.g. an
   // unauthenticated caller with a rotating source IP) would otherwise leave one permanent `Map`
   // entry per key for the life of the process (security-critic finding, TODO-028 round 1, Medium).
   //
-  // Amortized to at most once per `windowMs`, rather than on every call: `NonceCache` can afford a
-  // full-map scan per access because reaching `record()` requires a well-formed, correctly-timed,
-  // *validly signed* request, which bounds how fast an attacker can grow it. This limiter has no
-  // such gate — every raw HTTP request reaches it, keyed by `req.ip` for unauthenticated callers —
-  // so sweeping on every call turned the original unbounded-memory issue into an O(current size)
-  // CPU cost paid by every request, letting an attacker with many distinct source IPs turn it into
-  // an O(n²) event-loop-starvation DoS (security-critic finding, TODO-028 round 2, Medium). Capping
-  // sweep frequency keeps the amortized per-request cost O(1) while still reclaiming memory.
+  // Amortized to at most once per `windowMs`, rather than on every call: every raw HTTP request
+  // reaches this limiter, so a full-map scan on every call would be an O(current size) CPU cost per
+  // request, which an attacker with many distinct source IPs could turn into an O(n²)
+  // event-loop-starvation DoS (security-critic finding, TODO-028 round 2, Medium). Unlike
+  // `NonceCache`, it cannot drop whole generations at once: each key's window starts at its own
+  // time, and dropping a key mid-window would forget its count and let it past the limit. Capping
+  // the sweep frequency keeps the amortized per-request cost O(1) while still reclaiming memory.
   private sweep(nowMs: number): void {
     if (nowMs - this.lastSweptAtMs < this.windowMs) return;
     this.lastSweptAtMs = nowMs;
@@ -44,7 +42,10 @@ export class FixedWindowRateLimiter {
     const nowMs = this.now();
     this.sweep(nowMs);
     const entry = this.windows.get(key);
-    if (!entry) {
+    // A lapsed window starts afresh here, whether or not the sweep (at most once per window) has
+    // reached it yet: otherwise a key that used up its budget stays refused until that sweep, up to
+    // almost two windows.
+    if (!entry || nowMs - entry.windowStart >= this.windowMs) {
       this.windows.set(key, { windowStart: nowMs, count: 1 });
       return true;
     }
