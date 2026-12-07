@@ -74,6 +74,48 @@ describe('verifyRequestSignature', () => {
     expect(result.status).toBe('invalid');
   });
 
+  it('reports "busy" when the replay cache is full, before verifying or recording anything', () => {
+    const nonceCache = new NonceCache(60_000, { maxEntries: 1 });
+    nonceCache.record('someone', 'earlier', 'other-source');
+    const req = buildValidRequest({ nonce: 'freshNonce' });
+    expect(verifyRequestSignature({ ...req, nonceCache, replayWindowSeconds: 60 }).status).toBe('busy');
+    expect(nonceCache.size).toBe(1);
+    expect(nonceCache.has('someone', 'earlier')).toBe(true); // nothing evicted to make room
+  });
+
+  it('still reports a replay as "invalid" when the cache is full (the peek comes first)', () => {
+    const req = buildValidRequest({ nonce: 'replayedNonce' });
+    const nonceCache = new NonceCache(60_000, { maxEntries: 1 });
+    expect(verifyRequestSignature({ ...req, nonceCache, replayWindowSeconds: 60 }).status).toBe('valid');
+    expect(verifyRequestSignature({ ...req, nonceCache, replayWindowSeconds: 60 }).status).toBe('invalid');
+  });
+
+  it('reports "source-busy" once the source holds its share, while other sources go on', () => {
+    const nonceCache = new NonceCache(60_000, { maxEntries: 100, maxEntriesPerSource: 1 });
+    const first = verifyRequestSignature({
+      ...buildValidRequest({ nonce: 'first' }),
+      nonceCache,
+      source: '2001:db8:1::/48',
+      replayWindowSeconds: 60,
+    });
+    expect(first.status).toBe('valid');
+    const second = verifyRequestSignature({
+      ...buildValidRequest({ nonce: 'second' }),
+      nonceCache,
+      source: '2001:db8:1::/48',
+      replayWindowSeconds: 60,
+    });
+    expect(second.status).toBe('source-busy');
+    const elsewhere = verifyRequestSignature({
+      ...buildValidRequest({ nonce: 'third' }),
+      nonceCache,
+      source: '198.51.100.7',
+      replayWindowSeconds: 60,
+    });
+    expect(elsewhere.status).toBe('valid');
+    expect(nonceCache.size).toBe(2);
+  });
+
   it('rejects a replayed (keyid, nonce) pair', () => {
     const req = buildValidRequest({ nonce: 'reusedNonceValue' });
     const nonceCache = new NonceCache(60_000);

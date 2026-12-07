@@ -48,6 +48,10 @@ export const config = {
   // Acceptable clock-skew window (seconds) for a signature's `created` timestamp; also the basis
   // for how long the nonce-replay cache retains an entry.
   authReplayWindowSeconds: positiveIntegerEnv('AUTH_REPLAY_WINDOW_SECONDS', 60),
+  // Most (keyid, nonce) pairs the replay cache keeps; one source unit may hold 1% of it. Past
+  // either, new signed requests are refused (429 for the source, 503 when the whole cache is full)
+  // rather than forgetting a pair early (which would allow a replay).
+  nonceCacheMaxEntries: positiveIntegerEnv('NONCE_CACHE_MAX_ENTRIES', 100_000),
   // SQLite file backing the account registry (`accounts` + `registration_challenges`). The parent
   // directory is created automatically on first run.
   accountRegistryDbPath: envOr('ACCOUNT_REGISTRY_DB_PATH', './data/accounts.sqlite'),

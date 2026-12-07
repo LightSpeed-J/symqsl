@@ -16,6 +16,10 @@ export type VerificationResult =
   | { status: 'missing' }
   /** At least one header was present but the request failed verification. */
   | { status: 'invalid' }
+  /** The replay cache is full (`NonceCache.admits`): refuse rather than verify and record. */
+  | { status: 'busy' }
+  /** This request's source already holds its share of the replay cache. */
+  | { status: 'source-busy' }
   | { status: 'valid'; keyid: string };
 
 /**
@@ -43,6 +47,8 @@ export function verifyRequestSignature(params: {
   headers: RawSignatureHeaders;
   rawBody: Buffer;
   nonceCache: NonceCache;
+  /** The request's source unit (`reserveKey`), charged for the nonce it records. */
+  source?: string;
   replayWindowSeconds: number;
   now?: () => number;
 }): VerificationResult {
@@ -66,6 +72,11 @@ export function verifyRequestSignature(params: {
   // Peek (don't yet record) the nonce so an actual replay of a previously *accepted* request still
   // fails fast, without letting an unauthenticated caller consume it (see the function doc comment).
   if (nonceCache.has(sigInput.keyid, sigInput.nonce)) return { status: 'invalid' };
+  // Before any digest or signature work: a full cache cannot record this nonce, and evicting
+  // another to make room would allow a replay.
+  const admission = nonceCache.admits(params.source ?? '');
+  if (admission === 'full') return { status: 'busy' };
+  if (admission === 'source-full') return { status: 'source-busy' };
 
   // 2. Content-Digest matches the actual received body bytes.
   const expectedDigest = computeContentDigestHeader(rawBody);
@@ -85,6 +96,6 @@ export function verifyRequestSignature(params: {
   if (!verifyEd25519(sigInput.keyid, new TextEncoder().encode(base), sigBytes)) return { status: 'invalid' };
 
   // 4. Only now — signature confirmed valid — record `(keyid, nonce)` as used.
-  nonceCache.record(sigInput.keyid, sigInput.nonce);
+  nonceCache.record(sigInput.keyid, sigInput.nonce, params.source ?? '');
   return { status: 'valid', keyid: sigInput.keyid };
 }

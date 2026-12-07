@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.24.0 |
-| 最終更新日 | 2026-12-06 |
+| バージョン | 0.25.0 |
+| 最終更新日 | 2026-12-07 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -66,6 +66,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 | `HASH_LOCK_DURATION_BLOCKS` | ハッシュロックの有効期間（ブロック数）。交信相手局の承認期限は、この期間より1時間短い（上限47時間）ため、短くすると承認期限も短くなる（[エンドユーザ向けの文書](../user-guide/user-guide.md)§6）。CLIクライアントは既定で1440〜5760ブロックの範囲外を拒否するため、範囲外の値を設定すると起動時に警告が出る。正の整数でなければ起動時にエラーになる | `5760` |
 | `AUTH_MODE` | サーバー・クライアント間認証（[外部設計書 1.1節](../external-design/external-design.md#11-認証)）の段階。`observation`（検証結果をログ出力するのみで未署名リクエストも許可）または`required`（署名を必須化）。**インターネットに公開する前に`required`へ切り替えること**（§5参照） | `observation` |
 | `AUTH_REPLAY_WINDOW_SECONDS` | リクエスト署名の`created`タイムスタンプの許容クロックスキュー（秒）。ノンスキャッシュのTTLの基準にもなる。正の整数でなければ起動時にエラーになる | `60` |
+| `NONCE_CACHE_MAX_ENTRIES` | リプレイ防止のために覚えておく`(keyid, nonce)`の組の最大数。組は少なくとも`AUTH_REPLAY_WINDOW_SECONDS`の2倍＋2秒（既定122秒）、時計が安定していれば長くてもその約3倍のあいだ保たれる。1つの接続元の単位（IPv4のアドレス、またはIPv6の/48）が持てる組は、この1%（少なくとも1）までとする。また、全体の5分の4が埋まった後の残りは、持っている組が64未満の単位だけが使える（上限まで署名付きのリクエストを送る正規の接続元は、/64またはIPv4のアドレスあたり40〜60組ほどしか持たない。ただし、数え方は単位（/48）ごとなので、多くの利用者が1つの/48を共有する大学・事業者などでは、攻撃で全体の5分の4が埋まっている間、その/48の正規の利用者も断られうる。また、`SIGNED_REQUESTS_PER_IP_PER_MINUTE`や`AUTH_REPLAY_WINDOW_SECONDS`を引き上げると、1つの接続元が正規に持つ数が64を超えうる）。これを超えた単位の新しい署名付きのリクエストは`429`で断り、全体が上限に達すると、すべての新しい署名付きのリクエストを`503`で断る（どちらも`AUTH_MODE=required`のとき。`Retry-After`は組を保つ最短の時間の秒数。組が期限切れになれば受け付ける）。どちらも、1分に1回まで、警告をログに出す。組は追い出さない（早く忘れると再送を許すため）。`observation`では、どちらの場合も、ほかの検証の失敗と同じく未認証として通す。残るリスク: 使い捨ての鍵は費用をかけずに作れるため、既定値では、およそ400個の/48、または2,000を超えるIPv4のアドレスを使い分ければ、全体を埋めて、ほかの利用者の署名付きのリクエスト（承認を含む）を断らせることができる。承認期限のあいだ続けられると、その間の承認待ちのカードは期限切れになり、ハッシュロックの保証金が失われる。値を小さくすると、1%の持ち分が正規の接続元の持つ数（40〜60組）を下回るため、10000以上にする。システムの時計が大きく戻ると、組の期限切れが遅れるため、その間に全体の上限に達しうる（その場合は時計を確かめる）。正の整数でなければ起動時にエラーになる | `100000` |
 | `ACCOUNT_REGISTRY_DB_PATH` | アカウントレジストリのSQLiteファイルパス。親ディレクトリは自動作成される。Dockerで永続化する場合は`/app/data`をボリュームマウントすること（[アーキテクチャ設計書 4.2節](../architecture/architecture.md#42-コンテナ構成)参照） | `./data/accounts.sqlite` |
 | `AUTH_CHALLENGE_EXPIRY_SECONDS` | `POST /accounts`が発行する登録チャレンジの有効期限（秒）。正の整数でなければ起動時にエラーになる | `300` |
 | `RATE_LIMIT_FREE_PER_MINUTE` | `free`ティアの1分あたりリクエスト上限。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`で共有）は、署名検証済みなら公開鍵単位、未検証なら接続元IP単位。同じ値を、`POST /accounts`系と、`GET /callsigns/:callsign`・`GET /callsigns/attestations`の接続元IP単位の上限（`POST /accounts`系の枠と、検索の2つで共通の枠は別）にも使う。正の整数でなければ起動時にエラーになる | `30` |
@@ -165,6 +166,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | `POST /qsl`が`400`を返す（`"... deadline ... ahead of network time (check the client clock)"`） | CLIクライアントを実行した端末の時計が、ノードのネットワーク時刻と大きくずれている | 端末の時計をNTP等で合わせてから、`create`をやり直す（何もアナウンスされていないため、費用はかからない） |
 | `GET /qsl/pending`が`503`を返す | 一覧の処理が同時に4件（同じ接続元からは1件）を超えた | `Retry-After`の秒数（10秒）だけ待って再試行する |
 | `POST /qsl`が`503`を返す | ハッシュロックの確定待ちをしているリクエストの数が、`MAX_CONCURRENT_QSL_CREATIONS`（全体）、`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`（署名者ごと）または`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`（接続元ごと）に達している | `Retry-After`ヘッダーの秒数（30秒）だけ待って再試行する。正常な利用で頻発する場合は上限を引き上げる |
+| 署名付きのリクエストが`503`（`"Server busy; retry later"`）を返し、ログに`[auth] the replay cache is full`と出る | リプレイ防止のために覚えておく組の数が`NONCE_CACHE_MAX_ENTRIES`に達した（`AUTH_MODE=required`のとき） | 組が期限切れになれば受け付ける（`Retry-After`の秒数以上待つ）。システムの時計が戻っていないか確かめる。多数の接続元から続く場合は、接続元を確かめ、必要なら上限を引き上げる |
 | `POST /qsl`が`409`を返す（CLIでは`"This QSL card is already being submitted"`） | 同じ申請（`hashLockTransactionHash`が同じもの）が処理中のときに、再送した | 最初のリクエストの結果を待つ。その後、`GET /qsl/:hash`で状態を確認する |
 | CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの`HASH_LOCK_DURATION_BLOCKS`等の設定が既定の範囲外になっている場合と、サーバーの乗っ取りや偽サーバーへの接続の場合がある | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する |
 | CLIの`create`が`"QSL card data would be refused by the contacted station's client: ..."`で終了する | QSLカードのデータが、承認できるQSLカードの制約（[外部設計書 2章](../external-design/external-design.md#2-データ定義-qslcarddata)。未知の項目、文字列でない項目、`comment`以外の非ASCII文字）を満たさない | メッセージに示された項目を直す（例: 数値を文字列にする、全角文字を半角にする、余分な項目を削除する） |
@@ -177,7 +179,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | `400`が返る（`"... must be a 64-character hex string"` 等） | ハッシュの形式が不正、または署名済みペイロード・コサインの形式が不正。symqsl自身の事前検証（`src/routes/validation.ts`）で検出したもの | リクエストの該当パラメータを確認する（通常はCLIクライアントが正しい形式で送信するため、直接APIを呼んでいる場合に発生しやすい） |
 | `approve`実行時に`400`（`"cosignature.parentHash must match the :hash path parameter"`） | 承認対象のハッシュとコサインの対象が一致していない | CLIクライアントに渡す`aggregateTransactionHash`が正しいか確認する |
 | `POST /qsl/:hash/approve`が`400`を返す（`"cosignature.signature does not verify ..."`、`"cosignature was not signed by the authenticated request signer"`） | コサインの署名が`parentHash`への署名として正しくない、またはコサインの署名者とリクエスト署名の`keyid`が違う（[外部設計書 3.4節](../external-design/external-design.md#34-post-qslhashapprove--qslカードの承認)） | 同梱のCLIでは通常起こらない。直接APIを呼んでいる場合は、コサインとリクエストに同じ鍵で署名しているかを確認する |
-| `429`（`"Rate limit exceeded"`）が返る | 接続元IP単位・署名者単位・サーバー全体のいずれかのレート制限を超えた（[外部設計書 4章](../external-design/external-design.md#4-エラー応答)。§2.3の各上限） | 1分ほど待って再試行する。正常な利用で頻発する場合は、該当する上限を引き上げる。リバースプロキシの配下で全利用者に起こる場合は、`TRUST_PROXY`の設定を確認する。`POST /qsl`・`POST /qsl/:hash/approve`や、`approve`・`create`の最初の問い合わせ（`GET /qsl/:hash/pending`・`GET /network/params`）で続く場合は、サーバー全体の枠が使い切られている可能性がある（§2.3の残るリスク）。承認する局は、別のサーバーや自分で起動したサーバーで承認できる |
+| `429`（`"Rate limit exceeded"`）が返る | 接続元IP単位・署名者単位・サーバー全体のいずれかのレート制限を超えた（[外部設計書 4章](../external-design/external-design.md#4-エラー応答)。§2.3の各上限）。署名付きのリクエストでは、接続元の単位（IPv4のアドレスまたはIPv6の/48）がリプレイ防止の組の持ち分（`NONCE_CACHE_MAX_ENTRIES`）を使い切った場合もある（ログに`[auth] … held its share of the replay cache`と出る） | 1分ほど待って再試行する（リプレイ防止の組の持ち分の場合は、`Retry-After`の秒数（既定122秒）以上待つ。空くまでに2〜6分ほどかかる。1つの単位から多数の署名付きのリクエストが来ている）。正常な利用で頻発する場合は、該当する上限を引き上げる。リバースプロキシの配下で全利用者に起こる場合は、`TRUST_PROXY`の設定を確認する。`POST /qsl`・`POST /qsl/:hash/approve`や、`approve`・`create`の最初の問い合わせ（`GET /qsl/:hash/pending`・`GET /network/params`）で続く場合は、サーバー全体の枠が使い切られている可能性がある（§2.3の残るリスク）。承認する局は、別のサーバーや自分で起動したサーバーで承認できる |
 | CLIの`create`が`"... is not valid UTF-8 (Shift_JIS or another encoding?) ..."`で終了する | `--adif-file`または`--qsl-data`のファイルがUTF-8でない（ロギングソフトがShift_JISで出力したADIF等）。誤った文字のまま署名して恒久的な記録にしないため、拒否する | ロギングソフトの出力の設定、または`iconv -f SHIFT_JIS -t UTF-8`等でUTF-8に変換してから`create`をやり直す（何も送信されていないため、費用はかからない） |
 | CLIの`get --format adif`が`"WARNING: ... left out: ADIF (.adi) fields can only hold printable ASCII ..."`を表示する | カードの項目（日本語のコメント、制御文字等）に、表示可能なASCII文字以外が含まれる。または、他のクライアントが作ったカードで、項目の値が文字列でない（数値・配列・オブジェクト）。ADIF（.adi）には書けないため、その項目を出力しない | 必要なら、`get`（`--format adif`無し）のJSONで全項目を確認する |
 | CLIが`"The server did not say which Symbol network its node is on ..."`で止まる | サーバーの`GET /network/params`の応答に`network`が無い（古いサーバー、またはsymqslでないサーバー）。CLIは、ネットワークの分からないサーバーを使わない（TODO-064） | サーバーを更新する。または、別のサーバーを`--server`で指定する |
@@ -238,3 +240,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.23.0 | 2026-12-06 | §2.4: `build:cli`の検査に、同梱物の一覧との照合・ライセンスの許可リスト・`THIRD_PARTY_NOTICES.md`の作成（6）と、CLIが読み込まないブラウザ用のビルドの除去（7）を追加し、同梱物の脆弱性の確かめ方を追記（TODO-068） |
 | 0.23.1 | 2026-12-06 | §2.4: CLIは`symbol-sdk`のEd25519をJavaScriptの実装で使い、wasmは読み込むだけで呼ばないことを追記（TODO-080） |
 | 0.24.0 | 2026-12-06 | §2.4: 公開のときの`CHANGELOG.md`の改め方と、`--release`がその版の日付付きの節とタグへのリンク、日付が先の日付でないこと、公開前の文言が残っていないことを確かめることを追記（TODO-069） |
+| 0.25.0 | 2026-12-07 | §2.3に`NONCE_CACHE_MAX_ENTRIES`（リプレイ防止の組の数の上限。接続元の単位ごとの持ち分を超えると`429`、全体の上限で`503`）を追加し、残るリスクを記載。§4.3に、署名付きのリクエストの`503`と、`429`のリプレイ防止の持ち分を追加 |

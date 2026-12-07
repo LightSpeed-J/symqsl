@@ -208,6 +208,58 @@ describe('createApp request signature authentication (TODO-028)', () => {
     expect(res.status).toBe(400);
   });
 
+  it('required mode: a full replay cache refuses new signed requests with 503 instead of forgetting a nonce', async () => {
+    const started = await startServer({ authMode: 'required', nonceCacheMaxEntries: 1 });
+    server = started.server;
+    const body = JSON.stringify({});
+    const post = () =>
+      fetch(`${started.baseUrl}/qsl`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...buildValidSignatureHeaders('POST', '/qsl', body) },
+        body,
+      });
+
+    expect((await post()).status).toBe(400); // recorded, then normal validation
+    const refused = await post();
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get('retry-after')).toBe('122');
+    expect(((await refused.json()) as { error: string }).error).toBe('Server busy; retry later');
+  });
+
+  it('required mode: one source over its share of the replay cache gets 429, not everyone 503', async () => {
+    // 200 in all gives each source (here 127.0.0.1) a share of 2.
+    const started = await startServer({ authMode: 'required', nonceCacheMaxEntries: 200 });
+    server = started.server;
+    const body = JSON.stringify({});
+    const post = () =>
+      fetch(`${started.baseUrl}/qsl`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...buildValidSignatureHeaders('POST', '/qsl', body) },
+        body,
+      });
+
+    expect((await post()).status).toBe(400);
+    expect((await post()).status).toBe(400);
+    const refused = await post();
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('122');
+  });
+
+  it('observation mode: a full replay cache lets the request through unauthenticated, as other failures do', async () => {
+    const started = await startServer({ authMode: 'observation', nonceCacheMaxEntries: 1 });
+    server = started.server;
+    const body = JSON.stringify({});
+    const post = () =>
+      fetch(`${started.baseUrl}/qsl`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...buildValidSignatureHeaders('POST', '/qsl', body) },
+        body,
+      });
+
+    expect((await post()).status).toBe(400);
+    expect((await post()).status).toBe(400);
+  });
+
   it('GET /qsl/:hash stays unauthenticated regardless of AUTH_MODE', async () => {
     const started = await startServer({ authMode: 'required' });
     server = started.server;

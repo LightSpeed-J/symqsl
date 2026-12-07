@@ -1,6 +1,16 @@
+/**
+ * The last fifth of the cache is kept for sources holding fewer than this many pairs. A source at
+ * the full per-/64 signed-request rate holds about 40-60 (two to three TTLs' worth at 10 a
+ * minute), so honest sources still get in when units holding their whole share have filled the rest.
+ */
+const RESERVE_FOR_SOURCES_BELOW = 64;
+const RESERVED_FRACTION = 0.2;
+
 /** Pairs recorded in one period, with when the period started and when its last pair was recorded. */
 interface Generation {
   readonly pairs: Set<string>; // "<keyid>:<nonce>"
+  /** How many of `pairs` each source (`reserveKey`) recorded. */
+  readonly perSource: Map<string, number>;
   readonly startedWall: number;
   readonly startedMonotonic: number;
   lastRecordWall: number;
@@ -10,6 +20,7 @@ interface Generation {
 function newGeneration(wall: number, monotonic: number): Generation {
   return {
     pairs: new Set(),
+    perSource: new Map(),
     startedWall: wall,
     startedMonotonic: monotonic,
     lastRecordWall: wall,
@@ -37,7 +48,7 @@ function newGeneration(wall: number, monotonic: number): Generation {
  * pair must not be forgotten on monotonic time alone, and after a step forward the monotonic clock
  * keeps it from being forgotten early. A pair is therefore kept for at least `ttlMs` on both clocks,
  * whatever the clocks do; with steady clocks, for at most just under `3 × ttlMs`. A clock step only
- * delays dropping.
+ * delays dropping; `admits` caps the memory meanwhile.
  */
 export class NonceCache {
   private readonly wallNow: () => number;
@@ -45,13 +56,30 @@ export class NonceCache {
   private current: Generation;
   private previous: Generation;
 
-  /** For tests: one function stands in for both clocks, or each clock can be given. */
+  private readonly maxEntries: number;
+  private readonly maxEntriesPerSource: number;
+
   constructor(
     private readonly ttlMs: number,
-    now?: (() => number) | { wall: () => number; monotonic: () => number },
+    options: {
+      /** Most pairs kept in all; see `admits`. */
+      maxEntries?: number;
+      /** Most pairs one source keeps; defaults to 1% of `maxEntries` (at least 1). See `admits`. */
+      maxEntriesPerSource?: number;
+      /** For tests: one function standing in for both clocks. */
+      now?: () => number;
+      /** For tests: each clock on its own. */
+      clocks?: { wall: () => number; monotonic: () => number };
+    } = {},
   ) {
-    this.wallNow = typeof now === 'function' ? now : (now?.wall ?? Date.now);
-    this.monotonicNow = typeof now === 'function' ? now : (now?.monotonic ?? (() => performance.now()));
+    this.maxEntries = options.maxEntries ?? Number.POSITIVE_INFINITY;
+    this.maxEntriesPerSource = options.maxEntriesPerSource ?? Math.max(1, Math.floor(this.maxEntries / 100));
+    // NaN or a non-positive limit would silently disable or invert the cap.
+    for (const limit of [this.maxEntries, this.maxEntriesPerSource]) {
+      if (!(limit >= 1)) throw new Error(`NonceCache limits must be at least 1, got ${limit}`);
+    }
+    this.wallNow = options.now ?? options.clocks?.wall ?? Date.now;
+    this.monotonicNow = options.now ?? options.clocks?.monotonic ?? (() => performance.now());
     this.current = newGeneration(this.wallNow(), this.monotonicNow());
     this.previous = newGeneration(this.wallNow(), this.monotonicNow());
   }
@@ -85,9 +113,9 @@ export class NonceCache {
    * doc comments). Do not switch `requestVerifier.ts` to this method — that would reintroduce the
    * record-before-verify ordering a security-critic review found exploitable (TODO-028 round 1).
    */
-  checkAndRecord(keyid: string, nonce: string): boolean {
+  checkAndRecord(keyid: string, nonce: string, source = ''): boolean {
     if (this.has(keyid, nonce)) return false;
-    this.record(keyid, nonce);
+    this.record(keyid, nonce, source);
     return true;
   }
 
@@ -102,12 +130,34 @@ export class NonceCache {
     return this.current.pairs.has(key) || this.previous.pairs.has(key);
   }
 
-  /** Unconditionally records `(keyid, nonce)` as used. */
-  record(keyid: string, nonce: string): void {
+  /** Unconditionally records `(keyid, nonce)` as used, counted against `source` (see `admits`). */
+  record(keyid: string, nonce: string, source = ''): void {
     this.rotate();
     this.current.pairs.add(`${keyid}:${nonce}`);
+    this.current.perSource.set(source, (this.current.perSource.get(source) ?? 0) + 1);
     this.current.lastRecordWall = Math.max(this.current.lastRecordWall, this.wallNow());
     this.current.lastRecordMonotonic = this.monotonicNow();
+  }
+
+  /**
+   * Whether a new pair from `source` (`reserveKey`: an IPv4 address or an IPv6 /48) may be
+   * recorded: `'full'` once the cache holds `maxEntries` pairs, `'source-full'` once `source`
+   * itself holds `maxEntriesPerSource`. A caller must then refuse the request instead of recording
+   * it: pairs are never evicted to make room, since forgetting one before `ttlMs` would let its
+   * request be replayed. The per-source share keeps one cheap source (one /48 holds 65,536 /64s,
+   * and valid signatures cost nothing) from filling the cache and locking everyone else out, and the
+   * reserve (the last fifth, for sources holding fewer than 64 pairs) makes filling it take about
+   * 80 /48s plus over 300 more small sources; the total bounds memory against many sources and
+   * while a wall-clock step back holds the rotation.
+   */
+  admits(source: string): 'ok' | 'full' | 'source-full' {
+    const size = this.size;
+    if (size >= this.maxEntries) return 'full';
+    const held = (this.current.perSource.get(source) ?? 0) + (this.previous.perSource.get(source) ?? 0);
+    if (held >= this.maxEntriesPerSource) return 'source-full';
+    // The reserve: once the cache is four-fifths full, only small holders may add.
+    if (size >= this.maxEntries * (1 - RESERVED_FRACTION) && held >= RESERVE_FOR_SOURCES_BELOW) return 'source-full';
+    return 'ok';
   }
 
   /** The number of pairs kept (some may be past `ttlMs` but not yet dropped). */

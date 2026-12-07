@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
-import { clientKey } from './clientKey.js';
-import { AuthenticationError, RateLimitError } from './errors.js';
+import { clientKey, reserveKey } from './clientKey.js';
+import { AuthenticationError, RateLimitError, ReplayCacheFullError, ReplayShareExceededError } from './errors.js';
 import type { NonceCache } from './nonceCache.js';
 import type { FixedWindowRateLimiter } from './rateLimiter.js';
 import { verifyRequestSignature } from './requestVerifier.js';
@@ -39,7 +39,14 @@ export function createRequireSignedRequest(opts: {
   if (opts.authMode === 'required' && opts.publicAuthority === undefined) {
     throw new Error('AUTH_MODE=required needs a public authority (or "from-host")');
   }
-  return (req, _res, next) => {
+  let lastFullWarningAt = Number.NEGATIVE_INFINITY;
+  // No pair can expire sooner than the cache's TTL (2W + 2 s), so a client should not retry before it.
+  const retryAfter = String(opts.replayWindowSeconds * 2 + 2);
+  // In observation mode these requests go through unauthenticated; the warnings say so.
+  const outcome = opts.authMode === 'required' ? 'refused' : 'let through unauthenticated';
+  let lastShareWarningAt = Number.NEGATIVE_INFINITY;
+  let shareRefusalsSinceWarning = 0;
+  return (req, res, next) => {
     // Charged first, before any digest or signature work: a request only ever spends its own
     // source's budget, and junk with a bad signature is limited too (security-critic, G6 round 2).
     const source = clientKey(req);
@@ -61,8 +68,40 @@ export function createRequireSignedRequest(opts: {
       },
       rawBody: req.rawBody ?? Buffer.alloc(0),
       nonceCache: opts.nonceCache,
+      source: reserveKey(req),
       replayWindowSeconds: opts.replayWindowSeconds,
     });
+
+    if (result.status === 'busy') {
+      // At most one warning a minute: the operator should see it, the log should not flood.
+      if (performance.now() - lastFullWarningAt >= 60_000) {
+        lastFullWarningAt = performance.now();
+        console.warn(
+          `[auth] the replay cache is full; new signed requests are ${outcome} until entries expire (NONCE_CACHE_MAX_ENTRIES, or check the system clock)`,
+        );
+      }
+      if (opts.authMode === 'required') {
+        res.setHeader('Retry-After', retryAfter);
+        next(new ReplayCacheFullError());
+        return;
+      }
+    } else if (result.status === 'source-busy') {
+      // Only this source (IPv4 address or IPv6 /48) is over its share; everyone else goes on. A
+      // summary a minute shows the operator a build-up without one log line per refusal.
+      shareRefusalsSinceWarning += 1;
+      if (performance.now() - lastShareWarningAt >= 60_000) {
+        lastShareWarningAt = performance.now();
+        console.warn(
+          `[auth] ${shareRefusalsSinceWarning} signed request(s) ${outcome} since the last such report: a source held its share of the replay cache (NONCE_CACHE_MAX_ENTRIES)`,
+        );
+        shareRefusalsSinceWarning = 0;
+      }
+      if (opts.authMode === 'required') {
+        res.setHeader('Retry-After', retryAfter);
+        next(new ReplayShareExceededError());
+        return;
+      }
+    }
 
     if (result.status === 'valid') {
       req.auth = { keyid: result.keyid };

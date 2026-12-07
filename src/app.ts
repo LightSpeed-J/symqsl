@@ -3,7 +3,7 @@ import { clientKey, reserveKey } from './auth/clientKey.js';
 import { FairShareRateLimiter } from './auth/fairShareLimiter.js';
 import express, { type ErrorRequestHandler } from 'express';
 import { createAccountRegistry } from './auth/accountRegistry.js';
-import { RateLimitError } from './auth/errors.js';
+import { RateLimitError, ReplayCacheFullError, ReplayShareExceededError } from './auth/errors.js';
 import { createRequireSignedRequest, type AuthMode } from './auth/middleware.js';
 import { NonceCache } from './auth/nonceCache.js';
 import { FixedWindowRateLimiter } from './auth/rateLimiter.js';
@@ -36,6 +36,7 @@ export interface CreateAppOverrides {
   accountRegistryDbPath?: string;
   rateLimitPerMinute?: number;
   authReplayWindowSeconds?: number;
+  nonceCacheMaxEntries?: number;
   authChallengeExpirySeconds?: number;
   maxConcurrentQslCreations?: number;
   maxConcurrentQslCreationsPerSigner?: number;
@@ -88,7 +89,9 @@ export function createApp(overrides: CreateAppOverrides = {}) {
 
   // `created` is accepted while |now - created| <= W with `now` in whole seconds, i.e. for just
   // under 2W + 1 s; keep each pair a little longer than that.
-  const nonceCache = new NonceCache((replayWindowSeconds * 2 + 2) * 1000);
+  const nonceCache = new NonceCache((replayWindowSeconds * 2 + 2) * 1000, {
+    maxEntries: overrides.nonceCacheMaxEntries ?? config.nonceCacheMaxEntries,
+  });
   const rateLimitPerMinute = overrides.rateLimitPerMinute ?? config.rateLimitFreeTierPerMinute;
   const rateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
   // A separate instance (not the same `rateLimiter` used by POST /qsl's IP-keyed fallback budget):
@@ -224,7 +227,9 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   }
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
-    console.error(error);
+    // Replay-cache refusals are expected under attack and would flood the log with stack traces;
+    // the auth middleware logs them as a warning at most once a minute instead.
+    if (!(error instanceof ReplayCacheFullError || error instanceof ReplayShareExceededError)) console.error(error);
     let status = 502;
     const errorStatus = (error as { status?: unknown }).status;
     if (error instanceof SymbolRestError) status = error.status;
