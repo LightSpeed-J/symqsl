@@ -4,11 +4,13 @@ import { getNetworkProperties, getNodeTime, getTransactionFees } from './restCli
 // (or a full testnet reset), so a process-lifetime cache avoids a REST round trip per transaction.
 let currencyMosaicIdCache: bigint | undefined;
 let generationHashSeedCache: Buffer | undefined;
-let deadlineLimitsCache: { value: DeadlineLimits; fetchedAtMs: number } | undefined;
+let deadlineLimitsCache: { value: DeadlineLimits; fetchedAtWallMs: number; fetchedAtMonotonicMs: number } | undefined;
 let maxMessageSizeCache: number | undefined;
 let networkIdentifierCache: SymbolNetwork | undefined;
 // Unlike the seed or mosaic id, a stale deadline limit would fail into lost bonds rather than
-// failed signatures, so it is re-read hourly instead of cached for the process lifetime.
+// failed signatures, so it is re-read hourly instead of cached for the process lifetime. It is
+// re-read once an hour has passed on either clock, or the wall clock went back: the monotonic one
+// alone misses time the host spent suspended, the wall one alone can be stepped back.
 const DEADLINE_LIMITS_TTL_MS = 3_600_000;
 
 export async function getCurrencyMosaicId(): Promise<bigint> {
@@ -69,6 +71,12 @@ export interface DeadlineLimits {
   blockGenerationTargetMs: bigint;
 }
 
+function deadlineLimitsExpired(cache: { fetchedAtWallMs: number; fetchedAtMonotonicMs: number }): boolean {
+  const wallElapsed = Date.now() - cache.fetchedAtWallMs;
+  const monotonicElapsed = performance.now() - cache.fetchedAtMonotonicMs;
+  return wallElapsed < 0 || wallElapsed >= DEADLINE_LIMITS_TTL_MS || monotonicElapsed >= DEADLINE_LIMITS_TTL_MS;
+}
+
 const DURATION_UNITS_MS: Record<string, bigint> = { ms: 1n, s: 1000n, m: 60_000n, h: 3_600_000n, d: 86_400_000n };
 const DURATION_PATTERN = /^(\d+)(ms|s|m|h|d)$/;
 
@@ -83,10 +91,10 @@ export function parseConfigDuration(value: string | undefined, name: string): bi
  * Read from the node's `/network/properties` rather than assumed, because a wrong value here
  * would make every aggregate deadline the server accepts one the node later rejects — after the
  * hash lock confirmed, so every card's bond would be forfeited (security-critic finding, TODO-040
- * round 1). Fails closed if any is missing. Cached for an hour.
+ * round 1). Fails closed if any is missing. Cached for an hour (on either clock; see DEADLINE_LIMITS_TTL_MS).
  */
 export async function getDeadlineLimits(): Promise<DeadlineLimits> {
-  if (deadlineLimitsCache === undefined || Date.now() - deadlineLimitsCache.fetchedAtMs >= DEADLINE_LIMITS_TTL_MS) {
+  if (deadlineLimitsCache === undefined || deadlineLimitsExpired(deadlineLimitsCache)) {
     const properties = await getNetworkProperties();
     const value: DeadlineLimits = {
       maxTransactionLifetimeMs: parseConfigDuration(
@@ -102,7 +110,7 @@ export async function getDeadlineLimits(): Promise<DeadlineLimits> {
         'chain.blockGenerationTargetTime',
       ),
     };
-    deadlineLimitsCache = { value, fetchedAtMs: Date.now() };
+    deadlineLimitsCache = { value, fetchedAtWallMs: Date.now(), fetchedAtMonotonicMs: performance.now() };
   }
   return deadlineLimitsCache.value;
 }

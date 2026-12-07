@@ -13,7 +13,9 @@ export class FixedWindowRateLimiter {
   constructor(
     private readonly limit: number,
     private readonly windowMs: number = DEFAULT_WINDOW_MS,
-    private readonly now: () => number = Date.now,
+    // Monotonic: a wall clock stepped back would keep every window open, refusing a key that used
+    // up its budget until the clock caught up again.
+    private readonly now: () => number = () => performance.now(),
   ) {}
 
   // `checkAndConsume` below treats a lapsed window as "start fresh" via the same

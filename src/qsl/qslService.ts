@@ -866,8 +866,10 @@ export async function waitForConfirmation(
   hash: string,
   { timeoutMs = 60_000, intervalMs = 4_000 }: { timeoutMs?: number; intervalMs?: number } = {},
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  // Monotonic: a wall clock stepped forward would end the wait early and fail a relay whose lock
+  // may still confirm; one stepped back would stretch it.
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
     let status;
     try {
       status = await getTransactionStatus(hash);

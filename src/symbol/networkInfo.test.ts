@@ -56,6 +56,44 @@ describe('getDeadlineLimits', () => {
   });
 });
 
+describe('getDeadlineLimits cache', () => {
+  it('re-reads once an hour passes on either clock, or the wall clock goes back, and not before', async () => {
+    vi.resetModules();
+    const fresh = await import('./networkInfo.js');
+    let monotonic = 1_000;
+    let wall = Date.parse('2026-12-08T00:00:00Z');
+    const perf = vi.spyOn(performance, 'now').mockImplementation(() => monotonic);
+    const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => wall);
+    const lifetime = async () => (await fresh.getDeadlineLimits()).maxTransactionLifetimeMs / 3_600_000n;
+    let served = 0;
+    vi.mocked(getNetworkProperties).mockImplementation(async () => {
+      served += 1;
+      await Promise.resolve();
+      return {
+        chain: { currencyMosaicId: '0x1', maxTransactionLifetime: `${served}h`, blockGenerationTargetTime: '30s' },
+        plugins: { aggregate: { maxBondedTransactionLifetime: '48h' } },
+      };
+    });
+    try {
+      expect(await lifetime()).toBe(1n);
+      monotonic += 3_540_000; // 59 minutes on both clocks: still cached
+      wall += 3_540_000;
+      expect(await lifetime()).toBe(1n);
+      monotonic += 60_000; // an hour on the monotonic clock only (the wall clock lags behind it)
+      expect(await lifetime()).toBe(2n);
+      wall += 3_600_000; // an hour on the wall clock only (the host was suspended)
+      expect(await lifetime()).toBe(3n);
+      wall -= 1_000; // the wall clock goes back a second
+      expect(await lifetime()).toBe(4n);
+      expect(served).toBe(4);
+    } finally {
+      perf.mockRestore();
+      dateNow.mockRestore();
+      vi.mocked(getNetworkProperties).mockReset();
+    }
+  });
+});
+
 describe('getMaxMessageSize (TODO-037)', () => {
   it('fails closed on a malformed value, then reads plugins.transfer.maxMessageSize', async () => {
     const base = { chain: { currencyMosaicId: '0x1' } };

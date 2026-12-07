@@ -26,7 +26,9 @@ export class FairShareRateLimiter {
 
   constructor(
     private readonly limit: number,
-    private readonly now: () => number = Date.now,
+    // Monotonic: a wall clock stepped back would keep a drained window open, refusing everyone
+    // until the clock caught up again.
+    private readonly now: () => number = () => performance.now(),
     private readonly windowMs: number = DEFAULT_WINDOW_MS,
   ) {}
 

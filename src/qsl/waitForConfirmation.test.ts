@@ -70,6 +70,24 @@ describe('waitForConfirmation (TODO-034)', () => {
     expect(getTransactionStatus).toHaveBeenCalledTimes(3);
   });
 
+  it('measures the wait on the monotonic clock, so a wall clock stepped forward does not end it early', async () => {
+    let wall = Date.parse('2026-12-08T00:00:00Z');
+    const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => wall);
+    vi.mocked(getTransactionStatus)
+      .mockImplementationOnce(async () => {
+        wall += 86_400_000; // the wall clock steps forward a day during the first poll
+        await Promise.resolve();
+        return { group: 'unconfirmed', hash: HASH };
+      })
+      .mockResolvedValueOnce({ group: 'confirmed', hash: HASH });
+    try {
+      await expect(waitForConfirmation(HASH, { timeoutMs: 5_000, intervalMs: 1 })).resolves.toBeUndefined();
+    } finally {
+      dateNow.mockRestore();
+    }
+    expect(getTransactionStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('still aborts at once on a 4xx other than 404', async () => {
     vi.mocked(getTransactionStatus).mockImplementationOnce(async () => {
       await Promise.resolve();
