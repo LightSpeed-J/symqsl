@@ -56,6 +56,9 @@ export interface CreateAppOverrides {
   callsignLookupPerMinute?: number;
   callsignClaimsPerMinute?: number;
   callsignClaimsPerIpPerMinute?: number;
+  accountsPerMinute?: number;
+  accountsPerIpPerMinute?: number;
+  accountRegistryMaxAccounts?: number;
   /** Tests only: supplies the POST /callsigns/claims validation context instead of the Symbol node's. */
   claimContextProvider?: () => Promise<ClaimSubmissionContext>;
   /** Tests only: replaces announcing a validated callsign claim to the Symbol node. */
@@ -94,15 +97,17 @@ export function createApp(overrides: CreateAppOverrides = {}) {
   });
   const rateLimitPerMinute = overrides.rateLimitPerMinute ?? config.rateLimitFreeTierPerMinute;
   const rateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
-  // A separate instance (not the same `rateLimiter` used by POST /qsl's IP-keyed fallback budget):
-  // otherwise an anonymous caller's /qsl and /accounts traffic would silently share one counter per
-  // IP, contradicting the "separate budget" design this was meant to have (security-critic finding,
-  // TODO-028 round 1, Low) and making the budget an anonymous caller actually gets to /accounts
-  // depend on how much unrelated /qsl traffic it happens to also be sending.
-  const accountsRateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
+  // A separate instance and setting (not the `rateLimiter` used by POST /qsl's IP-keyed fallback
+  // budget): otherwise an anonymous caller's /qsl and /accounts traffic would share one counter per
+  // IP (security-critic finding, TODO-028 round 1, Low), and raising the signed-request budget would
+  // raise this one too.
+  const accountsRateLimiter = new FixedWindowRateLimiter(
+    overrides.accountsPerIpPerMinute ?? config.accountsPerIpPerMinute,
+  );
   const accountRegistry = createAccountRegistry(
     overrides.accountRegistryDbPath ?? config.accountRegistryDbPath,
     overrides.authChallengeExpirySeconds ?? config.authChallengeExpirySeconds,
+    { maxAccounts: overrides.accountRegistryMaxAccounts ?? config.accountRegistryMaxAccounts },
   );
   const requireSignedRequest = createRequireSignedRequest({
     authMode,
@@ -198,7 +203,14 @@ export function createApp(overrides: CreateAppOverrides = {}) {
       getBalance: overrides.getCurrencyBalance,
     }),
   );
-  app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter: accountsRateLimiter }));
+  app.use(
+    '/accounts',
+    createAccountsRouter({
+      accountRegistry,
+      rateLimiter: accountsRateLimiter,
+      globalRateLimiter: serverWideBudget(overrides.accountsPerMinute ?? config.accountsPerMinute),
+    }),
+  );
   app.use(
     '/callsigns',
     createCallsignsRouter({

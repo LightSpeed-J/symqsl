@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.21.0 |
+| バージョン | 0.22.0 |
 | 最終更新日 | 2026-12-07 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
@@ -234,7 +234,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 
 **残るリスク**: 署名者の異なるアカウントを5つと、接続元IPを5つ用意した攻撃者は、それぞれ2件ずつ枠を使って、サーバー全体の枠（既定値）を占有できる。各アカウントには、ノードに受け付けられるハッシュロックを出せるだけの残高（ハッシュロック量と手数料）が必要である。ハッシュロックが確定すれば手数料を支払い、ハッシュロック量はアグリゲートが確定するまでロックされる。一方、9項目目を満たしていても、ネットワークの混雑などで60秒以内に確定しなかったハッシュロックは、手数料を支払わずに枠を最大60秒占有できる。この占有がどの程度起こりうるかは、テストネットでの実測で確認していない。
 
-**サーバー全体の上限の公平な配分と、残るリスク**: サーバー全体の1分あたりの上限（`READS_PER_MINUTE`・`QSL_CREATIONS_PER_MINUTE`・`QSL_APPROVALS_PER_MINUTE`・`PENDING_LIST_PER_MINUTE`・`CALLSIGN_LOOKUP_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_MINUTE`）は、公平に配分する（2026-11-22、TODO-062）。各上限の半分（端数は先着順の側）は先着順で使われ、残りは予約として、その1分間の要求がまだ2回未満の「単位」（IPv4のアドレス、またはIPv6の/48。/48の中の/64はすべて同じ単位）だけが使える。そのため、少数の接続元が先着順の部分を使い切っても、それまで要求していなかった単位は、その上限について1分あたり2回までは通る。ただし、先着順の部分が使い切られている間は、1つの単位（同じIPv4アドレスを共有するCGNATの利用者や、同じ/48から/56や/64を配る事業者〔携帯回線等〕のIPv6の利用者は、まとめて1つの単位になる）は各上限について1分あたり2回までに限られる。`get`（承認待ちのカードでは読み取り4回）や、`pending`の直後の`approve`のように、同じ上限を3回以上使うコマンドは`429`になりうるため、1分ほど待ってやり直す。残るリスク: 予約まで使い切るには、予約の量の半分の数の、別々の単位（IPv4のアドレスかIPv6の/48）が要る。既定値では、`READS_PER_MINUTE`（600）で約150、`QSL_APPROVALS_PER_MINUTE`（60）と`CALLSIGN_LOOKUP_PER_MINUTE`（60）で15、`QSL_CREATIONS_PER_MINUTE`（30）と`CALLSIGN_CLAIMS_PER_MINUTE`（30）で8、`PENDING_LIST_PER_MINUTE`（20）で5である（先着順の半分を使い切る数個の接続元を除く）。カウントは1分ごとに戻るため、同じ単位の組を毎分使い続けられる。Torの出口ノード（千程度）や安価なプロキシーの多数のアドレス、/32のような大きなIPv6のプレフィックスを持つ相手には、なお可用性を損なわれうる（`429`は、ハッシュロックをアナウンスする前に返るため、資金は失われない）。この公平な配分は、`req.ip`が正しいこと（`TRUST_PROXY`が実際のプロキシーの段数と合い、アプリのポートにプロキシーを通らずに届かないこと）を前提とする。誤った設定では、`X-Forwarded-For`の偽装で配分が無効になるほか、他人のアドレスを名乗って、その人の予約の枠を使い切れる。上限を3以下にすると、予約は1以下になり、ほぼ先着順に戻る（起動時に警告を出す）。その場合も、承認する局は、別のサーバーや自分でローカルに起動したサーバーを使って承認できる（同じチェーンに届く）。
+**サーバー全体の上限の公平な配分と、残るリスク**: サーバー全体の1分あたりの上限（`READS_PER_MINUTE`・`QSL_CREATIONS_PER_MINUTE`・`QSL_APPROVALS_PER_MINUTE`・`PENDING_LIST_PER_MINUTE`・`CALLSIGN_LOOKUP_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`）は、公平に配分する（2026-11-22、TODO-062）。各上限の半分（端数は先着順の側）は先着順で使われ、残りは予約として、その1分間の要求がまだ2回未満の「単位」（IPv4のアドレス、またはIPv6の/48。/48の中の/64はすべて同じ単位）だけが使える。そのため、少数の接続元が先着順の部分を使い切っても、それまで要求していなかった単位は、その上限について1分あたり2回までは通る。ただし、先着順の部分が使い切られている間は、1つの単位（同じIPv4アドレスを共有するCGNATの利用者や、同じ/48から/56や/64を配る事業者〔携帯回線等〕のIPv6の利用者は、まとめて1つの単位になる）は各上限について1分あたり2回までに限られる。`get`（承認待ちのカードでは読み取り4回）や、`pending`の直後の`approve`のように、同じ上限を3回以上使うコマンドは`429`になりうるため、1分ほど待ってやり直す。残るリスク: 予約まで使い切るには、予約の量の半分の数の、別々の単位（IPv4のアドレスかIPv6の/48）が要る。既定値では、`READS_PER_MINUTE`（600）で約150、`QSL_APPROVALS_PER_MINUTE`（60）と`CALLSIGN_LOOKUP_PER_MINUTE`（60）で15、`QSL_CREATIONS_PER_MINUTE`（30）と`CALLSIGN_CLAIMS_PER_MINUTE`（30）で8、`PENDING_LIST_PER_MINUTE`（20）で5、`ACCOUNTS_PER_MINUTE`（30）で8である（先着順の半分を使い切る数個の接続元を除く）。カウントは1分ごとに戻るため、同じ単位の組を毎分使い続けられる。Torの出口ノード（千程度）や安価なプロキシーの多数のアドレス、/32のような大きなIPv6のプレフィックスを持つ相手には、なお可用性を損なわれうる（`429`は、ハッシュロックをアナウンスする前に返るため、資金は失われない）。この公平な配分は、`req.ip`が正しいこと（`TRUST_PROXY`が実際のプロキシーの段数と合い、アプリのポートにプロキシーを通らずに届かないこと）を前提とする。誤った設定では、`X-Forwarded-For`の偽装で配分が無効になるほか、他人のアドレスを名乗って、その人の予約の枠を使い切れる。上限を3以下にすると、予約は1以下になり、ほぼ先着順に戻る（起動時に警告を出す）。その場合も、承認する局は、別のサーバーや自分でローカルに起動したサーバーを使って承認できる（同じチェーンに届く）。
 
 **レスポンス（202 Accepted）**
 
@@ -390,7 +390,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 }
 ```
 
-同一の公開鍵が既に有効なアカウントとして登録済みの場合は`409`を返す（4章参照）。
+同一の公開鍵が既に有効なアカウントとして登録済みの場合は`409`、アカウントの数が上限（`ACCOUNT_REGISTRY_MAX_ACCOUNTS`）に達している場合は`503`を返す（4章参照）。
 
 ### 3.7 POST /accounts/:challengeId/confirm — アカウントの有効化
 
@@ -420,7 +420,7 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
 { "publicKey": "a1b2...（64桁hex）", "tier": "free", "status": "active" }
 ```
 
-チャレンジが存在しない・消費済みの場合は`404`、有効期限切れの場合は`410`、署名が正しくない場合は`400`を返す（4章参照）。既に有効化済みの公開鍵に対する、正しい署名での再確認は、同じレスポンスを冪等に返す（誤った署名での再確認は、消費済みチャレンジへの正しくないアクセスとして`404`になる）。
+チャレンジが存在しない・消費済みの場合は`404`、有効期限切れの場合は`410`、署名が正しくない場合は`400`（`challengeId`が32桁の小文字の16進数でない場合も）、新しいアカウントを作る確認でアカウントの数が上限に達している場合は`503`を返す（4章参照）。既に有効化済みの公開鍵に対する、正しい署名での再確認は、チャレンジの有効期限までは、同じレスポンスを冪等に返す（誤った署名での再確認は、消費済みチャレンジへの正しくないアクセスとして`404`になる。有効期限を過ぎると、消費済みのチャレンジは削除され、再確認も`404`になる）。
 
 **未登録の公開鍵の扱い**: 登録は任意。未登録の公開鍵も`free`ティア相当の既定のレート制限で`POST /qsl`等を呼び出せる（1.1節参照）。
 
@@ -685,9 +685,9 @@ CLIクライアントが、ある証明者による、ある局への証明と�
 | 410 | `POST /accounts/:challengeId/confirm`で、チャレンジが有効期限切れの場合（3.7節） |
 | 413 | リクエスト本文が上限（20KB）を超えた場合 |
 | 415 | JSONのリクエスト本文が圧縮されている場合（`identity`以外の`Content-Encoding`が付いている。1章参照）、またはcharsetがUTF-8以外の場合 |
-| 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）、リプレイ防止のために覚えておく組の、接続元の単位（IPv4のアドレスまたはIPv6の/48）ごとの持ち分（`NONCE_CACHE_MAX_ENTRIES`の1%。全体の5分の4が埋まった後は、64組未満の単位だけ。`AUTH_MODE=required`のとき。`Retry-After`は組を保つ最短の時間（`AUTH_REPLAY_WINDOW_SECONDS`の2倍＋2秒、既定122）秒）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`（3.12・3.13節）は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`RATE_LIMIT_FREE_PER_MINUTE`（他とは別の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`と`GET /callsigns/attestations`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`（2つで共通の枠）。`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE`（3つで共通の枠） |
+| 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）、リプレイ防止のために覚えておく組の、接続元の単位（IPv4のアドレスまたはIPv6の/48）ごとの持ち分（`NONCE_CACHE_MAX_ENTRIES`の1%。全体の5分の4が埋まった後は、64組未満の単位だけ。`AUTH_MODE=required`のとき。`Retry-After`は組を保つ最短の時間（`AUTH_REPLAY_WINDOW_SECONDS`の2倍＋2秒、既定122）秒）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`（3.12・3.13節）は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`ACCOUNTS_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`ACCOUNTS_PER_MINUTE`（既定30回/分）（どちらも2つで共通の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`と`GET /callsigns/attestations`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`（2つで共通の枠）。`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE`（3つで共通の枠） |
 | 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー。`POST /qsl`で、ハッシュロックのアナウンス後の中継に失敗した場合も`502`を返す。メッセージは次のいずれかで、再送の可否を示す（3.3節）: ハッシュロックの確定を確認できなかった（確定後に再送）、アグリゲートのアナウンスが一時的な失敗で終わった（再送）、ノードがハッシュロックの失敗を報告した（一度も確定していなければ何もロックされていない）、ノードまたは前段のプロキシがアグリゲートを拒否した（このサーバーでの再送は見込みが低く、別のサーバーなら成功しうる） |
-| 503 | `GET /qsl/pending`で、同時に処理する呼び出しが上限（サーバー全体で4件、接続元IPあたり1件）に達している場合（`Retry-After: 10`、3.9節）。または`POST /qsl`で、ハッシュロックの確定待ちをしているリクエストの数が、サーバー全体の上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）、署名者あたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`、既定2）、または接続元IPあたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`、既定2）に達している場合。`Retry-After: 30`ヘッダーを付ける（3.3節）。または`AUTH_MODE=required`の署名付きのリクエスト（1.1節）で、リプレイ防止のために覚えておく組の数が上限（`NONCE_CACHE_MAX_ENTRIES`、既定100000）に達している場合（`Retry-After`は429と同じく組を保つ最短の時間の秒数。組が期限切れになれば受け付ける） |
+| 503 | `GET /qsl/pending`で、同時に処理する呼び出しが上限（サーバー全体で4件、接続元IPあたり1件）に達している場合（`Retry-After: 10`、3.9節）。または`POST /qsl`で、ハッシュロックの確定待ちをしているリクエストの数が、サーバー全体の上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）、署名者あたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`、既定2）、または接続元IPあたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`、既定2）に達している場合。`Retry-After: 30`ヘッダーを付ける（3.3節）。または`AUTH_MODE=required`の署名付きのリクエスト（1.1節）で、リプレイ防止のために覚えておく組の数が上限（`NONCE_CACHE_MAX_ENTRIES`、既定100000）に達している場合（`Retry-After`は429と同じく組を保つ最短の時間の秒数。組が期限切れになれば受け付ける）。または`POST /accounts`・`POST /accounts/:challengeId/confirm`で、アカウントの数が上限（`ACCOUNT_REGISTRY_MAX_ACCOUNTS`、既定100000）に達している場合（3.6・3.7節） |
 
 ## 5. 処理シーケンス
 
@@ -852,3 +852,4 @@ CLIの`lookup`と`attest check`と同じ処理を行う（3.2節・3.11節・3.1
 | 0.19.0 | 2026-11-29 | 1章: 版（リポジトリとCLIの単独パッケージに共通の版番号。0.xの間はマイナーバージョンの間でAPIが変わることがあり、変更は`CHANGELOG.md`に記載する。TODO-069）を追加 |
 | 0.20.0 | 2026-12-07 | 1.1節: `nonce`を1〜64文字に限る（2026-12-07のレビューの指摘の修正） |
 | 0.21.0 | 2026-12-07 | 4章の`429`・`503`に、署名付きのリクエストでリプレイ防止の組の数が、接続元の単位の持ち分・全体の上限に達した場合を追加 |
+| 0.22.0 | 2026-12-07 | 3.6・3.7節: アカウントの数の上限（`503`）と`challengeId`の形式を追加し、再確認の冪等性をチャレンジの有効期限までとする。4章の`429`・`503`と公平な配分の一覧に`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`・`ACCOUNT_REGISTRY_MAX_ACCOUNTS`を反映 |

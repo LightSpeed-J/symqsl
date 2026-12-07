@@ -59,7 +59,7 @@ export const config = {
   authChallengeExpirySeconds: positiveIntegerEnv('AUTH_CHALLENGE_EXPIRY_SECONDS', 300),
   // Per-minute request budget for the (currently only) 'free' tier, keyed by signer keyid when
   // signature-verified, else by client address (IPv4, or IPv6 /64; src/auth/clientKey.ts). Shared by
-  // the five signed routes (see authMode).
+  // the five signed routes (see authMode). Not used by /accounts (ACCOUNTS_PER_IP_PER_MINUTE).
   rateLimitFreeTierPerMinute: positiveIntegerEnv('RATE_LIMIT_FREE_PER_MINUTE', 30),
   // Process-wide cap on POST /qsl requests concurrently waiting for their hash lock to confirm
   // (each holds its request open and polls the Symbol node for up to 60s), and the share of it any
@@ -105,6 +105,16 @@ export const config = {
   // Kept well below it: a valid claim costs nothing with a throwaway key, so a per-IP budget equal
   // to the global one would let a single source drain it. A station claims once, so a few suffice.
   callsignClaimsPerIpPerMinute: positiveIntegerEnv('CALLSIGN_CLAIMS_PER_IP_PER_MINUTE', 3),
+  // Per-source-IP per-minute budget shared by POST /accounts and POST /accounts/:challengeId/confirm,
+  // checked first. Registering takes two requests, once; kept well below ACCOUNTS_PER_MINUTE.
+  accountsPerIpPerMinute: positiveIntegerEnv('ACCOUNTS_PER_IP_PER_MINUTE', 5),
+  // Process-wide per-minute budget shared by the same two routes, spent only by well-formed requests.
+  // Each POST /accounts writes a row kept until its expiry, so without it many sources within their
+  // per-IP budget could grow the registry without limit.
+  accountsPerMinute: positiveIntegerEnv('ACCOUNTS_PER_MINUTE', 30),
+  // Most accounts the registry keeps (nothing deletes one but the operator); past it, registration
+  // answers 503.
+  accountRegistryMaxAccounts: positiveIntegerEnv('ACCOUNT_REGISTRY_MAX_ACCOUNTS', 100_000),
   // Serves the read-only browser UI in web/ at "/" (TODO-031). "false" turns it off (API only).
   webUiEnabled: booleanEnv('WEB_UI_ENABLED', true),
 };
@@ -118,10 +128,18 @@ for (const [name, value] of [
   ['PENDING_LIST_PER_MINUTE', config.pendingListPerMinute],
   ['CALLSIGN_LOOKUP_PER_MINUTE', config.callsignLookupPerMinute],
   ['CALLSIGN_CLAIMS_PER_MINUTE', config.callsignClaimsPerMinute],
+  ['ACCOUNTS_PER_MINUTE', config.accountsPerMinute],
 ] as const) {
   if (value <= 3) {
     console.warn(`${name}=${value} leaves almost no reserve for light users; a single source can use it all up`);
   }
+}
+
+// One source must not be able to take most of the server-wide /accounts budget by itself.
+if (config.accountsPerIpPerMinute * 4 > config.accountsPerMinute) {
+  console.warn(
+    `ACCOUNTS_PER_IP_PER_MINUTE=${config.accountsPerIpPerMinute} is over a quarter of ACCOUNTS_PER_MINUTE=${config.accountsPerMinute}; a few sources can use up registration for everyone`,
+  );
 }
 
 // Without PUBLIC_AUTHORITY the server would compare a signature's @authority with the request's

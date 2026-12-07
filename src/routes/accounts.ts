@@ -1,14 +1,17 @@
 import { Router } from 'express';
-import { clientKey } from '../auth/clientKey.js';
+import { clientKey, reserveKey } from '../auth/clientKey.js';
 import type { AccountRegistry } from '../auth/accountRegistry.js';
 import { RateLimitError } from '../auth/errors.js';
+import type { FairShareRateLimiter } from '../auth/fairShareLimiter.js';
 import type { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
-import { ConflictError, GoneError, NotFoundError } from './httpErrors.js';
+import { ConflictError, GoneError, NotFoundError, ServiceUnavailableError } from './httpErrors.js';
 import { ValidationError, requestBody, requireHexKey, requireHexSignatureField } from './validation.js';
 
 export function createAccountsRouter(deps: {
   accountRegistry: AccountRegistry;
   rateLimiter: FixedWindowRateLimiter;
+  /** Server-wide budget shared by both routes (ACCOUNTS_PER_MINUTE), spent after validation. */
+  globalRateLimiter: FairShareRateLimiter;
 }): Router {
   const router = Router();
 
@@ -16,10 +19,13 @@ export function createAccountsRouter(deps: {
     try {
       if (!deps.rateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const publicKey = requireHexKey(requestBody(req.body).publicKey, 'publicKey').toLowerCase();
+      // Many /64s each within their own budget could otherwise write rows without limit.
+      if (!deps.globalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       const result = deps.accountRegistry.createChallenge(publicKey);
       if (result === 'already_active') {
         throw new ConflictError('publicKey is already registered as an active account');
       }
+      if (result === 'full') throw new ServiceUnavailableError('the account registry is full');
       res.status(201).json(result);
     } catch (error) {
       next(error);
@@ -34,7 +40,11 @@ export function createAccountsRouter(deps: {
       // reopened the unauthenticated-resource-exhaustion risk (R7/TODO-015) on a brand-new endpoint
       // (security-critic finding, TODO-028 round 1, High).
       if (!deps.rateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
+      // The only IDs createChallenge issues; anything else is refused before it costs any budget.
+      if (!/^[0-9a-f]{32}$/.test(req.params.challengeId))
+        throw new ValidationError('challengeId must be 32 lowercase hex characters');
       const signature = requireHexSignatureField(requestBody(req.body).signature, 'signature');
+      if (!deps.globalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
       const result = deps.accountRegistry.confirmChallenge(req.params.challengeId, signature);
       switch (result.kind) {
         case 'not_found':
@@ -43,6 +53,8 @@ export function createAccountsRouter(deps: {
           throw new GoneError('challenge expired');
         case 'invalid_signature':
           throw new ValidationError('signature does not verify against the challenge nonce');
+        case 'full':
+          throw new ServiceUnavailableError('the account registry is full');
         case 'ok':
           res.status(200).json({ publicKey: result.publicKey, tier: result.tier, status: result.status });
       }

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAccountRegistry } from '../auth/accountRegistry.js';
+import { FairShareRateLimiter } from '../auth/fairShareLimiter.js';
 import { FixedWindowRateLimiter } from '../auth/rateLimiter.js';
 import { registrationChallengeMessage } from '../http/signatureBase.js';
 import { createAccountsRouter } from './accounts.js';
@@ -19,12 +20,17 @@ function sign(privateKey: ReturnType<typeof generateKeyPairSync>['privateKey'], 
   return cryptoSign(null, Buffer.from(message), privateKey).toString('hex');
 }
 
-function startServer(rateLimitPerMinute = 1000): { server: Server; baseUrl: Promise<string> } {
-  const accountRegistry = createAccountRegistry(':memory:', 300);
+function startServer(
+  rateLimitPerMinute = 1000,
+  globalPerMinute = 1000,
+  maxAccounts = 1000,
+): { server: Server; baseUrl: Promise<string> } {
+  const accountRegistry = createAccountRegistry(':memory:', 300, { maxAccounts });
   const rateLimiter = new FixedWindowRateLimiter(rateLimitPerMinute);
   const app = express();
   app.use(express.json());
-  app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter }));
+  const globalRateLimiter = new FairShareRateLimiter(globalPerMinute);
+  app.use('/accounts', createAccountsRouter({ accountRegistry, rateLimiter, globalRateLimiter }));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     let status = 500;
     if (error instanceof ValidationError) status = 400;
@@ -109,7 +115,7 @@ describe('accounts router', () => {
     server = started.server;
     const baseUrl = await started.baseUrl;
 
-    const res = await fetch(`${baseUrl}/accounts/deadbeef/confirm`, {
+    const res = await fetch(`${baseUrl}/accounts/${'0'.repeat(32)}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ signature: '00'.repeat(64) }),
@@ -147,12 +153,12 @@ describe('accounts router', () => {
     server = started.server;
     const baseUrl = await started.baseUrl;
 
-    const first = await fetch(`${baseUrl}/accounts/deadbeef/confirm`, {
+    const first = await fetch(`${baseUrl}/accounts/${'0'.repeat(32)}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ signature: '00'.repeat(64) }),
     });
-    const second = await fetch(`${baseUrl}/accounts/deadbeef/confirm`, {
+    const second = await fetch(`${baseUrl}/accounts/${'0'.repeat(32)}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ signature: '00'.repeat(64) }),
@@ -160,6 +166,51 @@ describe('accounts router', () => {
 
     expect(first.status).not.toBe(429);
     expect(second.status).toBe(429);
+  });
+
+  it('spends the server-wide budget only on well-formed requests, across both routes', async () => {
+    const started = startServer(1000, 2);
+    server = started.server;
+    const baseUrl = await started.baseUrl;
+    const post = (path: string, body: object) =>
+      fetch(`${baseUrl}/accounts${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    expect((await post('', { publicKey: 'not-hex' })).status).toBe(400); // costs no budget
+    expect((await post('/deadbeef/confirm', { signature: '00'.repeat(64) })).status).toBe(400); // nor does this
+    expect((await post('', { publicKey: generateKeyPair().publicKeyHex })).status).toBe(201);
+    expect((await post(`/${'0'.repeat(32)}/confirm`, { signature: '00'.repeat(64) })).status).toBe(404);
+    expect((await post('', { publicKey: generateKeyPair().publicKeyHex })).status).toBe(429);
+  });
+
+  it('answers 503 once the registry holds maxAccounts accounts', async () => {
+    const started = startServer(1000, 1000, 1);
+    server = started.server;
+    const baseUrl = await started.baseUrl;
+    const { publicKeyHex, privateKey } = generateKeyPair();
+    const challenge = (await (
+      await fetch(`${baseUrl}/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ publicKey: publicKeyHex }),
+      })
+    ).json()) as { challengeId: string; nonce: string };
+    const confirmed = await fetch(`${baseUrl}/accounts/${challenge.challengeId}/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ signature: sign(privateKey, registrationChallengeMessage(challenge)) }),
+    });
+    expect(confirmed.status).toBe(200);
+
+    const refused = await fetch(`${baseUrl}/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicKey: generateKeyPair().publicKeyHex }),
+    });
+    expect(refused.status).toBe(503);
   });
 
   it('returns 400 for a malformed publicKey', async () => {

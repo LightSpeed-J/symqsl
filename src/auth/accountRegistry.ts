@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS registration_challenges (
   created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_registration_challenges_public_key ON registration_challenges(public_key);
+CREATE INDEX IF NOT EXISTS idx_registration_challenges_expires_at ON registration_challenges(expires_at);
 `;
 
 export interface CreateChallengeResult {
@@ -36,11 +37,15 @@ export type ConfirmResult =
   | { kind: 'not_found' }
   | { kind: 'expired' }
   | { kind: 'invalid_signature' }
+  | { kind: 'full' }
   | { kind: 'ok'; publicKey: string; tier: string; status: string };
 
 export interface AccountRegistry {
-  /** Issues a fresh registration challenge, or `'already_active'` if the key is already registered. */
-  createChallenge(publicKeyHex: string): CreateChallengeResult | 'already_active';
+  /**
+   * Issues a fresh registration challenge, `'already_active'` if the key is already registered, or
+   * `'full'` if the registry holds `maxAccounts` accounts.
+   */
+  createChallenge(publicKeyHex: string): CreateChallengeResult | 'already_active' | 'full';
   /** Verifies `signatureHex` over the challenge's nonce and activates the account on first success. */
   confirmChallenge(challengeId: string, signatureHex: string): ConfirmResult;
   close(): void;
@@ -60,24 +65,44 @@ interface ChallengeRow {
   consumed_at: string | null;
 }
 
+/** Most expired challenges one sweep deletes, so a backlog (e.g. after an upgrade) is spread out. */
+const SWEEP_BATCH = 1000;
+
 export function createAccountRegistry(
   dbPath: string,
   challengeExpirySeconds: number,
-  now: () => Date = () => new Date(),
+  options: {
+    /** Most accounts kept; past it no new account is created (nothing else ever deletes one). */
+    maxAccounts?: number;
+    /** For tests. */
+    now?: () => Date;
+  } = {},
 ): AccountRegistry {
+  const now = options.now ?? (() => new Date());
+  const maxAccounts = options.maxAccounts ?? Number.POSITIVE_INFINITY;
+  if (!(maxAccounts >= 1)) throw new Error(`maxAccounts must be at least 1, got ${maxAccounts}`);
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
+  // Counted at startup and then kept in step, so no request pays for a COUNT over the table. Only
+  // when the cached value reaches the cap is it counted again, so rows an operator deleted (or
+  // another process added) are seen before anyone is refused.
+  const countAccounts = db.prepare('SELECT COUNT(*) AS n FROM accounts');
+  const recount = () => Number((countAccounts.get() as { n: number | bigint }).n);
+  let accountCount = recount();
+  const atCap = () => accountCount >= maxAccounts && (accountCount = recount()) >= maxAccounts;
 
   const findActiveAccount = db.prepare(`SELECT * FROM accounts WHERE public_key = ? AND status = 'active'`);
-  // Expired, never-confirmed challenges are pure clutter (they can never be confirmed — see
-  // confirmChallenge's expiry check below) and nothing else ever deletes them, so unlike the
-  // in-memory nonce cache/rate limiter, an unbounded POST /accounts stream would otherwise grow
-  // this table (and the SQLite file) forever, surviving restarts (security-critic finding, TODO-028
-  // round 1, High). Swept opportunistically on every createChallenge call rather than run as a
-  // separate background job, keeping the registry free of timers/scheduling.
+  // Every challenge past its expiry is clutter: an unconsumed one can never be confirmed, and a
+  // consumed one only served re-confirmation, which ends at the expiry too (see confirmChallenge).
+  // Nothing else deletes them, so unlike the in-memory nonce cache/rate limiter, a POST /accounts
+  // stream would otherwise grow this table (and the SQLite file) forever, surviving restarts
+  // (security-critic finding, TODO-028 round 1, High). Swept on every createChallenge call rather
+  // than by a background job, keeping the registry free of timers. The expires_at index keeps each
+  // sweep to the rows it deletes instead of a scan of the whole table.
   const deleteExpiredChallenges = db.prepare(
-    'DELETE FROM registration_challenges WHERE consumed_at IS NULL AND expires_at < ?',
+    `DELETE FROM registration_challenges WHERE rowid IN
+       (SELECT rowid FROM registration_challenges WHERE expires_at < ? LIMIT ${SWEEP_BATCH})`,
   );
   const insertChallenge = db.prepare(
     'INSERT INTO registration_challenges (challenge_id, public_key, nonce, expires_at) VALUES (?, ?, ?, ?)',
@@ -93,6 +118,8 @@ export function createAccountRegistry(
     createChallenge(publicKeyHex) {
       deleteExpiredChallenges.run(now().toISOString());
       if (findActiveAccount.get(publicKeyHex)) return 'already_active';
+      // A key with an account row of any status takes no new slot (as in confirmChallenge).
+      if (!findAccount.get(publicKeyHex) && atCap()) return 'full';
 
       const challengeId = randomBytes(16).toString('hex');
       const nonce = randomBytes(32).toString('hex');
@@ -116,7 +143,10 @@ export function createAccountRegistry(
 
       if (row.consumed_at !== null) {
         // Idempotent re-confirmation of an already-active account (external-design.md §3.7): the
-        // only path back out of the default "already consumed -> not found" rule.
+        // only path back out of the default "already consumed -> not found" rule. It lasts until the
+        // challenge's expiry, when the sweep deletes the row anyway; refuse it here too, so the
+        // answer does not depend on whether a sweep has run yet.
+        if (now().toISOString() > row.expires_at) return { kind: 'not_found' };
         const account = findAccount.get(row.public_key) as AccountRow | undefined;
         if (signatureValid && account?.status === 'active') {
           return { kind: 'ok', publicKey: account.public_key, tier: account.tier, status: account.status };
@@ -127,7 +157,8 @@ export function createAccountRegistry(
       if (now().toISOString() > row.expires_at) return { kind: 'expired' };
       if (!signatureValid) return { kind: 'invalid_signature' };
 
-      upsertAccount.run(row.public_key);
+      if (!findAccount.get(row.public_key) && atCap()) return { kind: 'full' };
+      if (upsertAccount.run(row.public_key).changes > 0) accountCount += 1;
       consumeChallenge.run(now().toISOString(), challengeId);
       const account = findAccount.get(row.public_key) as AccountRow | undefined;
       if (!account) throw new Error('account row missing immediately after insert');
