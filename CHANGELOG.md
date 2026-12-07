@@ -23,6 +23,7 @@ To be released as 0.1.0, the first public version of the repository. It has not 
 
 ### Security
 
+- **Telling a genuine release apart:** `SECURITY.md` says how to check a published CLI version before its first run (the exact package name, and npm provenance naming this repository and its release workflow, at the commit of the version's `cli-v<version>` tag), that provenance does not prove the single maintainer meant to publish it, to run the exact version checked, and what to do if the project goes quiet; the READMEs and the npm package page say the same in short.
 - The CLI derives keys, signs and verifies with `symbol-sdk`'s JavaScript Ed25519 implementation, not its default WebAssembly build: that build (`symbol-crypto-wasm-node` 0.1.1) contains `curve25519-dalek` 3.2.0, which is affected by RUSTSEC-2024-0344 and has not been republished upstream. Keys and signatures are unchanged (checked against the RFC 8032 vectors, `node:crypto` and the WebAssembly build). Because the JavaScript verify alone accepts signatures made against small-order public keys, which the WebAssembly build and the Symbol node refuse, every signature the CLI checks (pending cards, attestations) now also has its public key and S checked first.
 
 ### Known limitations

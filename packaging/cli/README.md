@@ -31,6 +31,16 @@ npx symqsl@<version> claim <your callsign> --server https://<symqsl server>
 npx symqsl@<version> lookup <callsign> --server https://<symqsl server>
 ```
 
+**Check a version before you first run it.** This text can be copied word for word onto a lookalike package, so check
+the facts, not the page's links. The package name is exactly `symqsl` (unscoped). Every runnable version is built by the
+release workflow of the repository `github.com/LightSpeed-J/symqsl`: on
+`https://www.npmjs.com/package/symqsl/v/<version>` (type the address), the **Provenance** section must show a source
+commit in exactly that repository and the build file `.github/workflows/release-cli.yml`, and that repository's tag
+`cli-v<version>` must point to that commit. Only the code-free placeholders `0.0.0` and `0.0.0-stage` have none.
+Provenance does not prove that the project's single maintainer meant to publish a version, so run the exact version you
+checked (never a range or `@latest`), and move to a new one only after checking it the same way. The full steps, and
+what to do if the project goes quiet, are in SECURITY.md in that repository (section "Telling a genuine release apart").
+
 Run `npx symqsl@<version>` with no command for the full list (including `resubmit`, `outbox`, `attest`, `attestors`,
 `register` and `--to-callsign`). `--version` prints the version you have (say it when you report a problem); changes
 between versions are listed in the project's
