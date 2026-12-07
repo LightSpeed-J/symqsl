@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import {
   assertAuthMode,
   envValueOr,
+  exposureHints,
   parseBoolean,
   parsePositiveBlocks,
   parsePort,
@@ -150,6 +151,20 @@ if (config.authMode === 'required' && config.publicAuthority === undefined) {
   throw new Error(
     'AUTH_MODE=required needs PUBLIC_AUTHORITY: the host[:port] clients use to reach this server (or "from-host" to ' +
       "check against each request's Host header, which a relaying party can set)",
+  );
+}
+
+// In observation mode, requests that are unsigned (silently), badly signed or replayed (with a log
+// line) go through, which is fine on this machine but not where others can reach the server: the
+// Docker image listens on 0.0.0.0, and a reverse proxy in front shows in TRUST_PROXY or
+// PUBLIC_AUTHORITY (TODO-088). Warn rather than refuse, so the server can still be tried out.
+const exposure = config.authMode === 'observation' ? exposureHints(config) : [];
+if (exposure.length > 0) {
+  console.warn(
+    `AUTH_MODE=observation, and ${exposure.join(', ')} suggests other machines may reach this server: unsigned ` +
+      'requests are let through silently, badly signed or replayed ones with only a log line, and their rate limit ' +
+      'falls back to the source address. Harmless if only this machine can reach the port (e.g. Docker -p 127.0.0.1:3000:3000); ' +
+      'otherwise set AUTH_MODE=required with PUBLIC_AUTHORITY.',
   );
 }
 

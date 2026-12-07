@@ -86,3 +86,38 @@ export function assertAuthMode(value: string): 'observation' | 'required' {
   }
   return value;
 }
+
+/**
+ * Whether listening on `host` keeps the server reachable from this machine only: `localhost`, an
+ * IPv4 address in 127.0.0.0/8, or `::1` (also written out, or as `::ffff:127.x.x.x`). Anything else,
+ * the wildcards `0.0.0.0` and `::` included, may be reachable from elsewhere.
+ */
+export function isLoopbackHost(host: string): boolean {
+  const value = host.trim().toLowerCase();
+  if (value === 'localhost' || value === '::1' || /^(?:0{1,4}:){7}0{0,3}1$/.test(value)) return true;
+  const ipv4 = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
+  return ipv4 !== null && ipv4[1] === '127' && ipv4.slice(2).every((part) => Number(part) <= 255);
+}
+
+/**
+ * Settings that suggest machines other than this one can reach the server (TODO-088): a non-loopback
+ * `HOST`, a reverse proxy in front (`TRUST_PROXY`), or a `PUBLIC_AUTHORITY` that is `from-host` or not loopback. One entry
+ * per setting found, worded for a warning; empty when none is.
+ */
+export function exposureHints(settings: {
+  host: string;
+  trustProxy: unknown;
+  publicAuthority: string | undefined;
+}): string[] {
+  const hints: string[] = [];
+  if (!isLoopbackHost(settings.host)) hints.push(`HOST=${settings.host}`);
+  if (settings.trustProxy !== undefined) hints.push('TRUST_PROXY is set');
+  const authority = settings.publicAuthority;
+  // `from-host` says outside clients are expected, whatever name they use.
+  if (authority === 'from-host') hints.push('PUBLIC_AUTHORITY=from-host');
+  else if (authority !== undefined) {
+    const name = authority.startsWith('[') ? authority.slice(1, authority.indexOf(']')) : authority.split(':')[0];
+    if (!isLoopbackHost(name)) hints.push(`PUBLIC_AUTHORITY=${authority}`);
+  }
+  return hints;
+}

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.43.0 |
+| バージョン | 0.44.0 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -129,6 +129,7 @@
 | 2026-12-08 | アカウントレジストリの強化（期限切れのチャレンジの索引付きの削除、ACCOUNTS_PER_IP_PER_MINUTE・ACCOUNTS_PER_MINUTE・ACCOUNT_REGISTRY_MAX_ACCOUNTS、challengeIdの形式）：src/auth/accountRegistry.ts・src/routes/accounts.ts・src/app.ts・src/config.ts・.env.example・外部設計書3.6・3.7・4章（日英）・技術ガイド§2.3（日英）・内部設計書§7 | 4 | 合格 | なし（Medium 1件〔accountsの表の際限のない増加〕→修正） | なし（追加の回のLow 1件〔テストの追加〕は反映し、npm run verifyで確認）。残るリスク（使い捨ての鍵で上限まで埋められる）を技術ガイド§2.3に記載し、アカウントで何かを許可・制限するときに見直す |
 | 2026-12-08 | Monotonic clocks: rate limiters, hash-lock confirmation wait, deadline-limits cache (networkInfo.ts) | 3 | Pass (T1) | 0/0 | Accepted: registration challenges keep wall-clock expiry (persisted across restarts; rows bounded by ACCOUNTS_PER_MINUTE) |
 | 2026-12-08 | TODO-087: strict CLI argument parsing (client/cliArgs.ts, cli.ts, build-cli-package.mjs file list) | 3 | Pass (T1) | 0/0 | Accepted: argv in error messages is escaped by displaySafe in main; a file whose name starts with a dash needs ./ |
+| 2026-12-08 | TODO-088: startup warning for observation mode (src/config.ts, src/envParsers.ts) | 2 | Pass (T1) | 0/0 | For the user: before the Docker image is advertised for internet hosting, decide whether to make AUTH_MODE=required the default or refuse to start in observation mode. A proxy leaving no trace in HOST/TRUST_PROXY/PUBLIC_AUTHORITY cannot be detected (documented limit of a settings-based check) |
 
 ## 9. 変更履歴
 
@@ -177,3 +178,4 @@
 | 0.41.0 | 2026-12-08 | 1回目: Medium 1・Low 3。2回目: Low 2（数のずれ、振る舞いの変更）。3回目: 指摘なし。追加の回（ユーザーの承認）: Low 1（テスト） |
 | 0.42.0 | 2026-12-08 | R1: Low, the cache missed host-suspend time (fixed with both clocks); Low, challenge expiry on the wall clock (accepted). R2: no new findings. R3: confirmation (networkInfo.ts in section 4 scope), passed |
 | 0.43.0 | 2026-12-08 | R1: Medium, leftover positionals ignored (one-dash or typographic-dash flags, a value after a boolean flag); now refused. R2: Lows, more dash-like characters (U+30FC, U+00AD and others) and the --name=value error echoing the value; fixed. R3: confirmation (client in section 4 scope), no findings |
+| 0.44.0 | 2026-12-08 | R1: Medium, a same-machine reverse proxy with HOST=127.0.0.1 got no warning (now TRUST_PROXY and PUBLIC_AUTHORITY count too); Lows: Docker wording, message completeness, boundary tests. R2: Lows, boundary tests missing (added), from-host not counted (now counted) |

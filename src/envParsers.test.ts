@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   envValueOr,
+  exposureHints,
+  isLoopbackHost,
   parseBoolean,
   parsePort,
   parsePositiveBlocks,
@@ -58,5 +60,61 @@ describe('PUBLIC_AUTHORITY (TODO-029)', () => {
     for (const bad of ['https://symqsl.example.org', 'symqsl.example.org/', 'a b', 'user@host', 'bücher.de']) {
       expect(() => parsePublicAuthority(bad)).toThrow('PUBLIC_AUTHORITY must be');
     }
+  });
+});
+
+describe('isLoopbackHost (TODO-088)', () => {
+  it('accepts only addresses reachable from this machine alone', () => {
+    for (const host of [
+      '127.0.0.1',
+      '127.1.2.3',
+      'localhost',
+      'LOCALHOST',
+      '::1',
+      '0:0:0:0:0:0:0:1',
+      '::ffff:127.0.0.1',
+    ]) {
+      expect(isLoopbackHost(host), host).toBe(true);
+    }
+    for (const host of [
+      '0.0.0.0',
+      '::',
+      '192.168.1.10',
+      '10.0.0.1',
+      '128.0.0.1',
+      '127.0.0.256',
+      'example.org',
+      '::ffff:10.0.0.1',
+      '',
+      '127.0.0.1.example.org',
+      '0127.0.0.1',
+      'localhost.example.org',
+    ]) {
+      expect(isLoopbackHost(host), host).toBe(false);
+    }
+  });
+});
+
+describe('exposureHints (TODO-088)', () => {
+  it('names each setting suggesting other machines can reach the server', () => {
+    const local = { host: '127.0.0.1', trustProxy: undefined, publicAuthority: undefined };
+    expect(exposureHints(local)).toEqual([]);
+    expect(exposureHints({ ...local, publicAuthority: 'localhost:3000' })).toEqual([]);
+    expect(exposureHints({ ...local, publicAuthority: '[::1]:3000' })).toEqual([]);
+    expect(exposureHints({ ...local, publicAuthority: 'localhost' })).toEqual([]);
+    expect(exposureHints({ ...local, host: '0.0.0.0' })).toEqual(['HOST=0.0.0.0']);
+    expect(exposureHints({ ...local, publicAuthority: 'from-host' })).toEqual(['PUBLIC_AUTHORITY=from-host']);
+    expect(exposureHints({ ...local, publicAuthority: '127.0.0.1.example.org' })).toEqual([
+      'PUBLIC_AUTHORITY=127.0.0.1.example.org',
+    ]);
+    expect(exposureHints({ ...local, trustProxy: 1 })).toEqual(['TRUST_PROXY is set']);
+    expect(exposureHints({ ...local, publicAuthority: 'qsl.example.org' })).toEqual([
+      'PUBLIC_AUTHORITY=qsl.example.org',
+    ]);
+    expect(exposureHints({ host: '::', trustProxy: 'loopback', publicAuthority: '[2001:db8::1]:443' })).toEqual([
+      'HOST=::',
+      'TRUST_PROXY is set',
+      'PUBLIC_AUTHORITY=[2001:db8::1]:443',
+    ]);
   });
 });

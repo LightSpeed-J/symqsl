@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.34.2 |
+| バージョン | 0.34.3 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -356,7 +356,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 ### 7.6 段階的導入（`AUTH_MODE`、`src/auth/middleware.ts`）
 
-`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。リプレイ防止の組の数が上限に達している場合（§7のステップ4）は、`required`では、全体の上限なら`ReplayCacheFullError`（503）、接続元の単位の持ち分なら`ReplayShareExceededError`（429）で、どちらもTTLの秒数の`Retry-After`を付けて拒否し、`observation`では未認証として継続させる（どちらの警告も1分に1回まで）。ミドルウェアは、まず署名の検証より先に、接続元単位の予算（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を消費する。そのため、`401`になるリクエストもこの予算を消費する（リクエストが消費するのは自分の接続元の予算だけであり、署名の不正なリクエストも、ダイジェストと署名の検証の処理の前に量を抑えられる。security-critic、G6のレビューのラウンド2）。検証の後に、`keyid`〔未検証なら接続元〕単位の予算を消費する（`401`で拒否したリクエストはこちらを消費しない）（§7.5）。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
+`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ（他の端末から届きうることを示す設定〔`HOST`・`TRUST_PROXY`・`PUBLIC_AUTHORITY`、`src/envParsers.ts`の`exposureHints`〕のまま`observation`で起動すると、`src/config.ts`が警告する。TODO-088）、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。リプレイ防止の組の数が上限に達している場合（§7のステップ4）は、`required`では、全体の上限なら`ReplayCacheFullError`（503）、接続元の単位の持ち分なら`ReplayShareExceededError`（429）で、どちらもTTLの秒数の`Retry-After`を付けて拒否し、`observation`では未認証として継続させる（どちらの警告も1分に1回まで）。ミドルウェアは、まず署名の検証より先に、接続元単位の予算（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を消費する。そのため、`401`になるリクエストもこの予算を消費する（リクエストが消費するのは自分の接続元の予算だけであり、署名の不正なリクエストも、ダイジェストと署名の検証の処理の前に量を抑えられる。security-critic、G6のレビューのラウンド2）。検証の後に、`keyid`〔未検証なら接続元〕単位の予算を消費する（`401`で拒否したリクエストはこちらを消費しない）（§7.5）。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
 
 ## 8. エラーハンドリング方針
 
@@ -489,3 +489,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.34.0 | 2026-12-07 | §7: 期限切れのチャレンジを消費済みのものも含めて索引で削除し（1回に1000行まで）、`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`で有効期限内の行を、`ACCOUNT_REGISTRY_MAX_ACCOUNTS`でアカウントの数を抑える |
 | 0.34.1 | 2026-12-08 | レート制限の窓と確定待ちの期限を単調な時計で測ること、期限関連の設定値のキャッシュを単調な時計と壁時計の両方で測ることを§6.1・§6.2・§7.5に追記 |
 | 0.34.2 | 2026-12-08 | §1にclient/cliArgs.ts（引数の厳密な解析、TODO-087）を追加 |
+| 0.34.3 | 2026-12-08 | §7.6に、observationのまま他の端末から届きうる設定で起動すると警告することを追記（TODO-088） |
