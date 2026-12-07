@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.51.0 |
+| バージョン | 0.52.0 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -162,6 +162,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-08 | Monotonic clocks: FixedWindowRateLimiter, FairShareRateLimiter, waitForConfirmation, deadline-limits cache (networkInfo.ts), tests, internal design 6.1/6.2/7.5 | 3 | Pass (T1) | 0/0 | None. Round 3 Lows (test comment, JSDoc wording) fixed after the round, checked by npm run verify only |
 | 2026-12-08 | TODO-087: strict CLI argument parsing (client/cliArgs.ts, cli.ts usage text, build-cli-package.mjs file list, user guide 5 + en, internal design 1, CHANGELOG) | 3 | Pass (T1) | 0/0 | None. Round 3 Low (test samples for four dash characters) added after the round, checked by npm run verify only |
 | 2026-12-08 | TODO-088: startup warning for observation mode with settings suggesting outside reach (src/config.ts, src/envParsers.ts exposureHints/isLoopbackHost, technical guide 2.2/2.3 + en, internal design 7.6, CHANGELOG) | 2 | Pass (T1) | 0/0 | Accepted Low: rare loopback spellings such as ::ffff:7f00:1 give an extra warning (safe side). Round 2 Low (unsigned requests are not logged) fixed after the round, checked by npm run verify only |
+| 2026-12-08 | TODO-090: node error text and response size (src/symbol/restClient.ts, chainReads.ts, networkInfo.ts, src/qsl/qslService.ts, src/routes/chain.ts, tests, external design ch. 4 + en, internal design 8, technical guide 2.3/4.3 + en) | 3 | Pass (T2, round cap with Lows only) | 0/0 | Round 3 Lows (nodeStatus doc comment, one internal design sentence on 2xx non-JSON answers) fixed after the round, checked by npm run verify only |
 
 ## 9. 変更履歴
 
@@ -219,3 +220,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.49.0 | 2026-12-08 | R1: Medium, the cache missed host-suspend time (now wall + monotonic), Low, test did not prove caching. R2: Low, test step passed without the monotonic check; Low, JSDoc detached from getDeadlineLimits. R3: confirmed fixes |
 | 0.50.0 | 2026-12-08 | R1: Medium, drift test checked only the union of flags (now per command against the usage text); Lows: attest usage lines incomplete, types. R2: Low, a dash-leading --submission-file broke the resubmit hint (dash-leading values now refused). R3: confirmed |
 | 0.51.0 | 2026-12-08 | R1: Medium, the documented Docker run always warns unexplained (now explained in 2.2 and in the warning); Lows: internal design, loopback list, wording. R2: Low, unsigned requests pass without a log line (wording fixed); Low accepted |
+| 0.52.0 | 2026-12-08 | R1: Lows (chain.ts dropped detail, large error bodies lost the excerpt, wording, tests, docs). R2: Medium, no operator guidance that SYMBOL_NODE_URL must not redirect (technical guide 2.3/4.3); Lows: relay classification after the 401/407 remap (nodeStatus), 5xx passthrough documented, more invisible characters, a test that node values are not quoted. R3: confirmed |

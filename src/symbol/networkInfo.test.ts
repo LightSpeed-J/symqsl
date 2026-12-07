@@ -120,6 +120,8 @@ describe('getNetworkIdentifier', () => {
       network: { identifier: 'privatenet' },
     });
     await expect(fresh.getNetworkIdentifier()).rejects.toThrow('unknown network.identifier');
+    // The node's value is not quoted back (TODO-090): it would reach API clients and the log.
+    await expect(fresh.getNetworkIdentifier()).rejects.not.toThrow('privatenet');
     vi.mocked(getNetworkProperties).mockResolvedValue({
       chain: { currencyMosaicId: '0x1' },
       network: { identifier: 'public' },

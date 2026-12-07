@@ -29,7 +29,7 @@ export async function getGenerationHashSeed(): Promise<Buffer> {
     const properties = await getNetworkProperties();
     const seedHex = (properties.network?.generationHashSeed ?? '').replaceAll("'", '');
     if (!GENERATION_HASH_SEED_PATTERN.test(seedHex)) {
-      throw new Error(`Symbol node returned a missing or malformed network.generationHashSeed: "${seedHex}"`);
+      throw new Error(`Symbol node returned a missing or malformed network.generationHashSeed`);
     }
     generationHashSeedCache = Buffer.from(seedHex, 'hex');
   }
@@ -46,7 +46,7 @@ export async function getNetworkTimeMs(): Promise<bigint> {
   const time = await getNodeTime();
   const value = time.communicationTimestamps?.sendTimestamp ?? '';
   if (!DECIMAL_PATTERN.test(value)) {
-    throw new Error(`Symbol node returned a missing or malformed communicationTimestamps.sendTimestamp: "${value}"`);
+    throw new Error(`Symbol node returned a missing or malformed communicationTimestamps.sendTimestamp`);
   }
   return BigInt(value);
 }
@@ -83,7 +83,7 @@ const DURATION_PATTERN = /^(\d+)(ms|s|m|h|d)$/;
 /** Parses a catapult config duration such as "48h", "30s" or "2d" (apostrophe digit separators allowed). */
 export function parseConfigDuration(value: string | undefined, name: string): bigint {
   const match = DURATION_PATTERN.exec((value ?? '').replaceAll("'", ''));
-  if (!match) throw new Error(`Symbol node returned a missing or malformed ${name}: "${value ?? ''}"`);
+  if (!match) throw new Error(`Symbol node returned a missing or malformed ${name}`);
   return BigInt(match[1]) * DURATION_UNITS_MS[match[2]];
 }
 
@@ -133,7 +133,7 @@ export async function getMaxMessageSize(): Promise<number> {
     } else {
       const value = raw.replaceAll("'", '');
       if (!DECIMAL_PATTERN.test(value)) {
-        throw new Error(`Symbol node returned a malformed plugins.transfer.maxMessageSize: "${raw}"`);
+        throw new Error(`Symbol node returned a malformed plugins.transfer.maxMessageSize`);
       }
       maxMessageSizeCache = Number(value);
     }
@@ -164,7 +164,7 @@ export async function getNetworkIdentifier(): Promise<SymbolNetwork> {
     const raw = properties.network?.identifier ?? '';
     const network = NETWORK_IDENTIFIERS[raw];
     if (network === undefined) {
-      throw new Error(`Symbol node returned a missing or unknown network.identifier: "${raw}"`);
+      throw new Error(`Symbol node returned a missing or unknown network.identifier`);
     }
     networkIdentifierCache = network;
   }

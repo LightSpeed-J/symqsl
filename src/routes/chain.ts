@@ -17,7 +17,7 @@ function nodeError(error: unknown, notFound: string): unknown {
   if (!(error instanceof SymbolRestError)) return error;
   return error.status === 404
     ? new NotFoundError(notFound)
-    : new SymbolRestError(502, 'the Symbol node did not answer as expected');
+    : new SymbolRestError(502, 'the Symbol node did not answer as expected', error.detail ?? error.message);
 }
 
 /**

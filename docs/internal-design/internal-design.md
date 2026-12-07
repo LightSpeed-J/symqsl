@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.34.3 |
+| バージョン | 0.34.4 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -360,7 +360,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 ## 8. エラーハンドリング方針
 
-- `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。
+- `symbol/restClient.ts`の`restRequest`は、Symbol REST Gatewayが非2xxを返した場合に`SymbolRestError`（HTTPステータスを保持）を送出する。メッセージは固定の文（`the Symbol node answered HTTP <ステータス>`）で、APIの応答に載るため、ノードの本文は入れない。ステータスは、`401`・`407`（symqsl自身の認証の拒否と紛らわしい）と`400`未満を`502`にし、それ以外はそのまま返す。ノードの答えたステータスは`nodeStatus`に残し、中継（§6.2）の一時的な失敗かどうかの判断はそれで行う。2xxでもJSONでない・大きすぎる応答（`nodeStatus`なしの`502`）は、プロキシのエラーページなどとして一時的な失敗に数える。リダイレクトには従わない（`redirect: 'error'`）。要求とノードの本文の先頭（64KiBまで読み、制御文字・行と段落の区切り・双方向の制御文字・幅のない文字を空白にして300文字まで）は`detail`に入れ、サーバーのログにだけ出る。応答の本文は4 MiBまで読み、超えた場合・JSONでない場合は`502`の`SymbolRestError`にする（TODO-090）。
 - `src/routes/validation.ts`は、リクエストボディ・パスパラメータの形式を各ルートハンドラの先頭で検証し、不正な場合は`ValidationError`を送出する。検証対象は、64桁16進数のハッシュ（`requireHexKey`）、署名済みペイロードの形状（`requirePayloadObject`: `{payload: string}`。`payload`だけから`{"payload": ...}`を作り直して返すため、他の項目はノードへ中継しない）、デタッチドコサインの形状（`requireCosignature`: `{version, signerPublicKey, signature, parentHash}`、`version`は10進数の文字列、各鍵・ハッシュは64桁16進数、`signature`は128桁16進数。この4項目だけから作り直して返す）。
 - `src/app.ts`のエラーハンドラは、`SymbolRestError`であればそのステータスを、`ValidationError`であれば`400`を、`error.status`が4xxまたは503の数値であれば（`express.json()`が不正なJSON構文に対して送出する`SyntaxError`、`ServiceUnavailableError`など）そのステータスを返し、それ以外の例外は`502`にマップする。
 - リクエストボディが未指定・非オブジェクトの場合に備え、各ルートハンドラは`requestBody()`（`routes/validation.ts`）で`req.body`を空オブジェクトに正規化してから検証する。これを怠ると、欠落したボディへのプロパティアクセスが`ValidationError`ではなく素の`TypeError`となり、意図せず`502`にマップされてしまう。
@@ -490,3 +490,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.34.1 | 2026-12-08 | レート制限の窓と確定待ちの期限を単調な時計で測ること、期限関連の設定値のキャッシュを単調な時計と壁時計の両方で測ることを§6.1・§6.2・§7.5に追記 |
 | 0.34.2 | 2026-12-08 | §1にclient/cliArgs.ts（引数の厳密な解析、TODO-087）を追加 |
 | 0.34.3 | 2026-12-08 | §7.6に、observationのまま他の端末から届きうる設定で起動すると警告することを追記（TODO-088） |
+| 0.34.4 | 2026-12-08 | §8にrestClient.tsのエラーの文・ステータスの扱い（中継の判断はnodeStatusで行う）・リダイレクトの拒否・ログ用のdetail・応答の大きさの上限を追記（TODO-090） |

@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.22.0 |
-| 最終更新日 | 2026-12-07 |
+| バージョン | 0.22.1 |
+| 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
 
@@ -678,7 +678,7 @@ CLIクライアントが、ある証明者による、ある局への証明と�
 | HTTPステータス | 発生条件の例 |
 |---|---|
 | 400 | リクエストの形式が不正（ハッシュが64桁の16進数でない、`signedHashLockPayload`/`signedAggregatePayload`が`{payload: string}`形式でない、`cosignature`の形式が不正、`cosignature.parentHash`が`:hash`と不一致、`POST /qsl`の署名済みペイロードが3.3節の事前検証（15項目）を満たさない、`POST /qsl/:hash/approve`のコサインの署名が正しくない、または署名者がリクエスト署名の`keyid`と異なる（3.4節）、`GET /qsl/pending`の`address`の形式が不正、`POST /callsigns/claims`の自己申告が3.10節の検証を満たさない、`GET /callsigns/:callsign`のコールサインの形式が不正、`POST /accounts/:challengeId/confirm`で署名が正しくない等）。symqsl自身が事前検証で検出したもの |
-| 400系（`SYMBOL REST` 由来） | symqslの事前検証を通過した後、Symbol REST Gatewayが署名や内容を不正と判断した場合（例: 署名が対象データと一致しない、手数料が不足している） |
+| 400系（`SYMBOL REST` 由来） | symqslの事前検証を通過した後、Symbol REST Gatewayが署名や内容を不正と判断した場合（例: 署名が対象データと一致しない、手数料が不足している）。ノードのステータスをそのまま返し（`401`・`407`は`502`にする。ノードの`5xx`も、そのまま返す）、メッセージは固定の文（`the Symbol node answered HTTP <ステータス>`）で、ノードのエラーの本文は返さない（TODO-090） |
 | 404 | 指定したトランザクションハッシュが存在しない（`GET /qsl/:hash/pending`では、承認待ちのトランザクションとして存在しない。承認済み・期限切れも含む）。または`POST /accounts/:challengeId/confirm`で、チャレンジが存在しない・既に消費済みの場合（3.7節） |
 | 401 | `AUTH_MODE=required`のフェーズで、1.1節の認証ヘッダーが欠落・不正、または期限切れ・nonce重複によりリプレイと判定された場合。既定の`observation`フェーズでは発生しない。`401`になるリクエストも、検証の前に、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`の枠を消費する（1.1節） |
 | 409 | `POST /accounts`で、指定した公開鍵が既に有効なアカウントとして登録済みの場合（3.6節）。または`POST /qsl`で、`hashLockTransactionHash`が同じリクエストが処理中の場合（3.3節）。または`GET /qsl/:hash/pending`で、承認待ちのトランザクションがQSLカードの形（埋め込みトランザクション2本、うちメッセージ付き1本）でない場合（3.8節）。または`GET /qsl/:hash`で、確定済みのトランザクションがQSLカードの形でない場合（3.5節） |
@@ -686,7 +686,7 @@ CLIクライアントが、ある証明者による、ある局への証明と�
 | 413 | リクエスト本文が上限（20KB）を超えた場合 |
 | 415 | JSONのリクエスト本文が圧縮されている場合（`identity`以外の`Content-Encoding`が付いている。1章参照）、またはcharsetがUTF-8以外の場合 |
 | 429 | レート制限を超過した場合（接続元IP単位の制限の単位は、1.1節のとおりIPv4のアドレスまたはIPv6の/64）。署名付きのリクエスト（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`）は、接続元IP単位の`SIGNED_REQUESTS_PER_IP_PER_MINUTE`（既定10回/分）と、署名者単位の`RATE_LIMIT_FREE_PER_MINUTE`（既定30回/分。1.1節）、リプレイ防止のために覚えておく組の、接続元の単位（IPv4のアドレスまたはIPv6の/48）ごとの持ち分（`NONCE_CACHE_MAX_ENTRIES`の1%。全体の5分の4が埋まった後は、64組未満の単位だけ。`AUTH_MODE=required`のとき。`Retry-After`は組を保つ最短の時間（`AUTH_REPLAY_WINDOW_SECONDS`の2倍＋2秒、既定122）秒）。加えて、`POST /qsl`はサーバー全体の`QSL_CREATIONS_PER_MINUTE`（既定30回/分、3.3節）、`POST /qsl/:hash/approve`はサーバー全体の`QSL_APPROVALS_PER_MINUTE`（既定60回/分、3.4節）。`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`（3.12・3.13節）は接続元IP単位の`READS_PER_IP_PER_MINUTE`（既定60回/分、共通の枠）と、サーバー全体の`READS_PER_MINUTE`（既定600回/分、共通の枠）。`POST /accounts`・`POST /accounts/:challengeId/confirm`は接続元IP単位の`ACCOUNTS_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`ACCOUNTS_PER_MINUTE`（既定30回/分）（どちらも2つで共通の枠）。`GET /qsl/pending`は接続元IP単位の`PENDING_LIST_PER_IP_PER_MINUTE`（既定5回/分）と、サーバー全体の`PENDING_LIST_PER_MINUTE`。`GET /callsigns/:callsign`と`GET /callsigns/attestations`は接続元IP単位の別枠と、サーバー全体の`CALLSIGN_LOOKUP_PER_MINUTE`（2つで共通の枠）。`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`は、さらに接続元IP単位の`CALLSIGN_CLAIMS_PER_IP_PER_MINUTE`と、サーバー全体の`CALLSIGN_CLAIMS_PER_MINUTE`（3つで共通の枠） |
-| 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー。`POST /qsl`で、ハッシュロックのアナウンス後の中継に失敗した場合も`502`を返す。メッセージは次のいずれかで、再送の可否を示す（3.3節）: ハッシュロックの確定を確認できなかった（確定後に再送）、アグリゲートのアナウンスが一時的な失敗で終わった（再送）、ノードがハッシュロックの失敗を報告した（一度も確定していなければ何もロックされていない）、ノードまたは前段のプロキシがアグリゲートを拒否した（このサーバーでの再送は見込みが低く、別のサーバーなら成功しうる） |
+| 502 | Symbol REST Gatewayへの接続失敗、タイムアウト、その他予期しないエラー（ノードの応答が大きすぎる〔4 MiB超〕・JSONでない場合、ノードがリダイレクトした場合を含む。固定の文で、ノードの本文は返さない）。`POST /qsl`で、ハッシュロックのアナウンス後の中継に失敗した場合も`502`を返す。メッセージは次のいずれかで、再送の可否を示す（3.3節）: ハッシュロックの確定を確認できなかった（確定後に再送）、アグリゲートのアナウンスが一時的な失敗で終わった（再送）、ノードがハッシュロックの失敗を報告した（一度も確定していなければ何もロックされていない）、ノードまたは前段のプロキシがアグリゲートを拒否した（このサーバーでの再送は見込みが低く、別のサーバーなら成功しうる） |
 | 503 | `GET /qsl/pending`で、同時に処理する呼び出しが上限（サーバー全体で4件、接続元IPあたり1件）に達している場合（`Retry-After: 10`、3.9節）。または`POST /qsl`で、ハッシュロックの確定待ちをしているリクエストの数が、サーバー全体の上限（`MAX_CONCURRENT_QSL_CREATIONS`、既定10）、署名者あたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`、既定2）、または接続元IPあたりの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`、既定2）に達している場合。`Retry-After: 30`ヘッダーを付ける（3.3節）。または`AUTH_MODE=required`の署名付きのリクエスト（1.1節）で、リプレイ防止のために覚えておく組の数が上限（`NONCE_CACHE_MAX_ENTRIES`、既定100000）に達している場合（`Retry-After`は429と同じく組を保つ最短の時間の秒数。組が期限切れになれば受け付ける）。または`POST /accounts`・`POST /accounts/:challengeId/confirm`で、アカウントの数が上限（`ACCOUNT_REGISTRY_MAX_ACCOUNTS`、既定100000）に達している場合（3.6・3.7節） |
 
 ## 5. 処理シーケンス
@@ -853,3 +853,4 @@ CLIの`lookup`と`attest check`と同じ処理を行う（3.2節・3.11節・3.1
 | 0.20.0 | 2026-12-07 | 1.1節: `nonce`を1〜64文字に限る（2026-12-07のレビューの指摘の修正） |
 | 0.21.0 | 2026-12-07 | 4章の`429`・`503`に、署名付きのリクエストでリプレイ防止の組の数が、接続元の単位の持ち分・全体の上限に達した場合を追加 |
 | 0.22.0 | 2026-12-07 | 3.6・3.7節: アカウントの数の上限（`503`）と`challengeId`の形式を追加し、再確認の冪等性をチャレンジの有効期限までとする。4章の`429`・`503`と公平な配分の一覧に`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`・`ACCOUNT_REGISTRY_MAX_ACCOUNTS`を反映 |
+| 0.22.1 | 2026-12-08 | 4章の400系（Symbol REST由来）と502に、ノードのエラーの本文を返さず固定の文にすること、`401`・`407`を`502`にすること（ノードの`5xx`はそのまま）、応答の大きさの上限、JSONでない応答・リダイレクトの扱いを追記（TODO-090） |

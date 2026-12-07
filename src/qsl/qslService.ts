@@ -21,6 +21,7 @@ import {
   getPartialTransaction,
   listPartialTransactions,
   getTransactionStatus,
+  NODE_STATUS_CODE_PATTERN,
   SymbolRestError,
   type CosignatureJson,
 } from '../symbol/restClient.js';
@@ -884,7 +885,11 @@ export async function waitForConfirmation(
     }
     if (status.group === 'confirmed') return;
     if (status.group === 'failed') {
-      throw new TransactionFailedError(hash, status.code ?? 'unknown error');
+      // The code ends up in the client's error message and the log: only the node's code form, never
+      // arbitrary node text (TODO-090).
+      const code =
+        status.code !== undefined && NODE_STATUS_CODE_PATTERN.test(status.code) ? status.code : 'unknown error';
+      throw new TransactionFailedError(hash, code);
     }
     await sleep(intervalMs);
   }
@@ -899,7 +904,9 @@ function isTimeoutError(error: unknown): boolean {
 function isTransientNodeError(error: unknown): boolean {
   return (
     isTimeoutError(error) ||
-    (error instanceof SymbolRestError && (error.status === 429 || error.status >= 500)) ||
+    // Classified by what the node (or its proxy) answered: a 401/407 we pass on as 502 is a refusal.
+    (error instanceof SymbolRestError &&
+      ((error.nodeStatus ?? error.status) === 429 || (error.nodeStatus ?? error.status) >= 500)) ||
     // undici's fetch rejects with `TypeError: fetch failed` on connection-level failures.
     (error instanceof TypeError && error.message === 'fetch failed')
   );

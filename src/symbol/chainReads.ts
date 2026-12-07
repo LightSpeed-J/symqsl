@@ -1,6 +1,12 @@
 import { addressHexToBase32, normalizeAddressHex } from './address.js';
 import { getCurrencyMosaicId } from './networkInfo.js';
-import { getAccountInfo, getTransactionStatus, SymbolRestError, type TransactionGroup } from './restClient.js';
+import {
+  getAccountInfo,
+  getTransactionStatus,
+  NODE_STATUS_CODE_PATTERN,
+  SymbolRestError,
+  type TransactionGroup,
+} from './restClient.js';
 
 // Small read-only views of chain state the CLI needs to explain what happened to something it sent
 // (TODO-058): the status of any transaction by hash, and an account's balance in the network
@@ -16,7 +22,6 @@ export interface TransactionStatusView {
 }
 
 const HASH_PATTERN = /^[0-9A-F]{64}$/;
-const CODE_PATTERN = /^[A-Za-z0-9_]{1,100}$/;
 const GROUPS: readonly TransactionGroup[] = ['confirmed', 'unconfirmed', 'partial', 'failed'];
 
 /**
@@ -31,7 +36,7 @@ export async function getTransactionStatusView(hash: string): Promise<Transactio
     throw new SymbolRestError(502, 'the node answered an unknown transaction status group');
   }
   const view: TransactionStatusView = { hash: upper, group: status.group };
-  if (typeof status.code === 'string' && CODE_PATTERN.test(status.code)) view.code = status.code;
+  if (typeof status.code === 'string' && NODE_STATUS_CODE_PATTERN.test(status.code)) view.code = status.code;
   if (typeof status.height === 'string' && /^\d{1,20}$/.test(status.height)) view.height = status.height;
   return view;
 }

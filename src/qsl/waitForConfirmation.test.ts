@@ -50,6 +50,24 @@ describe('waitForConfirmation (TODO-034)', () => {
     await expect(waitForConfirmation(HASH, { intervalMs: 1 })).rejects.toThrow('Failure_X');
   });
 
+  it("passes on a failure code only in the node's code form (TODO-090)", async () => {
+    vi.mocked(getTransactionStatus).mockResolvedValueOnce({
+      group: 'failed',
+      code: 'x\n\u001b[31mre-run create',
+      hash: HASH,
+    });
+    await expect(waitForConfirmation(HASH, { intervalMs: 1 })).rejects.toThrow('unknown error');
+  });
+
+  it('treats a node 401/407 passed on as 502 as a refusal, not a transient failure (TODO-090)', async () => {
+    vi.mocked(getTransactionStatus).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      throw new SymbolRestError(502, 'the Symbol node answered HTTP 407', undefined, 407);
+    });
+    await expect(waitForConfirmation(HASH, { intervalMs: 1 })).rejects.toThrow('HTTP 407');
+    expect(getTransactionStatus).toHaveBeenCalledTimes(1);
+  });
+
   it('gives up at the deadline if the lock never confirms', async () => {
     vi.mocked(getTransactionStatus).mockResolvedValue({ group: 'unconfirmed', hash: HASH });
     await expect(waitForConfirmation(HASH, { timeoutMs: 20, intervalMs: 5 })).rejects.toThrow('did not confirm');

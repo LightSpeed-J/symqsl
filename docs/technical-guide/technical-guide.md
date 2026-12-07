@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.26.1 |
+| バージョン | 0.26.2 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -58,7 +58,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 
 | 環境変数 | 説明 | 既定値 |
 |---|---|---|
-| `SYMBOL_NODE_URL` | 接続先のSymbol REST Gatewayノード。メインネットで運用する場合は、メインネットのノードを指定する（ネットワークはノードの`/network/properties`の`network.identifier`から判別し、`GET /network/params`の`network`で利用者のCLIに伝える。CLIは利用者が`--network`で選んだネットワークと一致しなければ何も署名しない）。メインネットは実際の価値を持つXYMを使い、メインネットでの実証（TODO-050）が済むまでは試験的な扱いである | `https://sym-test-01.opening-line.jp:3001`（テストネット） |
+| `SYMBOL_NODE_URL` | 接続先のSymbol REST Gatewayノード。リダイレクトには従わないため、最終的なURL（`https://`を含む）を指定する（リダイレクトするURLでは、ノードへのすべての要求が失敗し、`502`になる）。メインネットで運用する場合は、メインネットのノードを指定する（ネットワークはノードの`/network/properties`の`network.identifier`から判別し、`GET /network/params`の`network`で利用者のCLIに伝える。CLIは利用者が`--network`で選んだネットワークと一致しなければ何も署名しない）。メインネットは実際の価値を持つXYMを使い、メインネットでの実証（TODO-050）が済むまでは試験的な扱いである | `https://sym-test-01.opening-line.jp:3001`（テストネット） |
 | `PORT` | APIサーバーの待受ポート。1〜65535の整数でなければ起動時にエラーになる | `3000` |
 | `HOST` | APIサーバーの待ち受けアドレス。既定では同じ端末からの接続だけを受け付ける（承認のために手元でサーバーを動かす局が、同じネットワークの他者に中継を使わせないため。TODO-061）。他の端末から使わせる場合は`0.0.0.0`（または特定のアドレス）を指定する。Dockerのイメージはコンテナの中で`0.0.0.0`を設定する（外から届くかどうかは`docker run -p`で決まる。§2.2）。`--env-file`で渡す`.env`に`HOST`を書くとイメージの設定を上書きするため、Dockerでは`.env`に書かない | `127.0.0.1`（Dockerのイメージでは`0.0.0.0`） |
 | `PUBLIC_AUTHORITY` | 利用者がこのサーバーに接続するときのホストとポート（例: `symqsl.example.org`、`symqsl.example.org:8443`）。署名付きのリクエストは、この値に宛てて署名されていなければならない（別のsymqslサーバーへの流用を防ぐ。TODO-029）。未設定なら、リクエストの`Host`ヘッダーを使う。`Host`はリクエストを送る側が自由に決められるため、未設定では、捕まえた署名付きのリクエストを別のsymqslサーバーへ`Host`を偽って流用することは防げない（うっかりした流用だけを防ぐ）。**インターネットに公開するサーバーでは必ず設定する**（`AUTH_MODE=required`では必須で、未設定なら起動しない。`Host`と照合したい場合は、`from-host`と明示する。国際化ドメイン名はpunycodeで書く。スキームやパスを付けると起動しない）。`Host`を書き換えるリバースプロキシの配下でも設定すること（合わないと、`AUTH_MODE=required`ですべての署名付きのリクエストが`401`になる） | （未設定） |
@@ -161,6 +161,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 |---|---|---|
 | `POST /qsl`が60秒程度で`502`を返す（`"The hash lock was announced but not seen to confirm; once it confirms, resubmit ..."`） | ハッシュロックが60秒以内に確定しなかった、または確定を確認できなかった（残高不足、手数料不足、ノード遅延・障害等） | 送信元アカウントの残高と、`SYMBOL_NODE_URL`のノードの同期状況を確認する。ハッシュロックが後で確定した場合は、CLIの`resubmit <保存されたファイル>`で完了できる |
 | `POST /qsl`が`502`を返す（`"The node reports the hash lock failed (...)"`） | ノードがハッシュロックを失敗と判定した（残高不足等） | 括弧内の失敗理由を確認する。一度も確定していなければ何もロックされていない。保存ファイルは、承認期限を過ぎるまで残しておく |
+| ノードを使うすべての要求が`502`を返す（`"fetch failed"`等。サーバーのログに`unexpected redirect`） | `SYMBOL_NODE_URL`がリダイレクトする（`http://`から`https://`へ等）。サーバーはノードのリダイレクトに従わない | `SYMBOL_NODE_URL`を最終的なURLにする |
 | `POST /qsl`が`502`を返す（`"... was refused (by the node or a proxy in front of it) ..."`） | ハッシュロックの確定後、ノードまたは前段のプロキシがアグリゲートを拒否した | プロキシの設定やノードの状態を確認する。別のsymqslサーバー（`--server`）への`resubmit`なら成功しうる |
 | `POST /qsl`が`400`を返す（`"... does not match ..."`、`"... invalid signature for this network"`等） | 署名済みペイロードが、サーバー側の事前検証（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の15項目）を満たさない。CLIクライアントとサーバーが別のネットワーク（ジェネレーションハッシュシード）を前提にしている場合にも起こる | CLIクライアントとサーバーのバージョン、およびサーバーの`SYMBOL_NODE_URL`がテストネットのノードを指しているかを確認する |
 | `POST /qsl`が`400`を返す（`"... addressed to its own issuer ..."`、`"... QSL message is N bytes ..."`、`"... signedAggregatePayload fee is below ..."`） | 自局宛てのカード、ネットワークの上限を超えるメッセージ、最低手数料に満たないアグリゲートを、ハッシュロックを預ける前に拒否した（[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)の13〜15項目目） | 相手局の公開鍵、`comment`等の長さを見直して作成し直す。同梱のCLIは、通常はこれらを送信前に拒否する |
@@ -246,3 +247,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.25.0 | 2026-12-07 | §2.3に`NONCE_CACHE_MAX_ENTRIES`（リプレイ防止の組の数の上限。接続元の単位ごとの持ち分を超えると`429`、全体の上限で`503`）を追加し、残るリスクを記載。§4.3に、署名付きのリクエストの`503`と、`429`のリプレイ防止の持ち分を追加 |
 | 0.26.0 | 2026-12-07 | §2.3に`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`・`ACCOUNT_REGISTRY_MAX_ACCOUNTS`を追加し、`RATE_LIMIT_FREE_PER_MINUTE`を`POST /accounts`系から外す。公平な配分の一覧と残るリスクに加える |
 | 0.26.1 | 2026-12-08 | §2.3の`AUTH_MODE`に、`observation`のまま他の端末から届きうる設定（`HOST`・`TRUST_PROXY`・`PUBLIC_AUTHORITY`）で起動すると警告することを、§2.2にDockerでは毎回警告が出ることを追記（TODO-088） |
+| 0.26.2 | 2026-12-08 | §2.3のSYMBOL_NODE_URLに、リダイレクトに従わないことを、§4.3にリダイレクトによる502の行を追記（TODO-090） |
