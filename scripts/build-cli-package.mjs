@@ -234,6 +234,7 @@ const EXPECTED_FILES = [
   'client/cardVerification.js',
   'client/chainStatus.js',
   'client/cli.js',
+  'client/cliArgs.js',
   'client/commands/common.js',
   'client/commands/get.js',
   'client/commands/lookup.js',

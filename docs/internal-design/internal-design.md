@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.34.1 |
+| バージョン | 0.34.2 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -89,6 +89,7 @@ client/
   spendingLimits.ts        サーバー提供パラメータの検証と、手数料・ハッシュロック量の上限チェック、ネットワークの一致確認（§6.5参照）
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
   cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookup/outbox/attest/attestorsサブコマンド。`--network`でネットワークを選択。`--version`は`client/`の1つ上の`package.json`の版を表示する。TODO-069）
+  cliArgs.ts              cli.tsの引数の解析（コマンドごとの既知のオプションだけを受け付け、重複、値の代わりのオプション、ハイフン1つやダッシュで始まる引数、余分な引数を拒否する。TODO-087）
   tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/{callsign,attestation}.ts`を含めてrootDirを repo root にする）
   tsconfig.build.json     単独パッケージ用のビルド設定（`tsconfig.json`を継承し、テストを除いて`../dist-cli/package`へ出力する）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
@@ -487,3 +488,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.33.0 | 2026-12-07 | §7: リプレイ防止の組の数の上限（`NONCE_CACHE_MAX_ENTRIES`。接続元の単位ごとの持ち分で`source-busy`→`429`、全体の上限で`busy`→`503`、追い出さない）を記載し、§7.6のミドルウェアの説明に加える |
 | 0.34.0 | 2026-12-07 | §7: 期限切れのチャレンジを消費済みのものも含めて索引で削除し（1回に1000行まで）、`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`で有効期限内の行を、`ACCOUNT_REGISTRY_MAX_ACCOUNTS`でアカウントの数を抑える |
 | 0.34.1 | 2026-12-08 | レート制限の窓と確定待ちの期限を単調な時計で測ること、期限関連の設定値のキャッシュを単調な時計と壁時計の両方で測ることを§6.1・§6.2・§7.5に追記 |
+| 0.34.2 | 2026-12-08 | §1にclient/cliArgs.ts（引数の厳密な解析、TODO-087）を追加 |

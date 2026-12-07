@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.49.0 |
+| バージョン | 0.50.0 |
 | 最終更新日 | 2026-12-08 |
 | 対象システム | symqsl |
 
@@ -160,6 +160,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-07 | リプレイ防止の組の数の上限（NONCE_CACHE_MAX_ENTRIES、接続元の単位ごとの持ち分と予約、503/429）：src/auth/・src/app.ts・src/config.ts・.env.example・内部設計書§7・外部設計書4章（日英）・技術ガイド§2.3・§4.3（日英） | 4 | 合格 | High 1件（1つの/48で全体を埋めて全員を締め出せる）→修正（接続元の単位ごとの持ち分） | なし（3回目の後のLowの修正を、ユーザーの承認を得て追加の回で確認） |
 | 2026-12-08 | アカウントレジストリの強化（期限切れのチャレンジの索引付きの削除、ACCOUNTS_PER_IP_PER_MINUTE・ACCOUNTS_PER_MINUTE・ACCOUNT_REGISTRY_MAX_ACCOUNTS、challengeIdの形式）：src/auth/accountRegistry.ts・src/routes/accounts.ts・src/app.ts・src/config.ts・.env.example・外部設計書3.6・3.7・4章（日英）・技術ガイド§2.3（日英）・内部設計書§7・アーキテクチャ | 4 | 合格 | なし | なし（追加の回のLow 2件〔テストの追加と内部設計書の文言〕は、指摘のとおりに反映し、npm run verifyで確認） |
 | 2026-12-08 | Monotonic clocks: FixedWindowRateLimiter, FairShareRateLimiter, waitForConfirmation, deadline-limits cache (networkInfo.ts), tests, internal design 6.1/6.2/7.5 | 3 | Pass (T1) | 0/0 | None. Round 3 Lows (test comment, JSDoc wording) fixed after the round, checked by npm run verify only |
+| 2026-12-08 | TODO-087: strict CLI argument parsing (client/cliArgs.ts, cli.ts usage text, build-cli-package.mjs file list, user guide 5 + en, internal design 1, CHANGELOG) | 3 | Pass (T1) | 0/0 | None. Round 3 Low (test samples for four dash characters) added after the round, checked by npm run verify only |
 
 ## 9. 変更履歴
 
@@ -215,3 +216,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.47.0 | 2026-12-07 | 1回目: High 1・Medium 3・Low 3。2回目: Medium 1・Low 3（429の表、設定の下限、Retry-After）。3回目: Low 1（observationの警告の文言）。追加の回: 指摘なし |
 | 0.48.0 | 2026-12-08 | 1回目: Low 2。2回目: Low 1（§7の結果の一覧）。3回目: Low 2（有効でない鍵の上限、一時ディレクトリ）。追加の回（ユーザーの承認）: Low 2 |
 | 0.49.0 | 2026-12-08 | R1: Medium, the cache missed host-suspend time (now wall + monotonic), Low, test did not prove caching. R2: Low, test step passed without the monotonic check; Low, JSDoc detached from getDeadlineLimits. R3: confirmed fixes |
+| 0.50.0 | 2026-12-08 | R1: Medium, drift test checked only the union of flags (now per command against the usage text); Lows: attest usage lines incomplete, types. R2: Low, a dash-leading --submission-file broke the resubmit hint (dash-leading values now refused). R3: confirmed |

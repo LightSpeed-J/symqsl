@@ -63,6 +63,7 @@ import { checkAttestations, describeAttestation } from './attestationCheck.js';
 import { distrustAttestor, loadTrustedAttestors, trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
 import { checkRemindersIcs } from './calendar.js';
 import { outboxPath, recordSentCard, removeFromOutbox } from './outbox.js';
+import { assertKnownArguments, parseArgs } from './cliArgs.js';
 import { pollUntil } from './pollUntil.js';
 import {
   assertServerNetwork,
@@ -105,9 +106,6 @@ const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' :
 /** Where every command goes unless `--server` or `SYMQSL_SERVER_URL` says otherwise. */
 const DEFAULT_SERVER_URL = 'http://localhost:3000';
 
-/** Flags that take no value. */
-const BOOLEAN_FLAGS = new Set(['yes', 'accept-unverified', 'prune']);
-
 /**
  * The Symbol network to sign for: `--network`, else `SYMQSL_NETWORK`, else testnet. Mainnet spends
  * real XYM, so it is only ever chosen explicitly here — never taken from the server (which is
@@ -119,27 +117,6 @@ function selectNetwork(flags: Record<string, string>): SymbolNetwork {
     throw new Error(`--network must be "testnet" or "mainnet" (got "${value}")`);
   }
   return value;
-}
-
-function parseArgs(args: string[]): { flags: Record<string, string>; positional: string[] } {
-  const flags: Record<string, string> = {};
-  const positional: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg.startsWith('--') && arg.includes('=')) {
-      throw new Error(`Use "--name value", not "${arg}"`);
-    }
-    if (arg.startsWith('--') && BOOLEAN_FLAGS.has(arg.slice(2))) {
-      flags[arg.slice(2)] = 'true';
-    } else if (arg.startsWith('--')) {
-      const value = args[++i];
-      if (value === undefined) throw new Error(`--${arg.slice(2)} requires a value`);
-      flags[arg.slice(2)] = value;
-    } else {
-      positional.push(arg);
-    }
-  }
-  return { flags, positional };
 }
 
 function loadQslData(flags: Record<string, string>): QslCardData {
@@ -1437,6 +1414,7 @@ async function main(): Promise<void> {
   if (flags['accept-unverified'] !== undefined && command !== 'create') {
     throw new Error('--accept-unverified is only valid for create (with --to-callsign)');
   }
+  assertKnownArguments(command, positional, flags);
 
   switch (command) {
     case 'create':
@@ -1473,9 +1451,11 @@ async function main(): Promise<void> {
           `  ${CLI} resubmit <submission file> [--key-env NAME] [--server <url>] [--ics <file.ics>]\n` +
           `  ${CLI} outbox [--prune] [--server <url>]\n` +
           `  ${CLI} attest create --station-public-key <hex> --callsign <call> --valid-until <UTC> --method <text> [--out <file>]\n` +
-          `  ${CLI} attest cosign <request file> [--yes]\n` +
-          `  ${CLI} attest revoke --station-public-key <hex> --callsign <call> [--effective-from <UTC>] [--yes]\n` +
-          `  ${CLI} attest check <callsign>\n` +
+          '      [--key-env NAME] [--server <url>] [--max-fee-xym <xym>]\n' +
+          `  ${CLI} attest cosign <request file> [--key-env NAME] [--server <url>] [--yes]\n` +
+          `  ${CLI} attest revoke --station-public-key <hex> --callsign <call> [--effective-from <UTC>]\n` +
+          '      [--key-env NAME] [--server <url>] [--max-fee-xym <xym>] [--yes]\n' +
+          `  ${CLI} attest check <callsign> [--server <url>]\n` +
           `  ${CLI} attestors [list | add <public key> --name <name> [--cutoff-height <h>] | remove <public key>]\n` +
           `  ${CLI} approve <aggregateTransactionHash> [--key-env NAME] [--server <url>] [--yes]\n` +
           `  ${CLI} get <aggregateTransactionHash> [--format json|adif] [--server <url>]\n` +
