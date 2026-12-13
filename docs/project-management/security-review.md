@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.47.0 |
-| 最終更新日 | 2026-12-08 |
+| バージョン | 0.48.0 |
+| 最終更新日 | 2026-12-13 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -133,6 +133,7 @@
 | 2026-12-08 | TODO-090: node error text and response size (restClient.ts, chainReads.ts, networkInfo.ts, qslService.ts waitForConfirmation, chain.ts) | 3 | Pass (T1) | 0/0 | Accepted: about 4 MiB per node response (only a hostile node; budgets bound the rate). Optional hardening not done: try/catch around the 202 body cancel (no realistic trigger) |
 | 2026-12-08 | TODO-070: risk R12 and decision log 2026-12-08 (bus factor 1, release approval), TODO-094 | 2 | Pass (T1) | 0/0 | TODO-094 to be written before TODO-052 (5); user tasks: phishing-resistant 2FA on GitHub and npm, disallow tokens after (4) |
 | 2026-12-08 | TODO-094: release authenticity guidance (SECURITY.md, npm package page README, READMEs) | 2 | Pass (T1) | 1/1 | none |
+| 2026-12-13 | TODO-068の(6): CLIの単独パッケージで symbol-crypto-wasm-node を再配布しない（初めはレジストリから取得する形、のちに本プロジェクトの代わりのパッケージを同梱する形）。build-cli-package.mjs・packaging/cli/stub/・inventory.json・ci.yml・release-cli.yml・関連文書 | 4 | 合格（T1） | 0件 | Low 0件（最終ラウンドのLow 1件〔代わりのパッケージのディレクトリのシンボリックリンク、main・typeの固定〕は修正し、ビルドが拒むことを手で確認） |
 
 ## 9. 変更履歴
 
@@ -185,3 +186,4 @@
 | 0.45.0 | 2026-12-08 | R1: Mediums, node text still reached clients and the log via the failure code and networkInfo messages (code form only, values no longer quoted); Lows: redirects followed (now refused), node 401/407 passed through (now 502). R2: Low, zero-width and bidi marks (blanked). R3: confirmation incl. hash-lock relay rules with nodeStatus, no findings |
 | 0.46.0 | 2026-12-08 | R1: Mediums, R12 claimed protection against unauthorised publishing that one maintainer's accounts do not give (reworded, account hardening recorded), no user guidance on genuine releases (TODO-094); Lows: conditions for adding a co-maintainer, claim resting on unregistered trusted publisher. R2: Low, provenance does not prove intent (noted on TODO-094) |
 | 0.47.0 | 2026-12-08 | R1: High, a lookalike package copying the page text passed the described check (facts stated in plain text, type addresses); Mediums: npm audit signatures overclaimed (removed), install-to-check could run attacker code (check on npmjs.com before the first run); Lows: exact version, tag-to-commit. R2: Lows, ref row unconfirmed (as QA), provenance does not cover build dependencies (added) |
+| 0.48.0 | 2026-12-13 | R1: レジストリから取得する形で、npmが npm-shrinkwrap.json の integrity と照合しない（Medium）→起動時のSHA-256の照合を追加。R2: 差し替えられたものがインストールの際（スクリプト・node-gyp）に照合より前にコードを動かせる（Medium）→ユーザーが代わりのパッケージの同梱を選び、取得する形と照合を取りやめた。R3（新しい形）: Critical/High/Mediumなし、Low 3件（代わりのパッケージの中身の検査、SBOMの表示、文書の語）を修正。R4（Lowの修正の確認）: Low 1件を修正 |

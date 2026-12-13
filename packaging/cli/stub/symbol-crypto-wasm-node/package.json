@@ -1,0 +1,9 @@
+{
+  "name": "symbol-crypto-wasm-node",
+  "version": "0.1.1",
+  "description": "Not the upstream package: symqsl's stand-in, bundled in the symqsl CLI in place of symbol-crypto-wasm-node 0.1.1 (which declares no license). symbol-sdk imports it statically; the CLI never calls it.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "index.js"
+}

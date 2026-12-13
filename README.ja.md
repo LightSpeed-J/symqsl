@@ -171,4 +171,4 @@ npm run client -- register
 
 ## ライセンス
 
-[MIT License](LICENSE)。QSLカードを代替するOSSとして広く採用されることを優先し、商用・非商用を問わず組み込みやすい寛容型ライセンスを採用しています。依存パッケージ（`symbol-sdk`、`express`、`dotenv`ほか）はほぼ全てMIT・BSD・Apache-2.0等の寛容型ライセンスのみで構成されており、コピーレフト由来の制約はありません（2点のライセンスが未確認です。`symbol-crypto-wasm-node`は記載が無く、`symbol-sdk`は上流にライセンスの文面がありません。[プロジェクト管理文書 リスクR5](docs/project-management/project-charter.md#6-リスク課題一覧)参照）。詳しい検討経緯は[プロジェクト管理文書](docs/project-management/project-charter.md#5-意思決定ログ)を参照してください。
+[MIT License](LICENSE)。QSLカードを代替するOSSとして広く採用されることを優先し、商用・非商用を問わず組み込みやすい寛容型ライセンスを採用しています。依存パッケージ（`symbol-sdk`、`express`、`dotenv`ほか）はほぼ全てMIT・BSD・Apache-2.0等の寛容型ライセンスのみで構成されており、コピーレフト由来の制約はありません（2点のライセンスが未確認です。`symbol-crypto-wasm-node`は記載が無く〔そのためCLIの単独パッケージは、これの代わりに本プロジェクトが書いたパッケージを同梱します〕、`symbol-sdk`は上流にライセンスの文面がありません。[プロジェクト管理文書 リスクR5](docs/project-management/project-charter.md#6-リスク課題一覧)参照）。詳しい検討経緯は[プロジェクト管理文書](docs/project-management/project-charter.md#5-意思決定ログ)を参照してください。

@@ -68,12 +68,15 @@ limits and safety notes.
 
 `npm audit` reports advisories for `bn.js` and `elliptic`, reached through `symbol-sdk`'s mnemonic/HD-wallet code. The
 CLI never calls that code (it is banned in the project's lint rules), so the affected functions do not run; the project
-tracks this as TODO-046 and re-checks it with every `symbol-sdk` update. Likewise, the bundled `symbol-crypto-wasm-node`
-(WebAssembly) contains `curve25519-dalek` 3.2.0, affected by RUSTSEC-2024-0344, which `npm audit` cannot see. The
-CLI loads it but never calls it: it signs and verifies with `symbol-sdk`'s JavaScript Ed25519 instead.
+tracks this as TODO-046 and re-checks it with every `symbol-sdk` update. The CLI signs and verifies with `symbol-sdk`'s
+JavaScript Ed25519, never its WebAssembly build (`symbol-crypto-wasm-node`, which contains `curve25519-dalek` 3.2.0,
+affected by RUSTSEC-2024-0344); this package does not even include that build (see below).
 
 License: the MIT license in `LICENSE` covers symqsl's own code. The bundled dependencies are each under their own
 license; `THIRD_PARTY_NOTICES.md` lists them with their license texts. To keep out code the CLI never loads, the
 bundled copies of `symbol-sdk` and `bitcore-lib` leave out their browser builds, so they differ from the packages
-published on npm. One bundled package, `symbol-crypto-wasm-node` (used by `symbol-sdk`), declares no license; the
-project has asked its authors to state one.
+published on npm. `symbol-crypto-wasm-node`, which `symbol-sdk` imports, declares no license, so it is not
+redistributed: in its place this package bundles a stand-in written by the symqsl project (MIT), with the same name
+and version, which the CLI never calls (every function in it throws). The project has asked the upstream authors to
+state a license. Tools that read package metadata (for example `npm sbom`) list the stand-in as
+`symbol-crypto-wasm-node@0.1.1` under MIT: that describes the stand-in, not the upstream package.

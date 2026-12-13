@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.26.2 |
-| 最終更新日 | 2026-12-08 |
+| バージョン | 0.27.0 |
+| 最終更新日 | 2026-12-13 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -104,7 +104,7 @@ npm ci
 npm run build:cli     # dist-cli/package/ を作り、dist-cli/symqsl-<版>.tgz にまとめる
 ```
 
-`build:cli`（`scripts/build-cli-package.mjs`）は、次のことを行い、どれかに違反すれば失敗する（番号は内容の区別で、実行の順序とは一致しない。6の照合と7の除去は、4の後、5の前に行う）。
+`build:cli`（`scripts/build-cli-package.mjs`）は、次のことを行い、どれかに違反すれば失敗する（番号は内容の区別で、実行の順序とは一致しない。6の照合、7の除去と8の置き換えは、4の後、5の前に行う）。
 
 1. リポジトリの`package.json`と`packaging/cli/package.json`の`version`が同じであることを確かめる。版番号は、リポジトリ（サーバー・CLI・Webページ）とCLIの単独パッケージで1つである（TODO-069）。CLIの`--version`は、`client/`の1つ上の`package.json`（リポジトリを複製した場合はリポジトリの、インストールした場合はパッケージの）`version`を表示する。版ごとの変更は、リポジトリ直下の`CHANGELOG.md`に記録する。
 2. `packaging/cli/package.json`で固定した`symbol-sdk`の版が、リポジトリで試験している版と同じであることを確かめる。
@@ -113,6 +113,7 @@ npm run build:cli     # dist-cli/package/ を作り、dist-cli/symqsl-<版>.tgz 
 5. パッケージに入るファイル（同梱した依存を除く）が、決められた一覧とちょうど一致することを確かめる。
 6. 同梱物のライセンスを確かめる（TODO-068）。同梱する依存一式（パスと版）が、確認済みの一覧`packaging/cli/third-party/inventory.json`とちょうど一致すること、各パッケージの`package.json`のライセンスの記載が一覧の`declared`と同じであること、一覧の`license`が許可リスト（MIT・ISC・BSD-2-Clause・BSD-3-Clause・Apache-2.0・MPL-2.0・BlueOak-1.0.0）にあるか、無ければ例外の理由（`exception`）が書かれていることを確かめる。そのうえで、各パッケージのライセンスの文面を集めた`THIRD_PARTY_NOTICES.md`を作り、パッケージに入れる。配布物にライセンスのファイルが無いものは、`packaging/cli/third-party/licenses/`に置いた文面（出典つき）を使う。そのうちパッケージのREADMEから取った文面は、READMEにそのまま含まれていることを確かめる。依存を更新して同梱物が変わると、このビルドは失敗する。新しい版のライセンスを確かめてから一覧を手で直す。
 7. CLIが読み込まないブラウザ用のビルド（`symbol-sdk`の`dist/`、`bitcore-lib`の`bitcore-lib.js`）を、同梱する複製から取り除く。`symbol-sdk`の`dist/`には、ソースマップによると103のパッケージ（そのうち51は同梱物に無いもの）と、ライセンスの無いwasmのクレートのブラウザ版が埋め込まれていて、そのまま同梱するとそれらも再配布することになるためである。取り除くパスと理由は一覧の`removed`に書き、`THIRD_PARTY_NOTICES.md`にも記載する（同梱する複製は、そのためnpmの配布物とは異なる）。取り除く前に、4の`npm ci`が、各パッケージのtarballを、3で照合した`integrity`と突き合わせる（取り除く前のnpmの配布物そのものを確かめる）。
+8. ライセンスの記載も文面も無い`symbol-crypto-wasm-node`（リスクR5）は再配布せず、本プロジェクトが書いた代わりのパッケージ（`packaging/cli/stub/symbol-crypto-wasm-node/`、symqslのMITライセンス）を同じ名前と版（0.1.1）で同梱する（TODO-068の(6)、決定ログ2026-12-01・2026-12-13）。`symbol-sdk`はこれを静的に読み込むが、呼ぶのはWebAssembly版のEd25519を使うときだけで、CLIは`SYMBOL_SDK_NO_WASM`を設定してJavaScriptの実装を使うため呼ばない（TODO-080）。代わりのパッケージは、`symbol-sdk`が読み込む名前だけを持ち、関数はどれも呼ばれると例外を投げる（誤って使われても、別の実装で黙って署名することはない）。一覧ではこの項目に`replacedBy`（代わりのパッケージの場所と理由）を書き、`THIRD_PARTY_NOTICES.md`にも記載する。ビルドは、代わりのパッケージの名前と版が一覧と同じであることを確かめて置き換え、`LICENSE`を加え、`npm-shrinkwrap.json`の項目から、上流のtarballを指す`resolved`と`integrity`を消す。`client/wasmStub.test.ts`が、代わりのパッケージの名前が`symbol-sdk`の読み込む名前とちょうど一致すること、版がロックファイルの版と同じこと、`HashMode`の値が上流と同じこと、関数が例外を投げることを確かめる。リポジトリを複製して使うCLI（`npm run client --`）とテストは、上流のパッケージをそのまま使う。
 
 CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`・`--offline`・空のキャッシュでインストールし（レジストリから何も取得しなくてもインストールできることの確認）、`symqsl`コマンドが起動することと、`symqsl --version`の表示が`packaging/cli/package.json`の版と一致することを確かめる。
 
@@ -126,7 +127,7 @@ CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`
 
 **同梱した依存の署名について**: 同梱した依存は、`symqsl`のtarballの完全性と来歴証明でまとめて守られる。個々の依存パッケージのnpmレジストリの署名（`npm audit signatures`）は、利用者の端末では確かめられない。その代わり、ビルド時に、各依存の完全性ハッシュ（`integrity`）と取得元（`registry.npmjs.org`）がリポジトリの`package-lock.json`と一致することを確かめている。
 
-**同梱物の脆弱性について**: リポジトリの`npm audit --omit=dev`はサーバーの依存だけを見る（`symbol-sdk`はリポジトリでは開発用の依存のため）。CLIの同梱物は、`npm run build:cli`の後に`dist-cli/package`で`npm audit --omit=dev`を実行して確かめる。2026-12-06時点で報告されるのは、追跡中の2つの勧告（`bn.js`・`elliptic`）による5件（[TODO-046](../../todo/TODO.md)）だけである。ただし`npm audit`は、パッケージの中に取り込まれたコード（ロックファイルに現れないもの）を見ない。それらは一覧の`embedded`に記録し、手で追う。ブラウザ用のビルドを除くと次の3つである。(a) `symbol-sdk`の`src/impl/external/tweetnacl-nacl-fast-symbol.js`（tweetnacl-jsの改変版。パブリックドメイン。CLIの鍵の導出・署名・検証はすべてこれで行う〔`client/ed25519Backend.ts`、TODO-080〕）。(b) `symbol-crypto-wasm-node`の`symbol_crypto_wasm_bg.wasm`（`symbol-sdk`が既定で使うEd25519の実装。CLIは、`SYMBOL_SDK_NO_WASM`を設定して(a)のJavaScriptの実装を使うため、読み込むだけで呼ばない。Rustのクレートを含み、そのうち`curve25519-dalek` 3.2.0はRUSTSEC-2024-0344〔4.1.3で修正〕の範囲にある。上流に`Cargo.lock`が無く、取り込まれたクレートの全体は分からない。[TODO-080](../../todo/archive/2026-12.md)）。(c) `bitcore-mnemonic`の`lib/pbkdf2.js`（上流の表示は「BSD License」のみで条文が無い。CLIは呼ばない）。
+**同梱物の脆弱性について**: リポジトリの`npm audit --omit=dev`はサーバーの依存だけを見る（`symbol-sdk`はリポジトリでは開発用の依存のため）。CLIの同梱物は、`npm run build:cli`の後に`dist-cli/package`で`npm audit --omit=dev`を実行して確かめる。2026-12-06時点で報告されるのは、追跡中の2つの勧告（`bn.js`・`elliptic`）による5件（[TODO-046](../../todo/TODO.md)）だけである。ただし`npm audit`は、パッケージの中に取り込まれたコード（ロックファイルに現れないもの）を見ない。それらは一覧の`embedded`に記録し、手で追う。ブラウザ用のビルドを除くと次の3つである（(b)は単独パッケージには入らない）。(a) `symbol-sdk`の`src/impl/external/tweetnacl-nacl-fast-symbol.js`（tweetnacl-jsの改変版。パブリックドメイン。CLIの鍵の導出・署名・検証はすべてこれで行う〔`client/ed25519Backend.ts`、TODO-080〕）。(b) `symbol-crypto-wasm-node`の`symbol_crypto_wasm_bg.wasm`（`symbol-sdk`が既定で使うEd25519の実装。Rustのクレートを含み、そのうち`curve25519-dalek` 3.2.0はRUSTSEC-2024-0344〔4.1.3で修正〕の範囲にある。上流に`Cargo.lock`が無く、取り込まれたクレートの全体は分からない。[TODO-080](../../todo/archive/2026-12.md)）。CLIの単独パッケージは、2026-12-13から、これを含む上流のパッケージを同梱せず、8の代わりのパッケージを同梱する。リポジトリを複製して使うCLIは、これを読み込むが、`SYMBOL_SDK_NO_WASM`を設定して(a)のJavaScriptの実装を使うため呼ばない。(c) `bitcore-mnemonic`の`lib/pbkdf2.js`（上流の表示は「BSD License」のみで条文が無い。CLIは呼ばない）。
 
 公開までは、利用者には、ビルドした`.tgz`を`npm install --ignore-scripts <.tgzのパス>`でインストールし、`npx --no-install symqsl`で実行するよう案内する（READMEのとおり）。`--no-install`を付けないと、npmのレジストリから同名のパッケージを取得してしまう。
 
@@ -248,3 +249,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.26.0 | 2026-12-07 | §2.3に`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`・`ACCOUNT_REGISTRY_MAX_ACCOUNTS`を追加し、`RATE_LIMIT_FREE_PER_MINUTE`を`POST /accounts`系から外す。公平な配分の一覧と残るリスクに加える |
 | 0.26.1 | 2026-12-08 | §2.3の`AUTH_MODE`に、`observation`のまま他の端末から届きうる設定（`HOST`・`TRUST_PROXY`・`PUBLIC_AUTHORITY`）で起動すると警告することを、§2.2にDockerでは毎回警告が出ることを追記（TODO-088） |
 | 0.26.2 | 2026-12-08 | §2.3のSYMBOL_NODE_URLに、リダイレクトに従わないことを、§4.3にリダイレクトによる502の行を追記（TODO-090） |
+| 0.27.0 | 2026-12-13 | §2.4: symbol-crypto-wasm-node を再配布せず、本プロジェクトの代わりのパッケージを同梱する（8を追加、同梱物の脆弱性の(b)。TODO-068の(6)） |

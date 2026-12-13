@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.54.0 |
-| 最終更新日 | 2026-12-08 |
+| バージョン | 0.55.0 |
+| 最終更新日 | 2026-12-13 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -165,6 +165,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-08 | TODO-090: node error text and response size (src/symbol/restClient.ts, chainReads.ts, networkInfo.ts, src/qsl/qslService.ts, src/routes/chain.ts, tests, external design ch. 4 + en, internal design 8, technical guide 2.3/4.3 + en) | 3 | Pass (T2, round cap with Lows only) | 0/0 | Round 3 Lows (nodeStatus doc comment, one internal design sentence on 2xx non-JSON answers) fixed after the round, checked by npm run verify only |
 | 2026-12-08 | TODO-070: project charter 0.46.0 (risk R12, decision log 2026-12-08, G7 note), todo/TODO.md (TODO-070 hold, TODO-052 notes, TODO-094, overview) | 2 | Pass (T1) | 0/0 | none |
 | 2026-12-08 | TODO-094: SECURITY.md (Telling a genuine release apart), packaging/cli/README.md, README.md / README.ja.md, CHANGELOG | 3 | Pass (T1) | 1/1 | Compare the text with a real npmjs.com Provenance section after the first publish (noted on TODO-052) |
+| 2026-12-13 | TODO-068の(6): symbol-crypto-wasm-node の代わりのパッケージの同梱（区分F・D）。build-cli-package.mjs・packaging/cli/・client/wasmStub.test.ts・ワークフロー・技術者向け文書§2.4（日英）・外部設計6章（日英）・内部設計・プロジェクト管理文書（決定ログ・R5）・READMEs・CHANGELOG・CLAUDE.md・todo/ | 3 | 合格（T1） | 0件 | Low 0件 |
 
 ## 9. 変更履歴
 
@@ -225,3 +226,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.52.0 | 2026-12-08 | R1: Lows (chain.ts dropped detail, large error bodies lost the excerpt, wording, tests, docs). R2: Medium, no operator guidance that SYMBOL_NODE_URL must not redirect (technical guide 2.3/4.3); Lows: relay classification after the 401/407 remap (nodeStatus), 5xx passthrough documented, more invisible characters, a test that node values are not quoted. R3: confirmed |
 | 0.53.0 | 2026-12-08 | R1: Medium, the todo overview still listed TODO-070 as open; Lows: doubled dates in notes, decision-log reason overstated the protection. R2: Lows, TODO-094 missing from the overview chain, README.ja.md not named (fixed) |
 | 0.54.0 | 2026-12-08 | R1: High, npm audit signatures does not check the repository or workflow, nor the CLI installed from a tgz (removed); Mediums: placeholders without provenance, pinning vs fixes, per-version page. R2: Medium, the Provenance section shows no ref row (now source commit + tag pointing to it). R3: Low, line wrapping (fixed) |
+| 0.55.0 | 2026-12-13 | R1（レジストリから取得する形）: High 1件（security-critic の評価の前にTODO-068を完了にした）→評価を実施して記録。Medium 3件（R5の状態、コメント、文書の保護の記述）を修正。R2: Medium 2件・Low 4件、取得する形の取りやめで対象が無くなった。R3（代わりのパッケージの形）: Medium 2件（決定ログが2026-12-01に採らなかった案を改めて採ることを明記していない、MCPの権限の確認が.wasmに依存）・Low 4件を修正 |

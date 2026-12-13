@@ -9,5 +9,6 @@
 //
 // symbol-sdk reads this variable once, the first time it needs Ed25519 (src/impl/ed25519.js), so it
 // must be set before any key is used: cli.ts imports this module first. The WebAssembly module is
-// still loaded (symbol-sdk imports it statically) but never called.
+// still loaded (symbol-sdk imports it statically) but never called; the standalone package bundles a
+// stand-in in its place whose functions throw (packaging/cli/stub/, TODO-068 (6)).
 process.env.SYMBOL_SDK_NO_WASM = '1';

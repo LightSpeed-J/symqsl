@@ -9,7 +9,17 @@
 // CHANGELOG.md (scripts/changelog.mjs), and, under GitHub Actions, a tag that does not match the
 // package version. Publishing itself is a separate step (docs/technical-guide/technical-guide.md §2.4).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { changelogReleaseProblems } from './changelog.mjs';
 
@@ -145,6 +155,45 @@ for (const entry of inventory.packages) {
     rmSync(readInside(`${pkg}/${entry.path}`, removed, `${entry.path}: removed path`), { recursive: true });
   }
 }
+// Packages replaced by a stand-in the project wrote (TODO-068 (6)): symbol-crypto-wasm-node declares
+// no license, so it is not redistributed; symqsl's own stub (packaging/cli/stub/, under symqsl's MIT
+// license) takes its place. The stub keeps the name and version, so npm treats it as the bundled
+// dependency and fetches nothing; its npm-shrinkwrap.json entry loses `resolved` and `integrity`,
+// which describe the upstream tarball it no longer is. Like the removals, this runs after `npm ci`
+// checked the upstream tarball, and before the checks below read the stub's package.json.
+const shrinkwrapFile = readJson(`${pkg}/npm-shrinkwrap.json`);
+for (const entry of inventory.packages.filter((candidate) => candidate.replacedBy !== undefined)) {
+  const stub = readInside(`${root}packaging/cli`, entry.replacedBy.directory, `${entry.path}: replacedBy.directory`);
+  const stubManifest = readJson(`${stub}/package.json`);
+  if (stubManifest.name !== entry.name || stubManifest.version !== entry.version) {
+    throw new Error(`${stub}: names ${stubManifest.name}@${stubManifest.version}, not ${entry.name}@${entry.version}`);
+  }
+  // Bundled packages' install scripts run on the user's machine, and nothing else checks this one: only
+  // plain files we expect, and a manifest with no scripts, dependencies, bin or native build.
+  for (const directory of [`${root}packaging/cli/stub`, stub]) {
+    if (!lstatSync(directory).isDirectory())
+      throw new Error(`${directory} is not a plain directory (a symbolic link?)`);
+  }
+  if (stubManifest.main !== 'index.js' || stubManifest.type !== 'module') {
+    throw new Error(`${stub}/package.json: main must be index.js and type module`);
+  }
+  const stubFiles = readdirSync(stub).sort();
+  if (JSON.stringify(stubFiles) !== JSON.stringify(['index.js', 'package.json'])) {
+    throw new Error(`${stub}: holds ${stubFiles.join(', ')}, not exactly index.js and package.json`);
+  }
+  for (const file of stubFiles) {
+    if (!lstatSync(`${stub}/${file}`).isFile()) throw new Error(`${stub}/${file} is not a regular file`);
+  }
+  const allowedKeys = ['description', 'license', 'main', 'name', 'private', 'type', 'version'];
+  const extraKeys = Object.keys(stubManifest).filter((key) => !allowedKeys.includes(key));
+  if (extraKeys.length > 0) throw new Error(`${stub}/package.json: unexpected keys ${extraKeys.join(', ')}`);
+  rmSync(`${pkg}/${entry.path}`, { recursive: true });
+  cpSync(stub, `${pkg}/${entry.path}`, { recursive: true });
+  copyFileSync(`${root}LICENSE`, `${pkg}/${entry.path}/LICENSE`);
+  delete shrinkwrapFile.packages[entry.path].resolved;
+  delete shrinkwrapFile.packages[entry.path].integrity;
+}
+writeFileSync(`${pkg}/npm-shrinkwrap.json`, JSON.stringify(shrinkwrapFile, null, 2) + '\n');
 const notices = [
   '# Third-party notices',
   '',
@@ -205,6 +254,11 @@ for (const path of treeKeys.sort()) {
   notices.push('', heading, '', `- License: ${entry.license ?? 'none declared'}`);
   if (entry.declared !== entry.license) notices.push(`- Declared by the package: ${entry.declared ?? 'nothing'}`);
   if (hasException) notices.push(`- Note: ${entry.exception}`);
+  if (entry.replacedBy !== undefined) {
+    notices.push(
+      `- Replaced: the bundled copy is symqsl's own stand-in (packaging/cli/${entry.replacedBy.directory}), not the published package; ${entry.replacedBy.reason}`,
+    );
+  }
   if (entry.removed !== undefined) {
     notices.push(`- Left out of the bundled copy: ${entry.removed.paths.join(', ')} (${entry.removed.reason})`);
   }
