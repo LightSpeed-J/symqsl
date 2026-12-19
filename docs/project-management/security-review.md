@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.50.0 |
+| バージョン | 0.51.0 |
 | 最終更新日 | 2026-12-19 |
 | 対象システム | symqsl |
 
@@ -150,6 +150,7 @@
 | 2026-12-13 | TODO-068の(6): CLIの単独パッケージで symbol-crypto-wasm-node を再配布しない（初めはレジストリから取得する形、のちに本プロジェクトの代わりのパッケージを同梱する形）。build-cli-package.mjs・packaging/cli/stub/・inventory.json・ci.yml・release-cli.yml・関連文書 | 4 | 合格（T1） | 0件 | Low 0件（最終ラウンドのLow 1件〔代わりのパッケージのディレクトリのシンボリックリンク、main・typeの固定〕は修正し、ビルドが拒むことを手で確認） |
 | 2026-12-19 | DependabotのPR #14（GitHub上でマージ済み、`package-lock.json`のみ）: vite 8.3.5→8.4.4（GHSA-p4f5-76q4-ffq7〔Critical〕、ネットワークに公開した開発サーバーでの任意コードの実行の修正）、rolldown と `@rolldown/binding-*` 1.2.15→1.5.1、`@oxc-project/types` 0.155.0→0.163.0、`@rolldown/pluginutils` 1.0.1→1.1.2、postcss 8.5.31→8.5.35、source-map-js 1.2.2→1.3.0、新規の推移的依存 `@rolldown/binding-wasm32-wasi` 1.5.1・`napi-windows-process-start-time` 0.1.0（開発用の依存のみ） | 1 | 合格（Critical/High無し） | なし | 変わった・増えた24件すべてについて、取得元がregistry.npmjs.org、`integrity`がレジストリと一致、インストールスクリプト無し、ライセンスはMIT・BSD-3-Clause（許容的）を確認。公開者は前の版と同じ（source-map-js以外はGitHub ActionsのOIDCで公開され、来歴はvitejs/vite・rolldown/rolldown・postcssの公式のワークフロー）。新規の2件は任意の依存で、`cpu: wasm32`、または`os: win32`のため、Linux・macOSには入らない。すべて`"dev": true`（vitest経由）で、サーバーの実行時の依存・CLIの単独パッケージ・Dockerの実行用ステージには入らない。`npm audit`はviteのCriticalが消え、残りはTODO-046のbn.js・ellipticの連鎖だけ。`--omit=dev`は前後とも0件。取り込んだ後の全チェック（`npm run verify -- --cli`、CLIのパッケージのビルドを含む）は合格。Low 3件: (1) 公開から数日の版と、公開から約5週間でメンテナーが1人の`napi-windows-process-start-time`（来歴あり、Windows専用。受け入れる。待つ期間はTODO-073の(1)で検討中）、(2) source-map-js 1.3.0には来歴の証明が無い（中身を比べ、ネットワーク・`process`・`eval`・バイナリ無しを確認。受け入れる）、(3) PRがレビューの前にGitHub上でマージされた（これまでの取り込み方と違う。外部での更新の扱いとして検討する） |
 | 2026-12-19 | 外部でリポジトリが更新されたときの運用原則（TODO-095）: `security-review.md`§7.1・§4・§7、`CLAUDE.md`の「Changes made outside this session」と「Versions and history」、`.claude/skills/commit-push/SKILL.md`、`quality-assurance.md`§7、決定ログ2026-12-19（区分D、レビューの実施条件と作業ツリーのコードの実行に関わる） | 5 | 合格（Critical/High無し） | High 2→0 | 残るリスク（ユーザーに提示）: メンテナーがセッションの外でpullしたことを伝え忘れると検出できない。GitHubの署名の検証は乗っ取られたセッションを見分けない。Critical/Highの例外の間はCIとメンテナーの手元で未確認のコードが動く |
+| 2026-12-19 | TODO-096: release-cli.yml npm stage publish, approval steps (technical guide §2.4 step 5), R12, SECURITY.md | 2 | Pass (T1) | 0/0 | Low: confirm manageDistTags removed and npm stage view fields at first staging (TODO-096 note) |
 
 ## 9. 変更履歴
 
@@ -205,3 +206,4 @@
 | 0.48.0 | 2026-12-13 | R1: レジストリから取得する形で、npmが npm-shrinkwrap.json の integrity と照合しない（Medium）→起動時のSHA-256の照合を追加。R2: 差し替えられたものがインストールの際（スクリプト・node-gyp）に照合より前にコードを動かせる（Medium）→ユーザーが代わりのパッケージの同梱を選び、取得する形と照合を取りやめた。R3（新しい形）: Critical/High/Mediumなし、Low 3件（代わりのパッケージの中身の検査、SBOMの表示、文書の語）を修正。R4（Lowの修正の確認）: Low 1件を修正 |
 | 0.49.0 | 2026-12-19 | DependabotのPR #14（viteの更新、開発用の依存）の`security-critic`レビュー（1ラウンド、合格）の結果を§8に記録 |
 | 0.50.0 | 2026-12-19 | 外部でリポジトリが更新されたときの運用原則を追加（TODO-095）。ラウンド1: High 2件（取り込んだ後の事後のレビューでは、許可済みのスクリプト・次のセッションが未確認のコードを実行する。コミットメッセージ・PRの本文等の上流の文章がメインエージェントに届く）、Medium 3件（例外の条件と期限、レビューしたSHAとマージ・取り込むSHAの食い違い、フックの警告に従う`hooks:install`）、Low 1件。ユーザーの判断で、取り込む前のレビュー、確かめたSHAの`git merge --ff-only`、上流の文章を読まない、例外を`dependabot[bot]`かつ同じ重大度のアラートが開いているPRに限りTODOが済むまで`cli-v*`を打たない、に改めた。ラウンド2〜5: Critical/High無し。Medium（手元でpullした後の検出、差分の中身をメインエージェントに見せない〔`mktemp -d`のファイルをクリティックに渡す〕、`%G?`、Bashを持つクリティックへの制限〔ツリー・参照を変えるgitの操作、処理系での実行、リポジトリと`.git/`への書き込み、`git config`等の禁止〕、`git reflog`の`%gs`）はすべて直した。ラウンド5のMedium（クリティックによる`.git/`・gitの設定の書き換え）とLow（基点を完全なSHAで記録）は、制限を加える直しのため、再確認のラウンドは回していない |
+| 0.51.0 | 2026-12-19 | R1: 2 Medium (R12 overclaim, approver not pinning staged entry to own run) and 2 Low (manifest check, download dir) fixed; R2: all resolved, Low on check (a) fixed |

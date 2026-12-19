@@ -32,7 +32,8 @@ yourself rather than following links on a package page, which anyone can copy wo
 
 Provenance shows where and how a version was built, not that the maintainer meant to publish it (nor that the build's
 own development dependencies were uncompromised): the project has a single maintainer, and someone who took over that
-maintainer's GitHub account could publish a version with valid provenance. So run the exact version you checked
+maintainer's GitHub and npm accounts could publish a version with valid provenance (the npm account alone is enough for
+a version without provenance, which step 2 tells apart). So run the exact version you checked
 (`symqsl@x.y.z`; never a range such as `@^0.1.0` or a tag such as `@latest`, which resolve to whatever is newest). Only
 the latest version receives security fixes (see below): when a release or advisory announces a fix, check the new
 version in the same way and switch to it by name.

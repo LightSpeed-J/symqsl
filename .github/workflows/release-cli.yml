@@ -1,16 +1,19 @@
 name: Release CLI
 
-# Publishes the standalone CLI package `symqsl` to npm when a tag `cli-v<version>` is pushed
+# Stages the standalone CLI package `symqsl` for publishing on npm when a tag `cli-v<version>` is pushed
 # (docs/technical-guide/technical-guide.md §2.4), via npm trusted publishing (OIDC) with provenance.
+# It only stages the version (`npm stage publish`, TODO-096): nothing is public until the maintainer
+# approves the staged version on npm with two-factor authentication (`npm stage approve`).
 #
 # Two jobs, so the publishing credential never meets the development toolchain: `build` installs
 # dependencies with --ignore-scripts, runs the checks and builds the tarball with no id-token at all;
 # `publish` holds id-token, runs no npm install and no repository script, and only verifies and
-# publishes the tarball `build` produced. Actions are pinned to commit SHAs.
+# stages the tarball `build` produced. Actions are pinned to commit SHAs.
 #
 # Prerequisites (maintainer, once): the `npm-release` environment with required reviewers and a
 # `cli-v*` tag rule, a ruleset limiting who may create `cli-v*` tags, and this workflow plus that
-# environment registered as the package's trusted publisher on npmjs.com.
+# environment registered as the package's trusted publisher on npmjs.com, allowed to stage publish
+# only (not to publish, nor to manage dist-tags).
 on:
   push:
     tags: ['cli-v*']
@@ -84,4 +87,8 @@ jobs:
         run: |
           [[ "$EXPECTED_SHA512" =~ ^[0-9a-f]{128}$ ]] || { echo "malformed hash from the build job"; exit 1; }
           echo "$EXPECTED_SHA512  $(ls symqsl-*.tgz)" | sha512sum -c -
-      - run: npm publish symqsl-*.tgz --provenance --access public
+          # For the approver: the staged tarball (`npm stage download`) must have this SHA-512.
+          echo "Tarball SHA-512: \`$EXPECTED_SHA512\`" >> "$GITHUB_STEP_SUMMARY"
+      # Staging needs no 2FA; publishing happens only when the maintainer runs `npm stage approve`.
+      # An npm without `stage` fails here, before anything reaches the registry.
+      - run: npm stage publish symqsl-*.tgz --provenance --access public
