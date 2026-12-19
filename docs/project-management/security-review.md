@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.52.0 |
-| 最終更新日 | 2026-12-19 |
+| バージョン | 0.53.0 |
+| 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -152,6 +152,7 @@
 | 2026-12-19 | 外部でリポジトリが更新されたときの運用原則（TODO-095）: `security-review.md`§7.1・§4・§7、`CLAUDE.md`の「Changes made outside this session」と「Versions and history」、`.claude/skills/commit-push/SKILL.md`、`quality-assurance.md`§7、決定ログ2026-12-19（区分D、レビューの実施条件と作業ツリーのコードの実行に関わる） | 5 | 合格（Critical/High無し） | High 2→0 | 残るリスク（ユーザーに提示）: メンテナーがセッションの外でpullしたことを伝え忘れると検出できない。GitHubの署名の検証は乗っ取られたセッションを見分けない。Critical/Highの例外の間はCIとメンテナーの手元で未確認のコードが動く |
 | 2026-12-19 | TODO-096: release-cli.yml npm stage publish, approval steps (technical guide §2.4 step 5), R12, SECURITY.md | 2 | Pass (T1) | 0/0 | Low: confirm manageDistTags removed and npm stage view fields at first staging (TODO-096 note) |
 | 2026-12-19 | TODO-097: CLI hint prefix and standalone detection, approval request standalone route (approvalNotice.ts), get remote-server note, README approval route, technical guide §2.4 failure handling, callsign renames | 2 | Pass (T1) | 0/0 | Round-2 Medium (failed-staging exception contradicted step 5(a)) fixed toward the safe side (reject, investigate, re-run only if it was that run) without a further round |
+| 2026-12-20 | CI/release smoke test after TODO-097 hint change (ci.yml, release-cli.yml) | 1 | Pass (T1) | none | none |
 
 ## 9. 変更履歴
 
@@ -209,3 +210,4 @@
 | 0.50.0 | 2026-12-19 | 外部でリポジトリが更新されたときの運用原則を追加（TODO-095）。ラウンド1: High 2件（取り込んだ後の事後のレビューでは、許可済みのスクリプト・次のセッションが未確認のコードを実行する。コミットメッセージ・PRの本文等の上流の文章がメインエージェントに届く）、Medium 3件（例外の条件と期限、レビューしたSHAとマージ・取り込むSHAの食い違い、フックの警告に従う`hooks:install`）、Low 1件。ユーザーの判断で、取り込む前のレビュー、確かめたSHAの`git merge --ff-only`、上流の文章を読まない、例外を`dependabot[bot]`かつ同じ重大度のアラートが開いているPRに限りTODOが済むまで`cli-v*`を打たない、に改めた。ラウンド2〜5: Critical/High無し。Medium（手元でpullした後の検出、差分の中身をメインエージェントに見せない〔`mktemp -d`のファイルをクリティックに渡す〕、`%G?`、Bashを持つクリティックへの制限〔ツリー・参照を変えるgitの操作、処理系での実行、リポジトリと`.git/`への書き込み、`git config`等の禁止〕、`git reflog`の`%gs`）はすべて直した。ラウンド5のMedium（クリティックによる`.git/`・gitの設定の書き換え）とLow（基点を完全なSHAで記録）は、制限を加える直しのため、再確認のラウンドは回していない |
 | 0.51.0 | 2026-12-19 | R1: 2 Medium (R12 overclaim, approver not pinning staged entry to own run) and 2 Low (manifest check, download dir) fixed; R2: all resolved, Low on check (a) fixed |
 | 0.52.0 | 2026-12-19 | R1: 1 Medium (checkout detection by npm_lifecycle_event only → manifest private) and 2 Low (folder inside a project, *.localhost) fixed; R2: all resolved, 1 Medium fixed |
+| 0.53.0 | 2026-12-20 | VERSION only expanded in double quotes with grep -F; publish job unchanged; comment reworded per Low |
