@@ -8,7 +8,9 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
-To be released as 0.1.0, the first public version of the repository. It has not been tagged or published to npm yet; the standalone CLI package is built from a checkout (see the README).
+## [0.1.0] - 2026-12-20
+
+The first public version of the repository, and the first functional release of the standalone CLI package on npm (0.0.0 only reserved the name).
 
 ### Added
 
@@ -38,4 +40,5 @@ To be released as 0.1.0, the first public version of the repository. It has not 
 
 See `todo/TODO.md` for all open work and `docs/project-management/project-charter.md` for the tracked risks.
 
-[Unreleased]: https://github.com/LightSpeed-J/symqsl/commits/main
+[Unreleased]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.1.0...HEAD
+[0.1.0]: https://github.com/LightSpeed-J/symqsl/releases/tag/cli-v0.1.0

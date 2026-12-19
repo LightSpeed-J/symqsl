@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.59.0 |
+| バージョン | 0.60.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -172,6 +172,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-19 | TODO-096: release-cli.yml stage publish, technical guide §2.4 (ja/en), charter R12/decision log, SECURITY.md, TODO-052 | 2 | Pass (T1) | 0/0 | Low: npm stage view fields and manageDistTags to confirm at first staging (TODO-096 note); duplicated date in TODO-052 note left as is |
 | 2026-12-19 | TODO-097: pre-release fixes (CLI hints npx symqsl@<version>, get note TODO-072 (3), approval request standalone route, npm-page README, technical guide §2.4 failure handling, homepage/bugs, example callsigns to Q prefix, docs) | 2 | Pass (T1) | 0/0 | Low: no CLI-level test of the get note for a remote server (unit tests only); round-2 Medium (failed-staging case vs step 5(a)) and Low (IPv6 quotes) fixed without a further round |
 | 2026-12-20 | CI/release smoke test after TODO-097 hint change (ci.yml, release-cli.yml) | 1 | Pass (T1) | none | Low: tech guide 2.4 smoke-test description not updated (still accurate, optional) |
+| 2026-12-20 | CHANGELOG.md [Unreleased] -> [0.1.0] - 2026-12-20 | 1 | Pass (T1) | none | Medium (outside diff): post-release wording in READMEs and tech guide 2.4, already listed in TODO-052 (6), changed after approval on npm |
 
 ## 9. 変更履歴
 
@@ -237,3 +238,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.57.0 | 2026-12-19 | R1: 3 Medium (SECURITY.md takeover wording, R12 overclaim, TODO-052 old flow) fixed, Lows fixed; R2: all resolved, 3 Low |
 | 0.58.0 | 2026-12-19 | R1: 6 Medium (hard-coded version example, internal design §6.9, failure paragraph, unpublished-version route, README command form, post-publication text) and 7 Low fixed or recorded; R2: all resolved, 1 Medium + 1 Low fixed |
 | 0.59.0 | 2026-12-20 | Smoke test greps the exact-version hint; comment reworded per Low |
+| 0.60.0 | 2026-12-20 | Follows tech guide 2.4 step 4; Low (0.0.0 placeholder) fixed |
