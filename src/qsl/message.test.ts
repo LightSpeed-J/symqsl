@@ -12,8 +12,8 @@ import type { QslCardData } from './types.js';
 describe('QSL message encoding', () => {
   it('round-trips QSL card data through the plain-message wire format', () => {
     const data: QslCardData = {
-      fromCallsign: 'JA1ZZZ',
-      toCallsign: 'JA2YYY',
+      fromCallsign: 'QA1ZZZ',
+      toCallsign: 'QA2YYY',
       qsoDateTimeUtc: '2026-09-12T10:00:00Z',
       band: '7MHz',
       mode: 'CW',
@@ -32,7 +32,7 @@ describe('QSL message encoding', () => {
   it('round-trips the optional DXpedition-relevant fields (frequencyMhz, dxccEntity, cqZone, ituZone)', () => {
     const data: QslCardData = {
       fromCallsign: '3Y0J',
-      toCallsign: 'JA2YYY',
+      toCallsign: 'QA2YYY',
       qsoDateTimeUtc: '2026-09-12T10:00:00Z',
       band: '40m',
       mode: 'CW',
@@ -62,8 +62,8 @@ describe('QSL message encoding', () => {
 
 describe('isQslCardData', () => {
   const valid = {
-    fromCallsign: 'JA1ZZZ',
-    toCallsign: 'JA2YYY',
+    fromCallsign: 'QA1ZZZ',
+    toCallsign: 'QA2YYY',
     qsoDateTimeUtc: '2026-09-12T10:00:00Z',
     band: '7MHz',
     mode: 'CW',
@@ -93,8 +93,8 @@ describe('isQslCardData', () => {
 
 describe('decodeQslMessageStrict', () => {
   const valid: QslCardData = {
-    fromCallsign: 'JA1ZZZ',
-    toCallsign: 'JA2YYY',
+    fromCallsign: 'QA1ZZZ',
+    toCallsign: 'QA2YYY',
     qsoDateTimeUtc: '2026-09-12T10:00:00Z',
     band: '7MHz',
     mode: 'CW',
@@ -150,8 +150,8 @@ describe('decodeQslMessageStrict', () => {
 
 describe('assertApprovableQslCardData (issuer-side counterpart of the strict decode)', () => {
   const valid = {
-    fromCallsign: 'JA1ZZZ',
-    toCallsign: 'JA2YYY',
+    fromCallsign: 'QA1ZZZ',
+    toCallsign: 'QA2YYY',
     qsoDateTimeUtc: '2026-09-12T10:00:00Z',
     band: '7MHz',
     mode: 'CW',
@@ -172,8 +172,8 @@ describe('assertApprovableQslCardData (issuer-side counterpart of the strict dec
 
 describe('assertQslMessageFits (TODO-037)', () => {
   const data = {
-    fromCallsign: 'JA1ZZZ',
-    toCallsign: 'JA2YYY',
+    fromCallsign: 'QA1ZZZ',
+    toCallsign: 'QA2YYY',
     qsoDateTimeUtc: '2026-09-12T10:00:00Z',
     band: '7MHz',
     mode: 'CW',

@@ -152,8 +152,8 @@ describe('assertTotalFeeWithinLimit', () => {
       senderKeyPair: sender.keyPair,
       recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
       qslData: {
-        fromCallsign: 'JA1ZZZ',
-        toCallsign: 'JA2YYY',
+        fromCallsign: 'QA1ZZZ',
+        toCallsign: 'QA2YYY',
         qsoDateTimeUtc: '2026-09-12T10:00:00Z',
         band: '7MHz',
         mode: 'CW',

@@ -12,6 +12,10 @@
   ],
   "license": "MIT",
   "author": "KINOSHITA, Keiji / JS1SPJ",
+  "homepage": "https://github.com/LightSpeed-J/symqsl#readme",
+  "bugs": {
+    "url": "https://github.com/LightSpeed-J/symqsl/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/LightSpeed-J/symqsl.git"

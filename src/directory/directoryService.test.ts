@@ -34,7 +34,7 @@ const context = {
   network: 'testnet' as const,
 };
 
-function claimPayload(callsign = 'JA1ABC', keyPair = station.keyPair): string {
+function claimPayload(callsign = 'QA1ABC', keyPair = station.keyPair): string {
   return buildCallsignClaimTransaction({ facade, keyPair, network: 'testnet', callsign, feeMultiplier: 100n })
     .payloadJson;
 }
@@ -56,12 +56,12 @@ function signedAggregate(embedded: ReturnType<typeof facade.transactionFactory.c
 }
 
 function metadataEmbedded(overrides: Record<string, unknown> = {}) {
-  const value = encodeCallsignClaim({ network: 'testnet', callsign: 'JA1ABC' });
+  const value = encodeCallsignClaim({ network: 'testnet', callsign: 'QA1ABC' });
   return facade.transactionFactory.createEmbedded({
     type: 'account_metadata_transaction_v1',
     signerPublicKey: station.keyPair.publicKey,
     targetAddress: facade.network.publicKeyToAddress(station.keyPair.publicKey) as Address,
-    scopedMetadataKey: callsignClaimKey('JA1ABC'),
+    scopedMetadataKey: callsignClaimKey('QA1ABC'),
     valueSizeDelta: value.length,
     value,
     ...overrides,
@@ -74,13 +74,13 @@ describe('assertCallsignClaimSubmission', () => {
       facade,
       keyPair: station.keyPair,
       network: 'testnet',
-      callsign: 'ja1abc',
+      callsign: 'qa1abc',
       feeMultiplier: 100n,
     });
     expect(assertCallsignClaimSubmission(built.payloadJson, context, station.keyPair.publicKey.toString())).toEqual({
       transactionHash: built.hash,
       signerPublicKey: station.keyPair.publicKey.toString(),
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
     });
   });
 
@@ -125,7 +125,7 @@ describe('assertCallsignClaimSubmission', () => {
   it('refuses a key that does not match the callsign, an update, or an invalid value', () => {
     expect(() =>
       assertCallsignClaimSubmission(
-        signedAggregate([metadataEmbedded({ scopedMetadataKey: callsignClaimKey('W1AW') })]),
+        signedAggregate([metadataEmbedded({ scopedMetadataKey: callsignClaimKey('Q1AW') })]),
         context,
       ),
     ).toThrow('does not match the claimed callsign');
@@ -167,7 +167,7 @@ describe('assertCallsignClaimShape', () => {
       facade,
       keyPair: station.keyPair,
       network: 'testnet',
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
       feeMultiplier: 0n,
     });
     const networkOnly = { generationHashSeed: context.generationHashSeed, network: context.network };
@@ -175,7 +175,7 @@ describe('assertCallsignClaimShape', () => {
     expect(checked.claim).toEqual({
       transactionHash: built.hash,
       signerPublicKey: station.keyPair.publicKey.toString(),
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
     });
     // The zero fee is only caught by the full check.
     expect(() => assertCallsignClaimSubmission(built.payloadJson, context)).toThrow(/fee is below/);
@@ -183,8 +183,8 @@ describe('assertCallsignClaimShape', () => {
 });
 
 describe('lookupCallsign', () => {
-  const keyHex = metadataKeyHex(callsignClaimKey('JA1ABC'));
-  const value = Buffer.from(encodeCallsignClaim({ network: 'testnet', callsign: 'JA1ABC' }))
+  const keyHex = metadataKeyHex(callsignClaimKey('QA1ABC'));
+  const value = Buffer.from(encodeCallsignClaim({ network: 'testnet', callsign: 'QA1ABC' }))
     .toString('hex')
     .toUpperCase();
   const addressHex = (publicKey: string) =>
@@ -222,14 +222,14 @@ describe('lookupCallsign', () => {
     vi.mocked(listAccountMetadata).mockResolvedValue({
       data: [null, 'x', 7, {}, { metadataEntry: null }, { metadataEntry: 'x' }, entry(addressHex(STATION_KEY))],
     });
-    const result = await lookupCallsign('JA1ABC');
+    const result = await lookupCallsign('QA1ABC');
     expect(result.claims.map((claim) => claim.address)).toEqual([addressHex(STATION_KEY)]);
     expect(result.truncated).toBe(false);
   });
 
   it('returns the self-claims with their public keys, skipping entries that are not self-claims of this callsign', async () => {
-    const otherClaimValue = Buffer.from(encodeCallsignClaim({ network: 'testnet', callsign: 'W1AW' })).toString('hex');
-    const mainnetValue = Buffer.from(encodeCallsignClaim({ network: 'mainnet', callsign: 'JA1ABC' })).toString('hex');
+    const otherClaimValue = Buffer.from(encodeCallsignClaim({ network: 'testnet', callsign: 'Q1AW' })).toString('hex');
+    const mainnetValue = Buffer.from(encodeCallsignClaim({ network: 'mainnet', callsign: 'QA1ABC' })).toString('hex');
     vi.mocked(listAccountMetadata).mockResolvedValue({
       data: [
         entry(addressHex(STATION_KEY)),
@@ -238,12 +238,12 @@ describe('lookupCallsign', () => {
         entry(addressHex(OTHER_KEY), addressHex(OTHER_KEY), mainnetValue),
       ],
     });
-    const result = await lookupCallsign('ja1abc');
+    const result = await lookupCallsign('qa1abc');
     expect(listAccountMetadata).toHaveBeenCalledWith(keyHex, 100);
     // The node only accepts base32 addresses on /accounts/{accountId} (hex gets 409).
     expect(getAccountInfo).toHaveBeenCalledWith(addressHexToBase32(addressHex(STATION_KEY)));
     expect(result).toEqual({
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
       scopedMetadataKey: keyHex,
       claims: [{ address: addressHex(STATION_KEY), publicKey: station.keyPair.publicKey.toString(), value }],
       truncated: false,
@@ -259,14 +259,14 @@ describe('lookupCallsign', () => {
         ? Promise.resolve({ account: { publicKey: other.keyPair.publicKey.toString() } })
         : Promise.reject(new Error('node down')),
     );
-    await expect(lookupCallsign('JA1ABC')).resolves.toMatchObject({ claims: [], truncated: true });
+    await expect(lookupCallsign('QA1ABC')).resolves.toMatchObject({ claims: [], truncated: true });
   });
 
   it(`returns at most ${MAX_CLAIMS_PER_LOOKUP} claims, flagged truncated`, async () => {
     vi.mocked(listAccountMetadata).mockResolvedValue({
       data: Array.from({ length: 12 }, () => entry(addressHex(STATION_KEY))),
     });
-    const result = await lookupCallsign('JA1ABC');
+    const result = await lookupCallsign('QA1ABC');
     expect(getAccountInfo).toHaveBeenCalledTimes(MAX_CLAIMS_PER_LOOKUP);
     expect(result.truncated).toBe(true);
   });

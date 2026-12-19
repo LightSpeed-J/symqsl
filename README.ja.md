@@ -39,9 +39,13 @@ npm run dev
 
 交信相手からsymqslのQSLカードの承認を頼まれた場合の手順です。承認に費用はかかりません（手数料は発行局が払っています）。依頼に書かれた期限（UTC）を過ぎると、承認できなくなります。
 
-必要なもの: Node.js 22.13以降（動作確認はv26）とgit、発行局に伝えた公開鍵（またはコールサインを申告したアカウント）のSYMBOLの秘密鍵。秘密鍵は、あなたのパソコンの中で署名に使われるだけで、どこにも送信されません。
+必要なもの: Node.js 22.13以降（動作確認はv26）、git（下の`npx symqsl@<版>`の場合は不要）、発行局に伝えた公開鍵（またはコールサインを申告したアカウント）のSYMBOLの秘密鍵。秘密鍵は、あなたのパソコンの中で署名に使われるだけで、どこにも送信されません。
 
 **本物のリポジトリは`https://github.com/LightSpeed-J/symqsl`だけです。** 依頼に書かれたリンクをそのまま開かず、アドレスを自分で入力するか、一字ずつ確かめてください。よく似た名前の偽物は、入力した秘密鍵を盗むおそれがあります。また、承認にXYMは要りません。カードは、あなたが発行局に伝えた公開鍵（またはコールサインを申告したアカウント）宛てに作られているため、承認できるのはそのアカウントだけです。そのアカウントに資金がある場合は、秘密鍵を入力する前に、資金を別のアカウントへ移すことを検討してください。今後、発行局に公開鍵を伝えるときは、資金を置かない（コールサインの申告の手数料など、必要な分だけの）アカウントのものにしてください。取引所のアカウントの鍵は使えません。
+
+**依頼のコマンドが`npx symqsl@<版>`で始まる場合**（発行局がCLIの単独パッケージを使い、`--server`で自分のサーバーを示している場合）は、Node.jsだけで足り、gitも手元のサーバーも要りません。まず、その版を[SECURITY.md](SECURITY.md)の「Telling a genuine release apart」のとおりに確かめます（Provenanceにこのリポジトリが示されていること）。次に、ほかのプロジェクトの中ではない新しい空のフォルダー（例: `mktemp -d`で作る）で、依頼のコマンドを実行します。コマンドは、`npx symqsl@<版> approve <カードのID> --server <URL>`（メインネットのカードなら末尾に` --network mainnet`）の形そのもので、ほかに何も付いていないこと（`;`・`|`・`&`やほかのオプションが無いこと）を確かめてください。（IPv6のサーバーのアドレスは、単一引用符で囲まれていることがあります。）違う場合は実行せず、発行局に問い合わせてください。版を付けない`npx symqsl`や`@latest`は実行しないでください。下の説明のうち、`approve`そのものについてのもの（秘密鍵の入力、確認の内容、内容が違う場合の対応）はこちらにも当てはまり、手元のサーバー・`.env`・`npm run dev`についてのものは当てはまりません。
+
+**それ以外**（コマンドが`npm run client --`で始まる場合）は、リポジトリを複製し、手元でサーバーを動かします。
 
 ```bash
 git clone https://github.com/LightSpeed-J/symqsl.git
@@ -77,12 +81,12 @@ npm run client -- create \
 # 引いた公開鍵は相手局自身の「未検証」の申告にすぎないため、表示して確認を求め、同意した場合
 # （または--accept-unverified）だけ使う（自分が信用する証明者の証明があれば確認なしに使う。下記のattest）。
 # 複数のアカウントが申告している場合は選ばない
-npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
+npm run client -- create --qsl-data qsl-data.json --to-callsign QA1ABC
 
 # 発行局: 既存ロギングソフトが出力したADIFファイルからも作成できる（1レコードのみ）。
 # ファイル（--qsl-dataも）はUTF-8で用意する（UTF-8でないファイルは拒否される。Shift_JIS等は先に変換する）
 npm run client -- create \
-  --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <相手局の公開鍵>
+  --adif-file qso.adi --from-callsign QA1ZZZ --recipient-public-key <相手局の公開鍵>
 
 # 発行局: ハッシュロックを預けた後に create が失敗した場合、保存された内容を送り直す
 # （新たなXYMは不要。ファイル名はエラーに表示されます）
@@ -103,18 +107,18 @@ npm run client -- get <aggregateTransactionHash> --format adif
 
 # どの局でも: 自局のコールサインを自局のアカウントに申告し、他局が--to-callsignで使えるようにする
 # （わずかな手数料がかかる。自己申告であり、誰でも任意のコールサインを申告できる）
-npm run client -- claim JA1ZZZ
+npm run client -- claim QA1ZZZ
 
 # 誰でも: コールサインを申告しているアカウントを一覧（すべて未検証の自己申告）
-npm run client -- lookup JA1ABC
+npm run client -- lookup QA1ABC
 
 # コールサインの証明（任意）: 証明者（クラブ等）が局のための証明を作り、局が確かめて連署する。
 # 信用する証明者を自分で登録すると、その証明のある申告が「証明済み」になる
-npm run client -- attest create --station-public-key <局の公開鍵> --callsign JA1ABC \
+npm run client -- attest create --station-public-key <局の公開鍵> --callsign QA1ABC \
   --valid-until 2027-12-31T23:59:59Z --method license-document   # 証明者
-npm run client -- attest cosign symqsl-attestation-JA1ABC-XXXXXXXX.json      # 局
+npm run client -- attest cosign symqsl-attestation-QA1ABC-XXXXXXXX.json      # 局
 npm run client -- attestors add <証明者の公開鍵> --name "Example Club"        # 利用者
-npm run client -- attest check JA1ABC
+npm run client -- attest check QA1ABC
 
 # 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
 # 将来の上位ティアに備えて登録しておける。未登録でもfreeティア相当のレート制限で呼び出せる）

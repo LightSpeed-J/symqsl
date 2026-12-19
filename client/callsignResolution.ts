@@ -142,7 +142,7 @@ export function decideRecipient(input: {
   network: DirectoryNetwork;
   acceptUnverified: boolean;
   interactive: boolean;
-  /** The command prefix to suggest in messages (`npm run client --` or `npx --no-install symqsl`). */
+  /** The command prefix to suggest in messages (`npm run client --` or `npx symqsl@<version>`). */
   cli: string;
   /** Public keys (uppercase hex) among `claims` that a trusted attestor attests now (TODO-023). */
   attested?: readonly string[];

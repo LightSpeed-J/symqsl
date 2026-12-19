@@ -8,17 +8,8 @@ This package contains only the CLI and its runtime dependencies, bundled at the 
 installing it fetches nothing else from the registry and runs no install scripts. It does not include the server or
 any development tools.
 
-**Before this package is published to npm** (only a code-free placeholder, `0.0.0`, that reserves the name is
-published so far), install the `.tgz` you built in an empty directory and
-run the CLI from that directory with `--no-install`, so npx can never fetch a different package of the same name:
-
-```bash
-mkdir symqsl-cli && cd symqsl-cli && npm init -y
-npm install --ignore-scripts <path to symqsl-<version>.tgz>
-npx --no-install symqsl            # show usage; use `npx --no-install symqsl <command>` below as well
-```
-
-**After publication**, always name the version you mean:
+**From npm**, always name the exact version you checked (see "Check a version" below), and run it in a folder
+that is not inside another project:
 
 ```bash
 npx symqsl@<version>                     # show usage
@@ -29,6 +20,18 @@ npx symqsl@<version> pending --public-key <your PUBLIC key> --server https://<sy
 npx symqsl@<version> approve <aggregateTransactionHash> --server https://<symqsl server>
 npx symqsl@<version> claim <your callsign> --server https://<symqsl server>
 npx symqsl@<version> lookup <callsign> --server https://<symqsl server>
+```
+
+Never run a bare `npx symqsl` or `npx symqsl@latest`: they run whatever is newest under the name. The CLI's own
+hints name the version you are running (`npx symqsl@<version> …`).
+
+**From a `.tgz` you built from a checkout of the repository** (`npm run build:cli`), install it in an empty directory
+and run the CLI from that directory with the same exact version, which then uses that install:
+
+```bash
+mkdir symqsl-cli && cd symqsl-cli && npm init -y
+npm install --ignore-scripts <path to symqsl-<version>.tgz>
+npx symqsl@<version>                     # show usage
 ```
 
 **Check a version before you first run it.** This text can be copied word for word onto a lookalike package, so check

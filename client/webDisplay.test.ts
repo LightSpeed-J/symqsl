@@ -21,7 +21,7 @@ const VECTORS = [
   'a\u007fb­c d e',
   'x\u{e0041}y',
   'tab\there',
-  'JA1ZZZ 599 こんにちは',
+  'QA1ZZZ 599 こんにちは',
   '',
 ];
 
@@ -36,7 +36,7 @@ describe('web/display.js displaySafe', () => {
 });
 
 describe('web/display.js decodeMessage', () => {
-  const card = { fromCallsign: 'JA1ZZZ', comment: 'こんにちは' };
+  const card = { fromCallsign: 'QA1ZZZ', comment: 'こんにちは' };
   const hexOf = (bytes: Uint8Array | number[]) => Buffer.from(bytes).toString('hex');
 
   it('decodes a plain (0x00-prefixed) UTF-8 JSON message', () => {

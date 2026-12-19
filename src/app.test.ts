@@ -330,8 +330,8 @@ function buildQslSubmission(senderPrivateKey = '1'.repeat(64), qsoDateTimeUtc = 
     senderKeyPair: sender.keyPair,
     recipientPublicKeyHex: recipient.keyPair.publicKey.toString(),
     qslData: {
-      fromCallsign: 'JA1ZZZ',
-      toCallsign: 'JA2YYY',
+      fromCallsign: 'QA1ZZZ',
+      toCallsign: 'QA2YYY',
       qsoDateTimeUtc,
       band: '7MHz',
       mode: 'CW',

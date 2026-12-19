@@ -7,7 +7,7 @@
 // comparison. Do not regenerate these snapshots (`vitest -u`) while refactoring the commands: an
 // unchanged snapshot is the evidence that the refactor changed nothing users see.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -62,8 +62,8 @@ const PARAMS = {
 };
 
 const CARD: QslCardData = {
-  fromCallsign: 'JA1ZZZ',
-  toCallsign: 'JA2YYY',
+  fromCallsign: 'QA1ZZZ',
+  toCallsign: 'QA2YYY',
   qsoDateTimeUtc: '2026-09-12T10:00:00Z',
   band: '7MHz',
   mode: 'CW',
@@ -123,7 +123,7 @@ function pendingCard(to: Account, data: QslCardData = CARD) {
 }
 
 /** A self-claim entry as GET /callsigns/:callsign returns it. */
-function claimEntry(account: Account, callsign = 'JA2YYY') {
+function claimEntry(account: Account, callsign = 'QA2YYY') {
   const address = facade.network.publicKeyToAddress(account.keyPair.publicKey) as Address;
   return {
     address: Buffer.from(address.bytes).toString('hex').toUpperCase(),
@@ -282,6 +282,9 @@ interface CliRun {
   stderr: string;
 }
 
+/** The version the CLI names in its hints (`npx symqsl@<version>`), kept out of the snapshots. */
+const CLI_VERSION = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+
 /** Runs the real CLI with `args`; `placeholders` maps run-specific values to stable names. */
 async function runCli(args: string[], placeholders: Record<string, string> = {}): Promise<CliRun> {
   const child = spawn(process.execPath, ['--import', TSX_LOADER, join(REPO_ROOT, 'client', 'cli.ts'), ...args], {
@@ -303,7 +306,13 @@ async function runCli(args: string[], placeholders: Record<string, string> = {})
   // A CLI that never started (a loader or module error) must fail the test, not become its snapshot.
   expect(stderr).not.toMatch(/ERR_MODULE_NOT_FOUND|node:internal\//);
   const stable = (text: string) => {
-    let out = text.split(tmp).join('<TMP>').split(serverUrl).join('<SERVER>');
+    let out = text
+      .split(tmp)
+      .join('<TMP>')
+      .split(serverUrl)
+      .join('<SERVER>')
+      .split(`symqsl@${CLI_VERSION}`)
+      .join('symqsl@<VERSION>');
     for (const [value, name] of Object.entries(placeholders)) out = out.split(value).join(`<${name}>`);
     return out;
   };
@@ -317,8 +326,8 @@ describe('every read command', () => {
     ['get', CARD_ID],
     ['pending', '--public-key', publicKeyOf(approver)],
     ['outbox'],
-    ['lookup', 'JA2YYY'],
-    ['attest', 'check', 'JA2YYY'],
+    ['lookup', 'QA2YYY'],
+    ['attest', 'check', 'QA2YYY'],
   ])('%s stops before reading anything when the server is on another network', async (...args) => {
     route('/network/params', { ...PARAMS, network: 'mainnet' });
     const run = await runCli(args);
@@ -336,7 +345,7 @@ describe('get', () => {
   });
 
   it('warns about a card whose message fails the strict check, and never judges its callsigns', async () => {
-    // A trusted attestor has attested the approver for JA2YYY: were the leniently read callsigns
+    // A trusted attestor has attested the approver for QA2YYY: were the leniently read callsigns
     // judged, an ATTESTED line would appear (security-critic, TODO-064).
     trustClubA();
     const confirmed = facade.now().timestamp - MINUTE;
@@ -344,7 +353,7 @@ describe('get', () => {
     route(attestationsPath(approver), {
       ...NO_ATTESTATIONS,
       attestations: [
-        attestationEntry(approver, 'JA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
+        attestationEntry(approver, 'QA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
       ],
     });
     const withUnknownField = { ...CARD, extra: 'x' };
@@ -363,7 +372,7 @@ describe('get', () => {
   });
 
   it('notes a QSO time after the confirmation and the same base callsign on both sides', async () => {
-    const odd = { ...CARD, toCallsign: 'JA1ZZZ/P', qsoDateTimeUtc: '2026-09-20T10:00:00Z' };
+    const odd = { ...CARD, toCallsign: 'QA1ZZZ/P', qsoDateTimeUtc: '2026-09-20T10:00:00Z' };
     route(`/qsl/${CARD_ID}`, approvedCard({ data: odd, messageHex: messageHex(odd) }));
     expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
   });
@@ -382,7 +391,7 @@ describe('get', () => {
     route(attestationsPath(approver), {
       ...NO_ATTESTATIONS,
       attestations: [
-        attestationEntry(approver, 'JA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
+        attestationEntry(approver, 'QA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
       ],
     });
     expect(
@@ -403,7 +412,7 @@ describe('get', () => {
     route(`/qsl/${CARD_ID}`, approvedCard({ confirmedAtTimestamp: future }));
     const noTime = await runCli(['get', CARD_ID], { [future]: 'FUTURE' });
     // A callsign whose base cannot be told is never judged (UNVERIFIED), even with a trusted attestor.
-    const twoBases = { ...CARD, fromCallsign: 'JA1ABC/JA2ABC' };
+    const twoBases = { ...CARD, fromCallsign: 'QA1ABC/QA2ABC' };
     route(`/qsl/${CARD_ID}`, approvedCard({ data: twoBases, messageHex: messageHex(twoBases) }));
     const badBase = await runCli(['get', CARD_ID]);
     expect({ lookupFails, noTime, badBase }).toMatchSnapshot();
@@ -552,7 +561,7 @@ describe('outbox', () => {
           id,
           sentAtUtc,
           approvalDeadlineUtc,
-          ...(index === 0 ? { toCallsign: 'JA2YYY' } : {}),
+          ...(index === 0 ? { toCallsign: 'QA2YYY' } : {}),
         })),
       ),
     );
@@ -593,21 +602,21 @@ describe('outbox', () => {
 
 describe('lookup', () => {
   it('lists the self-claims that hold up, warning about the rest and a truncated list', async () => {
-    route('/callsigns/JA2YYY', {
-      callsign: 'JA2YYY',
+    route('/callsigns/QA2YYY', {
+      callsign: 'QA2YYY',
       scopedMetadataKey: '0000000000000000',
       claims: [
         claimEntry(approver),
         { ...claimEntry(other), publicKey: publicKeyOf(issuer) },
-        claimEntry(other, 'W1AW'),
+        claimEntry(other, 'Q1AW'),
       ],
       truncated: true,
     });
-    expect(await runCli(['lookup', 'ja2yyy/p'])).toMatchSnapshot();
+    expect(await runCli(['lookup', 'qa2yyy/p'])).toMatchSnapshot();
   });
 
   it('refuses a callsign whose base cannot be told', async () => {
-    expect(await runCli(['lookup', 'JA1ABC/JA2ABC'])).toMatchSnapshot();
+    expect(await runCli(['lookup', 'QA1ABC/QA2ABC'])).toMatchSnapshot();
   });
 });
 
@@ -615,11 +624,11 @@ describe('lookup', () => {
 
 describe('attest check', () => {
   const claims = (list: unknown[], truncated = false) =>
-    route('/callsigns/JA2YYY', { callsign: 'JA2YYY', scopedMetadataKey: '0000000000000000', claims: list, truncated });
+    route('/callsigns/QA2YYY', { callsign: 'QA2YYY', scopedMetadataKey: '0000000000000000', claims: list, truncated });
 
   it('says no attestor is trusted yet, and shows every claim as unverified', async () => {
     claims([claimEntry(approver), claimEntry(other)]);
-    expect(await runCli(['attest', 'check', 'JA2YYY'])).toMatchSnapshot();
+    expect(await runCli(['attest', 'check', 'QA2YYY'])).toMatchSnapshot();
   });
 
   it('shows a claim attested by a trusted attestor, one revoked, and one that could not be checked', async () => {
@@ -631,24 +640,24 @@ describe('attest check', () => {
     const attested = { height: '1000', timestamp: (now - 30n * MINUTE).toString() };
     route(attestationsPath(approver), {
       ...NO_ATTESTATIONS,
-      attestations: [attestationEntry(approver, 'JA2YYY', attested)],
+      attestations: [attestationEntry(approver, 'QA2YYY', attested)],
     });
     route(attestationsPath(other), {
       ...NO_ATTESTATIONS,
-      attestations: [attestationEntry(other, 'JA2YYY', attested)],
-      revocations: [revocationEntry(other, 'JA2YYY', { height: '1001', timestamp: (now - 10n * MINUTE).toString() })],
+      attestations: [attestationEntry(other, 'QA2YYY', attested)],
+      revocations: [revocationEntry(other, 'QA2YYY', { height: '1001', timestamp: (now - 10n * MINUTE).toString() })],
     });
     // No route for the issuer's attestations: the lookup fails, so that attestor is not checked.
-    expect(await runCli(['attest', 'check', 'JA2YYY'])).toMatchSnapshot();
+    expect(await runCli(['attest', 'check', 'QA2YYY'])).toMatchSnapshot();
   });
 
   it('warns about claims that do not hold up and a truncated list, and says when nobody claims it', async () => {
     trustClubA();
-    claims([claimEntry(approver, 'W1AW')], true);
-    const rejected = await runCli(['attest', 'check', 'JA2YYY']);
+    claims([claimEntry(approver, 'Q1AW')], true);
+    const rejected = await runCli(['attest', 'check', 'QA2YYY']);
     claims([]);
-    const none = await runCli(['attest', 'check', 'JA2YYY']);
-    const badBase = await runCli(['attest', 'check', 'JA1ABC/JA2ABC']);
+    const none = await runCli(['attest', 'check', 'QA2YYY']);
+    const badBase = await runCli(['attest', 'check', 'QA1ABC/QA2ABC']);
     expect({ rejected, none, badBase }).toMatchSnapshot();
   });
 });

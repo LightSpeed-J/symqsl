@@ -17,7 +17,7 @@ const context = {
 };
 const attestation = {
   network: 'testnet' as const,
-  callsign: 'JA1ABC',
+  callsign: 'QA1ABC',
   method: 'license-document',
   validUntil: '2027-11-14T23:59:59Z',
 };
@@ -29,7 +29,7 @@ function metadata(overrides: Record<string, unknown> = {}) {
     type: 'account_metadata_transaction_v1',
     signerPublicKey: attestor.keyPair.publicKey,
     targetAddress: addressOf(station),
-    scopedMetadataKey: attestationKey('JA1ABC', '2027-11-14T23:59:59Z'),
+    scopedMetadataKey: attestationKey('QA1ABC', '2027-11-14T23:59:59Z'),
     valueSizeDelta: value.length,
     value,
     ...overrides,
@@ -56,7 +56,7 @@ function payload(embedded: ReturnType<typeof metadata>[], cosigners: (typeof sta
 
 describe('assertAttestationShape (TODO-023)', () => {
   it('accepts exactly an attestation cosigned by the target account', () => {
-    expect(assertAttestationShape(payload([metadata()]), context).claim.callsign).toBe('JA1ABC');
+    expect(assertAttestationShape(payload([metadata()]), context).claim.callsign).toBe('QA1ABC');
   });
 
   it.each([
@@ -98,7 +98,7 @@ describe('assertAttestationShape (TODO-023)', () => {
 describe('assertRevocationShape (TODO-023)', () => {
   const revocationMessage = encodeRevocation({
     network: 'testnet',
-    callsign: 'JA1ABC',
+    callsign: 'QA1ABC',
     effectiveFrom: '2027-01-01T00:00:00Z',
   });
   function transfer(overrides: Record<string, unknown> = {}, signer = attestor): string {
@@ -116,7 +116,7 @@ describe('assertRevocationShape (TODO-023)', () => {
   }
 
   it('accepts a revocation to another account', () => {
-    expect(assertRevocationShape(transfer(), context).claim.callsign).toBe('JA1ABC');
+    expect(assertRevocationShape(transfer(), context).claim.callsign).toBe('QA1ABC');
   });
 
   it.each([
@@ -126,7 +126,7 @@ describe('assertRevocationShape (TODO-023)', () => {
       'a revocation for another network',
       () =>
         transfer({
-          message: encodeRevocation({ network: 'mainnet', callsign: 'JA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' }),
+          message: encodeRevocation({ network: 'mainnet', callsign: 'QA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' }),
         }),
       'revocation message is invalid',
     ],

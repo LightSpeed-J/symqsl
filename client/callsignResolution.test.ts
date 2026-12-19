@@ -19,7 +19,7 @@ const facade = getFacade('testnet');
 const accountA = accountFromPrivateKey(facade, '1'.repeat(64));
 const accountB = accountFromPrivateKey(facade, '2'.repeat(64));
 
-function entry(account: typeof accountA, callsign = 'JA1ABC', network: 'testnet' | 'mainnet' = 'testnet') {
+function entry(account: typeof accountA, callsign = 'QA1ABC', network: 'testnet' | 'mainnet' = 'testnet') {
   const address = facade.network.publicKeyToAddress(account.keyPair.publicKey) as Address;
   return {
     address: Buffer.from(address.bytes).toString('hex').toUpperCase(),
@@ -29,15 +29,15 @@ function entry(account: typeof accountA, callsign = 'JA1ABC', network: 'testnet'
 }
 
 const lookup = (claims: ReturnType<typeof entry>[], truncated = false) => ({
-  callsign: 'JA1ABC',
-  scopedMetadataKey: '803DE5775991287D',
+  callsign: 'QA1ABC',
+  scopedMetadataKey: '8B4AA49E2E10D834',
   claims,
   truncated,
 });
 
 describe('checkedClaims', () => {
   it('keeps entries that hold up locally, in base32 address form, without duplicates', () => {
-    const result = checkedClaims(facade, 'testnet', 'ja1abc', lookup([entry(accountA), entry(accountA)]));
+    const result = checkedClaims(facade, 'testnet', 'qa1abc', lookup([entry(accountA), entry(accountA)]));
     expect(result).toEqual({
       claims: [
         {
@@ -54,11 +54,11 @@ describe('checkedClaims', () => {
     const result = checkedClaims(
       facade,
       'testnet',
-      'JA1ABC',
+      'QA1ABC',
       lookup([
         swapped,
-        entry(accountB, 'W1AW'),
-        entry(accountB, 'JA1ABC', 'mainnet'),
+        entry(accountB, 'Q1AW'),
+        entry(accountB, 'QA1ABC', 'mainnet'),
         { ...entry(accountB), value: 'zz' },
       ]),
     );
@@ -103,12 +103,12 @@ describe('known callsigns (trust on first use)', () => {
   it('starts empty, remembers keys owner-only, and refuses a corrupt file', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'symqsl-known-')), 'nested', 'known.json');
     expect(loadKnownCallsigns(path).size).toBe(0);
-    rememberCallsign(path, 'JA1ABC', 'ab'.repeat(32));
-    rememberCallsign(path, 'W1AW', 'cd'.repeat(32));
+    rememberCallsign(path, 'QA1ABC', 'ab'.repeat(32));
+    rememberCallsign(path, 'Q1AW', 'cd'.repeat(32));
     expect(loadKnownCallsigns(path)).toEqual(
       new Map([
-        ['JA1ABC', 'AB'.repeat(32)],
-        ['W1AW', 'CD'.repeat(32)],
+        ['QA1ABC', 'AB'.repeat(32)],
+        ['Q1AW', 'CD'.repeat(32)],
       ]),
     );
     expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -122,7 +122,7 @@ describe('known callsigns (trust on first use)', () => {
     () => {
       const dir = mkdtempSync(join(tmpdir(), 'symqsl-known-'));
       const real = join(dir, 'real.json');
-      rememberCallsign(real, 'JA1ABC', 'ab'.repeat(32));
+      rememberCallsign(real, 'QA1ABC', 'ab'.repeat(32));
       const link = join(dir, 'link.json');
       symlinkSync(real, link);
       expect(() => loadKnownCallsigns(link)).toThrow('symbolic link');
@@ -131,7 +131,7 @@ describe('known callsigns (trust on first use)', () => {
       const looseDir = join(dir, 'loose');
       mkdirSync(looseDir);
       const inLoose = join(looseDir, 'known.json');
-      rememberCallsign(inLoose, 'JA1ABC', 'ab'.repeat(32));
+      rememberCallsign(inLoose, 'QA1ABC', 'ab'.repeat(32));
       chmodSync(looseDir, 0o777);
       expect(() => loadKnownCallsigns(inLoose)).toThrow('writable by others');
       // Also before the first write, so it can't work once and then fail.
@@ -147,7 +147,7 @@ describe('recipientFlagsError', () => {
       /only applies with --to-callsign/,
     );
     expect(recipientFlagsError({ recipientPublicKey: 'AB', acceptUnverified: false })).toBeUndefined();
-    expect(recipientFlagsError({ toCallsign: 'JA1ABC', acceptUnverified: true })).toBeUndefined();
+    expect(recipientFlagsError({ toCallsign: 'QA1ABC', acceptUnverified: true })).toBeUndefined();
   });
 });
 
@@ -155,8 +155,8 @@ describe('decideRecipient', () => {
   const claimA = { address: 'A', publicKey: accountA.keyPair.publicKey.toString() };
   const claimB = { address: 'B', publicKey: accountB.keyPair.publicKey.toString() };
   const base = {
-    toCallsign: 'JA1ABC',
-    cardToCallsign: 'JA1ABC',
+    toCallsign: 'QA1ABC',
+    cardToCallsign: 'QA1ABC',
     claims: [claimA],
     truncated: false,
     network: 'testnet' as const,
@@ -201,15 +201,15 @@ describe('decideRecipient', () => {
   });
 
   it('matches the card by its base callsign (decision D3)', () => {
-    expect(decideRecipient({ ...base, cardToCallsign: 'JA1ABC/P' }).kind).toBe('unverified');
-    expect(decideRecipient({ ...base, cardToCallsign: 'JA1ABC/W1AWX' }).kind).toBe('unverified');
-    expect(refusal({ ...base, cardToCallsign: 'W1AW' })).toMatch(/is not the base callsign \(W1AW\)/);
-    expect(refusal({ ...base, cardToCallsign: 'JA1ABC/VK2ABCD' })).toMatch(/is not the base callsign/);
-    expect(refusal({ ...base, cardToCallsign: 'JA1ABC/VK2ABC' })).toMatch(/cannot be determined/);
+    expect(decideRecipient({ ...base, cardToCallsign: 'QA1ABC/P' }).kind).toBe('unverified');
+    expect(decideRecipient({ ...base, cardToCallsign: 'QA1ABC/Q1AWX' }).kind).toBe('unverified');
+    expect(refusal({ ...base, cardToCallsign: 'Q1AW' })).toMatch(/is not the base callsign \(Q1AW\)/);
+    expect(refusal({ ...base, cardToCallsign: 'QA1ABC/VK2ABCD' })).toMatch(/is not the base callsign/);
+    expect(refusal({ ...base, cardToCallsign: 'QA1ABC/VK2ABC' })).toMatch(/cannot be determined/);
   });
 
   it('refuses when nobody, or more than one account, claims the callsign, or the list is incomplete', () => {
-    expect(refusal({ ...base, claims: [] })).toMatch(/No account claims JA1ABC\. Ask the station to run "symqsl claim/);
+    expect(refusal({ ...base, claims: [] })).toMatch(/No account claims QA1ABC\. Ask the station to run "symqsl claim/);
     expect(refusal({ ...base, claims: [], truncated: true })).toMatch(/the list was incomplete/);
     expect(refusal({ ...base, claims: [claimA, claimB] })).toMatch(/more than one account/);
     expect(refusal({ ...base, truncated: true })).toMatch(/or the list was incomplete/);
@@ -250,9 +250,9 @@ describe('decideRecipient', () => {
     });
     const decision = decideRecipient({ ...base, claims: [], truncated: true, explicitPublicKey: claimB.publicKey });
     expect(decision).toMatchObject({ kind: 'explicit', publicKey: claimB.publicKey, remember: false });
-    expect(decision.kind === 'explicit' && decision.warnings[0]).toMatch(/not among the keys claiming JA1ABC/);
+    expect(decision.kind === 'explicit' && decision.warnings[0]).toMatch(/not among the keys claiming QA1ABC/);
     // The card must still match, so the key can't silently go to another station's card.
-    expect(refusal({ ...base, cardToCallsign: 'W1AW', explicitPublicKey: claimA.publicKey })).toMatch(
+    expect(refusal({ ...base, cardToCallsign: 'Q1AW', explicitPublicKey: claimA.publicKey })).toMatch(
       /not the base callsign/,
     );
   });
@@ -260,11 +260,11 @@ describe('decideRecipient', () => {
 
 describe('toCallsignMismatch (TODO-058 (4))', () => {
   it('accepts a card whose toCallsign reduces to the flag', () => {
-    expect(toCallsignMismatch('JA1ABC', 'JA1ABC/P')).toBeUndefined();
+    expect(toCallsignMismatch('QA1ABC', 'QA1ABC/P')).toBeUndefined();
   });
 
   it('names the mismatch, or an undeterminable base, before any key is read', () => {
-    expect(toCallsignMismatch('JA1ABC', 'JA2XYZ')).toContain('is not the base callsign (JA2XYZ)');
-    expect(toCallsignMismatch('JA1ABC', 'JA1ABC/JA2XYZ')).toContain('cannot be determined');
+    expect(toCallsignMismatch('QA1ABC', 'QA2XYZ')).toContain('is not the base callsign (QA2XYZ)');
+    expect(toCallsignMismatch('QA1ABC', 'QA1ABC/QA2XYZ')).toContain('cannot be determined');
   });
 });

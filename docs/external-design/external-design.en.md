@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.22.2 (2026-12-13) |
+| Translated from | [`external-design.md`](external-design.md) version 0.22.3 (2026-12-19) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -350,8 +350,8 @@ Beyond the per-source-IP rate limit (`READS_PER_IP_PER_MINUTE`, default 60 per m
   "issuerPublicKey": "3B6A...DA29",
   "approverPublicKey": "9A49...6B24",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -505,7 +505,7 @@ Subject to the authentication in §1.1. Before announcing, the server checks all
 1. It is a version-3 aggregate complete whose network byte is the connected network's, with a valid signature and no cosignatures.
 2. It embeds exactly one version-1 account metadata transaction, signed by the aggregate signer and targeting the signer's own address.
 3. The value strictly decodes as a self-claim (`0x00` followed by the UTF-8 JSON `{"type":"symqsl-callsign-v1","network":"<testnet|mainnet>","callsign":"<callsign>"}`, exactly in this form including key order and whitespace; `network` is the connected network and `callsign` is in canonical form — ASCII uppercase letters and digits only, with both, 3–16 characters).
-4. The metadata key equals symbol-sdk v3's `metadataGenerateKey("symqsl/callsign/v1:" + callsign)` (algorithm in design study §3.3; e.g. `JA1ABC` → `803DE5775991287D`).
+4. The metadata key equals symbol-sdk v3's `metadataGenerateKey("symqsl/callsign/v1:" + callsign)` (algorithm in design study §3.3; e.g. `QA1ABC` → `8B4AA49E2E10D834`).
 5. It is a new entry (the value size delta equals the value length).
 6. The fee covers the network minimum for its size; the deadline is after the node's time and within `maxTransactionLifetime`.
 7. If the request signature was verified, its signer is the aggregate signer.
@@ -525,7 +525,7 @@ Only the `payload` of `signedClaimPayload` is relayed to the node (anything else
 **Response (202 Accepted)**
 
 ```json
-{ "transactionHash": "8F3A...E1", "signerPublicKey": "3B6A...27", "callsign": "JA1ABC", "state": "announced" }
+{ "transactionHash": "8F3A...E1", "signerPublicKey": "3B6A...27", "callsign": "QA1ABC", "state": "announced" }
 ```
 
 `announced` only means it was announced. Once confirmed, it appears in the list of §3.11.
@@ -550,8 +550,8 @@ No authentication is required (account metadata is public anyway). One call cost
 
 ```json
 {
-  "callsign": "JA1ABC",
-  "scopedMetadataKey": "803DE5775991287D",
+  "callsign": "QA1ABC",
+  "scopedMetadataKey": "8B4AA49E2E10D834",
   "claims": [ { "address": "98AD8BAA...(48 hex digits)", "publicKey": "D04AB232...(64 hex digits)", "value": "007B22...7D" } ],
   "truncated": false
 }
@@ -613,7 +613,7 @@ The order of checks and the budgets are as in §3.10, shared with §3.10's claim
 
 **Request body**: `{ "signedAttestationPayload": { "payload": "<hex signed transaction, including the cosignature>" } }`
 
-**Response (202 Accepted)**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationPublicKey": "...", "callsign": "JA1ABC", "validUntil": "2027-11-14T23:59:59Z", "state": "announced" }`
+**Response (202 Accepted)**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationPublicKey": "...", "callsign": "QA1ABC", "validUntil": "2027-11-14T23:59:59Z", "state": "announced" }`
 
 **Errors**: `400` if a check fails, `401` on authentication failure under `AUTH_MODE=required`, `429` if a rate limit is exceeded.
 
@@ -633,7 +633,7 @@ Subject to §1.1's authentication; the request signer is the attestor. The serve
 
 **Request body**: `{ "signedRevocationPayload": { "payload": "<hex signed transaction>" } }`
 
-**Response (202 Accepted)**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationAddress": "<48 hex digits>", "callsign": "JA1ABC", "state": "announced" }`
+**Response (202 Accepted)**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationAddress": "<48 hex digits>", "callsign": "QA1ABC", "state": "announced" }`
 
 **Errors**: as in §3.14.
 
@@ -841,3 +841,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-12-07 | `external-design.md` 0.22.0 | Followed 0.22.0 (§3.6, §3.7: the account limit (`503`) and the `challengeId` format, and idempotent re-confirmation lasts until the challenge expires; chapter 4: `ACCOUNTS_PER_IP_PER_MINUTE`, `ACCOUNTS_PER_MINUTE` and `ACCOUNT_REGISTRY_MAX_ACCOUNTS` in the `429` and `503` rows and the fair-sharing list) |
 | 2026-12-08 | `external-design.md` 0.22.1 | Followed 0.22.1 (ch. 4: 4xx from the Symbol REST Gateway and 502 carry a fixed message without the node's error body; a node 401/407 becomes 502 (a node 5xx is returned as is); node answers over 4 MiB or not JSON, and redirects, give 502. TODO-090) |
 | 2026-12-13 | `external-design.md` 0.22.2 | Followed 0.22.2 (ch. 6, MCP (planned): the permission check now names `symbol-sdk` and the `symbol-crypto-wasm-node` it imports, which in the standalone package is the project's stand-in with no `.wasm` file. TODO-068 (6)) |
+| 2026-12-19 | `external-design.md` 0.22.3 | Followed 0.22.3 (example callsigns changed to forms no station can be assigned, ITU-unallocated Q prefix, e.g. QA1ABC; the metadata-key example recomputed. TODO-097) |

@@ -30,8 +30,8 @@ import {
 import type { QslCardData } from './types.js';
 
 const SAMPLE_QSL_DATA: QslCardData = {
-  fromCallsign: 'JA1ZZZ',
-  toCallsign: 'JA2YYY',
+  fromCallsign: 'QA1ZZZ',
+  toCallsign: 'QA2YYY',
   qsoDateTimeUtc: '2026-09-12T10:00:00Z',
   band: '7MHz',
   mode: 'CW',
@@ -179,7 +179,7 @@ describe('extractConfirmedQslCard', () => {
     ],
     [
       'a JSON object missing required fields',
-      ({ data }) => (data.message = '00' + Buffer.from('{"fromCallsign":"JA1ZZZ"}').toString('hex')),
+      ({ data }) => (data.message = '00' + Buffer.from('{"fromCallsign":"QA1ZZZ"}').toString('hex')),
       'not QSL card data',
     ],
     ['an aggregate on another network', ({ aggregate }) => (aggregate.network = 104), 'not a testnet transaction'],

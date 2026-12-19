@@ -47,7 +47,7 @@ function request() {
     network: 'testnet',
     attestorKeyPair: attestor.keyPair,
     stationPublicKeyHex: station.keyPair.publicKey.toString(),
-    callsign: 'JA1ABC',
+    callsign: 'QA1ABC',
     method: 'license-document',
     validUntil: '2027-11-14T23:59:59Z',
     feeMultiplier: 100n,
@@ -86,7 +86,7 @@ describe('POST /callsigns/attestations (TODO-023)', () => {
       transactionHash: req.hash,
       attestorPublicKey: req.attestorPublicKey,
       stationPublicKey: req.stationPublicKey,
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
       state: 'announced',
     });
     expect(relay).toHaveBeenCalledTimes(1);
@@ -125,14 +125,14 @@ describe('POST /callsigns/revocations (TODO-023)', () => {
       facade,
       attestorKeyPair: attestor.keyPair,
       stationPublicKeyHex: station.keyPair.publicKey.toString(),
-      revocation: { network: 'testnet', callsign: 'JA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' },
+      revocation: { network: 'testnet', callsign: 'QA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' },
       feeMultiplier: 100n,
     });
     const ok = await post(baseUrl, '/callsigns/revocations', {
       signedRevocationPayload: JSON.parse(built.payloadJson) as unknown,
     });
     expect(ok.status).toBe(202);
-    await expect(ok.json()).resolves.toMatchObject({ transactionHash: built.hash, callsign: 'JA1ABC' });
+    await expect(ok.json()).resolves.toMatchObject({ transactionHash: built.hash, callsign: 'QA1ABC' });
     const plain = facade.transactionFactory.create({
       type: 'transfer_transaction_v1',
       signerPublicKey: attestor.keyPair.publicKey,

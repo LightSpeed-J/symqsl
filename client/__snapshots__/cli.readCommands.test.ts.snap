@@ -3,10 +3,10 @@
 exports[`attest check > says no attestor is trusted yet, and shows every claim as unverified 1`] = `
 {
   "code": 0,
-  "stderr": "You trust no attestors on testnet yet; add one with: npx --no-install symqsl attestors add <public key> --name <name>
+  "stderr": "You trust no attestors on testnet yet; add one with: npm run client -- attestors add <public key> --name <name>
 ",
   "stdout": "{
-  "callsign": "JA2YYY",
+  "callsign": "QA2YYY",
   "claims": [
     {
       "address": "TCD4NC5VIE2EEB3BCV5JRLBNJXYDW5Q5JK547MI",
@@ -31,7 +31,7 @@ exports[`attest check > shows a claim attested by a trusted attestor, one revoke
   "code": 0,
   "stderr": "",
   "stdout": "{
-  "callsign": "JA2YYY",
+  "callsign": "QA2YYY",
   "claims": [
     {
       "address": "TCD4NC5VIE2EEB3BCV5JRLBNJXYDW5Q5JK547MI",
@@ -73,16 +73,16 @@ exports[`attest check > warns about claims that do not hold up and a truncated l
 {
   "badBase": {
     "code": 1,
-    "stderr": "Cannot tell the base callsign of "JA1ABC/JA2ABC"
+    "stderr": "Cannot tell the base callsign of "QA1ABC/QA2ABC"
 ",
     "stdout": "",
   },
   "none": {
     "code": 0,
-    "stderr": "No account claims JA2YYY.
+    "stderr": "No account claims QA2YYY.
 ",
     "stdout": "{
-  "callsign": "JA2YYY",
+  "callsign": "QA2YYY",
   "claims": []
 }
 ",
@@ -91,10 +91,10 @@ exports[`attest check > warns about claims that do not hold up and a truncated l
     "code": 0,
     "stderr": "WARNING: 1 entries from the server did not hold up and were ignored.
 WARNING: the list of claims may be incomplete.
-No account claims JA2YYY.
+No account claims QA2YYY.
 ",
     "stdout": "{
-  "callsign": "JA2YYY",
+  "callsign": "QA2YYY",
   "claims": []
 }
 ",
@@ -151,10 +151,10 @@ exports[`get > exports an approved card as ADIF with the attestation judgment, a
 {
   "approved": {
     "code": 0,
-    "stderr": "fromCallsign: JA1ZZZ is NOT attested for this key by anyone you trust
-toCallsign: JA2YYY is NOT attested for this key by anyone you trust
+    "stderr": "fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust
+toCallsign: QA2YYY is NOT attested for this key by anyone you trust
 ",
-    "stdout": "<STATION_CALLSIGN:6>JA1ZZZ<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<EOR>
+    "stdout": "<STATION_CALLSIGN:6>QA1ZZZ<CALL:6>QA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<EOR>
 ",
   },
   "notApproved": {
@@ -169,8 +169,8 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust
 exports[`get > judges attestations at the confirmation time against the trusted attestors 1`] = `
 {
   "code": 0,
-  "stderr": "fromCallsign: JA1ZZZ is NOT attested for this key by anyone you trust
-toCallsign: JA2YYY is ATTESTED for this key by: Club A (license-document, until 2099-12-31T23:59:59Z)
+  "stderr": "fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust
+toCallsign: QA2YYY is ATTESTED for this key by: Club A (license-document, until 2099-12-31T23:59:59Z)
 ",
   "stdout": "{
   "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -179,8 +179,8 @@ toCallsign: JA2YYY is ATTESTED for this key by: Club A (license-document, until 
   "confirmedAtTimestamp": "<CONFIRMED_AT>",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "<QSO_TIME>",
     "band": "7MHz",
     "mode": "CW",
@@ -200,8 +200,8 @@ exports[`get > notes a QSO time after the confirmation and the same base callsig
 {
   "code": 0,
   "stderr": "WARNING: the QSO time (2026-09-20T10:00:00Z) is after the card was confirmed (2026-09-13T00:00:00.000Z): the card cannot record a QSO that had not happened yet.
-NOTE: toCallsign "JA1ZZZ/P": only the base callsign JA1ZZZ can be attested; the prefix or suffix is the station's own statement.
-WARNING: both callsigns have the base callsign JA1ZZZ. One station can make such a card with two accounts; do not accept it as a QSO between two stations.
+NOTE: toCallsign "QA1ZZZ/P": only the base callsign QA1ZZZ can be attested; the prefix or suffix is the station's own statement.
+WARNING: both callsigns have the base callsign QA1ZZZ. One station can make such a card with two accounts; do not accept it as a QSO between two stations.
 ",
   "stdout": "{
   "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -210,8 +210,8 @@ WARNING: both callsigns have the base callsign JA1ZZZ. One station can make such
   "confirmedAtTimestamp": "122007133000",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA1ZZZ/P",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA1ZZZ/P",
     "qsoDateTimeUtc": "2026-09-20T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -219,7 +219,7 @@ WARNING: both callsigns have the base callsign JA1ZZZ. One station can make such
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A41315A5A5A2F50222C2271736F4461746554696D65557463223A22323032362D30392D32305431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A225141315A5A5A2F50222C2271736F4461746554696D65557463223A22323032362D30392D32305431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -239,8 +239,8 @@ exports[`get > notes that a saved submission may go once the approval is confirm
   "confirmedAtTimestamp": "122007133000",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -248,7 +248,7 @@ exports[`get > notes that a saved submission may go once the approval is confirm
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -325,9 +325,9 @@ exports[`get > says so when attestations cannot be checked, or there is no usabl
 {
   "badBase": {
     "code": 0,
-    "stderr": "NOTE: fromCallsign "JA1ABC/JA2ABC" has no single base callsign, so no attestation can cover it.
-fromCallsign "JA1ABC/JA2ABC": its base callsign cannot be told, so it is not checked (UNVERIFIED).
-toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
+    "stderr": "NOTE: fromCallsign "QA1ABC/QA2ABC" has no single base callsign, so no attestation can cover it.
+fromCallsign "QA1ABC/QA2ABC": its base callsign cannot be told, so it is not checked (UNVERIFIED).
+toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
 ",
     "stdout": "{
   "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -336,8 +336,8 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
   "confirmedAtTimestamp": "122007133000",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ABC/JA2ABC",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ABC/QA2ABC",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -345,7 +345,7 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41314142432F4A4132414243222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141314142432F514132414243222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -353,8 +353,8 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
   },
   "lookupFails": {
     "code": 0,
-    "stderr": "fromCallsign: JA1ZZZ is NOT attested for this key by anyone you trust (could not check Club A)
-toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
+    "stderr": "fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust (could not check Club A)
+toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
 ",
     "stdout": "{
   "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -363,8 +363,8 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
   "confirmedAtTimestamp": "122007133000",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -372,7 +372,7 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -389,8 +389,8 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
   "confirmedAtTimestamp": "<FUTURE>",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -398,7 +398,7 @@ toCallsign: JA2YYY is NOT attested for this key by anyone you trust (could not c
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -456,8 +456,8 @@ exports[`get > shows an approved card that passes the strict check 1`] = `
   "confirmedAtTimestamp": "122007133000",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -465,7 +465,7 @@ exports[`get > shows an approved card that passes the strict check 1`] = `
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -486,8 +486,8 @@ Attestations were not checked: the card failed the strict check. WARNING: the me
   "confirmedAtTimestamp": "<CONFIRMED_AT>",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -495,7 +495,7 @@ Attestations were not checked: the card failed the strict check. WARNING: the me
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F222C226578747261223A2278227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F222C226578747261223A2278227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -509,7 +509,7 @@ exports[`get > warns when ADIF export leaves out the band and non-ASCII fields, 
     "code": 0,
     "stderr": "WARNING: the card's band (40m) and its frequency ("14.074" MHz, in 20m) disagree; your logging software may flag the record.
 ",
-    "stdout": "<STATION_CALLSIGN:6>JA1ZZZ<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<FREQ:6>14.074<EOR>
+    "stdout": "<STATION_CALLSIGN:6>QA1ZZZ<CALL:6>QA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<FREQ:6>14.074<EOR>
 ",
   },
   "leftOut": {
@@ -517,7 +517,7 @@ exports[`get > warns when ADIF export leaves out the band and non-ASCII fields, 
     "stderr": "WARNING: BAND is left out: "HF" is not an ADIF band (such as 40m) or a frequency that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.
 WARNING: COMMENT is left out: ADIF (.adi) fields can only hold printable ASCII. The full card is in the JSON output (get without --format adif).
 ",
-    "stdout": "<STATION_CALLSIGN:6>JA1ZZZ<CALL:6>JA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<EOR>
+    "stdout": "<STATION_CALLSIGN:6>QA1ZZZ<CALL:6>QA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<EOR>
 ",
   },
 }
@@ -536,8 +536,8 @@ Attestations were not checked: the card failed the strict check. WARNING: the se
   "confirmedAtTimestamp": "122007133000",
   "network": "testnet",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -545,7 +545,7 @@ Attestations were not checked: the card failed the strict check. WARNING: the se
     "rstReceived": "579",
     "comment": "TNX QSO"
   },
-  "messageHex": "007B2266726F6D43616C6C7369676E223A224A41315A5A5A222C22746F43616C6C7369676E223A224A4132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
+  "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
   "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
 }
@@ -561,7 +561,7 @@ WARNING: the list may be incomplete.
 Every entry is an UNVERIFIED self-claim: anyone can claim any callsign.
 ",
   "stdout": "{
-  "callsign": "JA2YYY",
+  "callsign": "QA2YYY",
   "claims": [
     {
       "address": "TCD4NC5VIE2EEB3BCV5JRLBNJXYDW5Q5JK547MI",
@@ -577,7 +577,7 @@ Every entry is an UNVERIFIED self-claim: anyone can claim any callsign.
 exports[`lookup > refuses a callsign whose base cannot be told 1`] = `
 {
   "code": 1,
-  "stderr": "Cannot tell the base callsign of "JA1ABC/JA2ABC"; give it without "/" designators
+  "stderr": "Cannot tell the base callsign of "QA1ABC/QA2ABC"; give it without "/" designators
 ",
   "stdout": "",
 }
@@ -596,12 +596,12 @@ Removed 3 settled card(s) from <TMP>/outbox.testnet:
   2222222222222222222222222222222222222222222222222222222222222222
   3333333333333333333333333333333333333333333333333333333333333333
   5555555555555555555555555555555555555555555555555555555555555555
-A server could falsely report a card approved: if in doubt, check it through another server or a block explorer (npx --no-install symqsl get <ID> --server <another server>).
+A server could falsely report a card approved: if in doubt, check it through another server or a block explorer (npm run client -- get <ID> --server <another server>).
 ",
     "stdout": "[
   {
     "id": "1111111111111111111111111111111111111111111111111111111111111111",
-    "toCallsign": "JA2YYY",
+    "toCallsign": "QA2YYY",
     "state": "awaiting_approval",
     "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
   },
@@ -650,7 +650,7 @@ exports[`outbox > shows the server-reported state of each recorded card 1`] = `
   "stdout": "[
   {
     "id": "1111111111111111111111111111111111111111111111111111111111111111",
-    "toCallsign": "JA2YYY",
+    "toCallsign": "QA2YYY",
     "state": "awaiting_approval",
     "approvalDeadlineUtc": "2026-01-03T00:00:00.000Z"
   },
@@ -687,7 +687,7 @@ exports[`outbox > shows when to check a card still awaiting approval 1`] = `
   "stdout": "[
   {
     "id": "1111111111111111111111111111111111111111111111111111111111111111",
-    "toCallsign": "JA2YYY",
+    "toCallsign": "QA2YYY",
     "state": "awaiting_approval",
     "approvalDeadlineUtc": "2099-01-03T00:00:00.000Z",
     "nextCheckUtc": "2099-01-02T00:00:00.000Z"
@@ -728,8 +728,8 @@ exports[`pending > escapes control and bidirectional characters the issuer wrote
     "issuerAddress": "TCWYXKVYBMO4NBCUF3AXKJMXCGVSYQOS7ZG2TLI",
     "approveBeforeUtc": "<TRICKY_DEADLINE>",
     "qslData": {
-      "fromCallsign": "JA1ZZZ",
-      "toCallsign": "JA2YYY",
+      "fromCallsign": "QA1ZZZ",
+      "toCallsign": "QA2YYY",
       "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
       "band": "7MHz",
       "mode": "CW",
@@ -758,8 +758,8 @@ fromCallsign values are the issuers' own claims; symqsl does not verify them.
     "issuerAddress": "TCWYXKVYBMO4NBCUF3AXKJMXCGVSYQOS7ZG2TLI",
     "approveBeforeUtc": "<GOOD_DEADLINE>",
     "qslData": {
-      "fromCallsign": "JA1ZZZ",
-      "toCallsign": "JA2YYY",
+      "fromCallsign": "QA1ZZZ",
+      "toCallsign": "QA2YYY",
       "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
       "band": "7MHz",
       "mode": "CW",

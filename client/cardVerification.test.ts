@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
-import { assertQsoDateTimeIsUtc, cardVerificationNotes, strictCardData, utcInstantMs } from './cardVerification.js';
+import {
+  assertQsoDateTimeIsUtc,
+  cardVerificationNotes,
+  remoteServerVerdictNote,
+  strictCardData,
+  utcInstantMs,
+} from './cardVerification.js';
 
 const DATA: QslCardData = {
-  fromCallsign: 'JA1ABC',
-  toCallsign: 'JA2XYZ',
+  fromCallsign: 'QA1ABC',
+  toCallsign: 'QA2XYZ',
   qsoDateTimeUtc: '2027-01-01T10:00:00Z',
   band: '7MHz',
   mode: 'CW',
@@ -76,21 +82,21 @@ describe('cardVerificationNotes (TODO-064 (2)–(4))', () => {
   });
 
   it('notes prefixes and suffixes, and callsigns without a single base', () => {
-    expect(cardVerificationNotes({ ...DATA, fromCallsign: '3Y0X/JA1ABC' }, undefined)).toEqual([
-      expect.stringContaining('only the base callsign JA1ABC can be attested'),
+    expect(cardVerificationNotes({ ...DATA, fromCallsign: '3Y0X/QA1ABC' }, undefined)).toEqual([
+      expect.stringContaining('only the base callsign QA1ABC can be attested'),
     ]);
-    expect(cardVerificationNotes({ ...DATA, toCallsign: 'JA2XYZ/JA3XYZ' }, undefined)).toEqual([
+    expect(cardVerificationNotes({ ...DATA, toCallsign: 'QA2XYZ/QA3XYZ' }, undefined)).toEqual([
       expect.stringContaining('no single base callsign'),
     ]);
   });
 
   it('takes a lowercase callsign for what it is, not a prefix or suffix', () => {
-    expect(cardVerificationNotes({ ...DATA, fromCallsign: 'ja1abc' }, undefined)).toEqual([]);
+    expect(cardVerificationNotes({ ...DATA, fromCallsign: 'qa1abc' }, undefined)).toEqual([]);
   });
 
   it('warns when both sides have the same base callsign', () => {
-    const notes = cardVerificationNotes({ ...DATA, toCallsign: 'JA1ABC/P' }, undefined);
-    expect(notes).toContainEqual(expect.stringContaining('both callsigns have the base callsign JA1ABC'));
+    const notes = cardVerificationNotes({ ...DATA, toCallsign: 'QA1ABC/P' }, undefined);
+    expect(notes).toContainEqual(expect.stringContaining('both callsigns have the base callsign QA1ABC'));
   });
 });
 
@@ -113,6 +119,33 @@ describe('assertQsoDateTimeIsUtc (create refuses before signing, QA 2026-11-27)'
       expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc }, QSO)).toEqual([
         expect.stringContaining('not a UTC date and time'),
       ]);
+    }
+  });
+});
+
+describe('remoteServerVerdictNote (TODO-072 (3))', () => {
+  it('adds nothing for a server on this machine', () => {
+    for (const url of [
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://[::1]:3000',
+      'http://localhost.:3000',
+    ]) {
+      expect(remoteServerVerdictNote(url)).toBeUndefined();
+    }
+  });
+
+  it("says the verdict is the server's report for any other server, or an unparsable URL", () => {
+    for (const url of [
+      'https://symqsl.example.org',
+      'http://192.168.1.5:3000',
+      'http://localhost.example.org',
+      'http://api.localhost',
+      'nope',
+    ]) {
+      expect(remoteServerVerdictNote(url)).toMatch(
+        /^This verdict depends on this server's report: .* \(verification procedure §3\.1\) or directly with a node or a block explorer \(§3\.2\)\.$/,
+      );
     }
   });
 });

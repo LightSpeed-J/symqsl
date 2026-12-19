@@ -11,8 +11,8 @@ const SENDER_PRIVATE_KEY = '1'.repeat(64);
 const RECIPIENT_PRIVATE_KEY = '2'.repeat(64);
 
 const SAMPLE_QSL_DATA: QslCardData = {
-  fromCallsign: 'JA1ZZZ',
-  toCallsign: 'JA2YYY',
+  fromCallsign: 'QA1ZZZ',
+  toCallsign: 'QA2YYY',
   qsoDateTimeUtc: '2026-09-12T10:00:00Z',
   band: '7MHz',
   mode: 'CW',

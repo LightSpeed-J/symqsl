@@ -20,9 +20,9 @@ describe('restClient request paths', () => {
 
   it('queries account metadata by scoped key, account metadata type and page size', async () => {
     vi.stubGlobal('fetch', fetchMock);
-    await listAccountMetadata('803DE5775991287D', 100);
+    await listAccountMetadata('8B4AA49E2E10D834', 100);
     expect(fetchMock).toHaveBeenCalledWith(
-      `${config.symbolNodeUrl}/metadata?scopedMetadataKey=803DE5775991287D&metadataType=0&pageSize=100`,
+      `${config.symbolNodeUrl}/metadata?scopedMetadataKey=8B4AA49E2E10D834&metadataType=0&pageSize=100`,
       expect.anything(),
     );
   });

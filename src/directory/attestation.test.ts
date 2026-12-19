@@ -13,7 +13,7 @@ import {
 
 const attestation = {
   network: 'testnet' as const,
-  callsign: 'JA1ABC',
+  callsign: 'QA1ABC',
   method: 'license-document',
   validUntil: '2027-11-14T23:59:59Z',
 };
@@ -23,7 +23,7 @@ describe('attestation values (TODO-023)', () => {
   it('round-trips, with the fields in a fixed order', () => {
     const bytes = encodeAttestation(attestation);
     expect(new TextDecoder().decode(bytes.subarray(1))).toBe(
-      '{"type":"symqsl-attestation-v1","network":"testnet","callsign":"JA1ABC","method":"license-document","validUntil":"2027-11-14T23:59:59Z"}',
+      '{"type":"symqsl-attestation-v1","network":"testnet","callsign":"QA1ABC","method":"license-document","validUntil":"2027-11-14T23:59:59Z"}',
     );
     expect(decodeAttestationStrict(bytes)).toEqual(attestation);
   });
@@ -33,7 +33,7 @@ describe('attestation values (TODO-023)', () => {
     expect(() => decodeAttestationStrict(raw(json.replace('}', ',"extra":"x"}')))).toThrow('canonical');
     expect(() => decodeAttestationStrict(raw(json.replace(',', ', ')))).toThrow('canonical');
     expect(() => decodeAttestationStrict(raw(json.replace('23:59:59Z', '23:59:59.000Z')))).toThrow('RFC 3339');
-    expect(() => decodeAttestationStrict(raw(json.replace('JA1ABC', 'ja1abc')))).toThrow('canonical');
+    expect(() => decodeAttestationStrict(raw(json.replace('QA1ABC', 'qa1abc')))).toThrow('canonical');
     expect(() => decodeAttestationStrict(raw(json.replace('2027-11-14', '2027-02-30')))).toThrow('RFC 3339');
     expect(() => decodeAttestationStrict(raw('not json\nFAKE'))).toThrow('attestation is not valid JSON');
     expect(() => encodeAttestation({ ...attestation, method: '' })).toThrow('method');
@@ -41,10 +41,10 @@ describe('attestation values (TODO-023)', () => {
   });
 
   it("derives the key like symbol-sdk's metadataGenerateKey", () => {
-    expect(attestationKey('JA1ABC', '2027-11-14T23:59:59Z')).toBe(
-      metadataGenerateKey('symqsl/attestation/v1:JA1ABC:2027-11-14T23:59:59Z'),
+    expect(attestationKey('QA1ABC', '2027-11-14T23:59:59Z')).toBe(
+      metadataGenerateKey('symqsl/attestation/v1:QA1ABC:2027-11-14T23:59:59Z'),
     );
-    expect(attestationKey('JA1ABC', '2027-11-14T23:59:59Z')).not.toBe(attestationKey('JA1ABC', '2028-11-14T23:59:59Z'));
+    expect(attestationKey('QA1ABC', '2027-11-14T23:59:59Z')).not.toBe(attestationKey('QA1ABC', '2028-11-14T23:59:59Z'));
   });
 
   it('accepts only canonical UTC seconds', () => {
@@ -54,7 +54,7 @@ describe('attestation values (TODO-023)', () => {
 });
 
 describe('revocations (TODO-023)', () => {
-  const revocation = { network: 'testnet' as const, callsign: 'JA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' };
+  const revocation = { network: 'testnet' as const, callsign: 'QA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' };
 
   it('round-trips and refuses other forms', () => {
     const bytes = encodeRevocation(revocation);

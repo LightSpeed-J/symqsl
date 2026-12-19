@@ -41,9 +41,13 @@ The typecheck, lint, format:check, test, check:versioning and build steps above 
 
 If a station you worked asks you to approve a symqsl QSL card, this is how. Approving is free (the issuer paid the fees). It must be done before the deadline (UTC) given in the request.
 
-You need: Node.js 22.13 or later (tested on v26) and git, and the private key of the SYMBOL account whose public key you gave the issuer (or that claimed your callsign). The key is only used on your computer to sign; it is never sent anywhere.
+You need: Node.js 22.13 or later (tested on v26), git (except on the `npx symqsl@<version>` route below), and the private key of the SYMBOL account whose public key you gave the issuer (or that claimed your callsign). The key is only used on your computer to sign; it is never sent anywhere.
 
 **The only genuine repository is `https://github.com/LightSpeed-J/symqsl`.** Don't just follow the link in a request: type the address yourself or check it character by character. A lookalike copy could steal the key you type. Approving needs no XYM. The card is addressed to the public key you gave the issuer (or the account that claimed your callsign), so only that account can approve it: if it holds funds, consider moving them to another account before typing its key. In future, give issuers the public key of an account that holds little or nothing (only what fees such as a callsign claim need). Exchange account keys cannot be used.
+
+**If the request's command starts with `npx symqsl@<version>`** (the issuer runs the standalone package and gives you their server with `--server`), you need only Node.js, no git and no server of your own. First check that exact version as [SECURITY.md](SECURITY.md) "Telling a genuine release apart" says (its Provenance must name this repository). Then, in a new empty folder that is not inside another project (e.g. made with `mktemp -d`), run the command from the request. It must have exactly this form and nothing else (no `;`, `|`, `&` or other options): `npx symqsl@<version> approve <card ID> --server <URL>`, with ` --network mainnet` at the end for a mainnet card. (An IPv6 server address may be in single quotes.) If it differs, don't run it; ask the issuer. Never run a bare `npx symqsl` or `@latest`. The notes below about `approve` itself (the key prompt, the checks, what to do if the details are wrong) apply too; those about your own server, `.env` and `npm run dev` don't.
+
+**Otherwise** (the command starts with `npm run client --`), set up a checkout with its own server:
 
 ```bash
 git clone https://github.com/LightSpeed-J/symqsl.git
@@ -80,13 +84,13 @@ npm run client -- create \
 # claimed it (see claim below). The key it resolves to is only that station's own, UNVERIFIED
 # claim: it is shown and used only after you confirm (or with --accept-unverified) unless an attestor
 # you trust has attested it (see attest below), and nothing is chosen when several accounts claim it
-npm run client -- create --qsl-data qsl-data.json --to-callsign JA1ABC
+npm run client -- create --qsl-data qsl-data.json --to-callsign QA1ABC
 
 # Issuing station: you can also create one from an ADIF file exported by your logging software
 # (one record only). The file (and a --qsl-data file) must be UTF-8: any other encoding is refused
 # (convert e.g. Shift_JIS first)
 npm run client -- create \
-  --adif-file qso.adi --from-callsign JA1ZZZ --recipient-public-key <contacted station's public key>
+  --adif-file qso.adi --from-callsign QA1ZZZ --recipient-public-key <contacted station's public key>
 
 # Issuing station: if create failed after the hash lock was locked, resend the saved submission
 # (no new bond; the file name is shown in the error)
@@ -110,18 +114,18 @@ npm run client -- get <aggregateTransactionHash> --format adif
 
 # Any station: publish your callsign on your own account so others can use --to-callsign
 # (costs a small fee; it is a self-claim, which anyone can make for any callsign)
-npm run client -- claim JA1ZZZ
+npm run client -- claim QA1ZZZ
 
 # Anyone: list the accounts claiming a callsign (all unverified self-claims)
-npm run client -- lookup JA1ABC
+npm run client -- lookup QA1ABC
 
 # Callsign attestations (optional): an attestor (a club, ...) makes one for a station, the station
 # checks and cosigns it. Claims attested by an attestor you chose to trust count as attested
-npm run client -- attest create --station-public-key <station's public key> --callsign JA1ABC \
+npm run client -- attest create --station-public-key <station's public key> --callsign QA1ABC \
   --valid-until 2027-12-31T23:59:59Z --method license-document   # attestor
-npm run client -- attest cosign symqsl-attestation-JA1ABC-XXXXXXXX.json      # station
+npm run client -- attest cosign symqsl-attestation-QA1ABC-XXXXXXXX.json      # station
 npm run client -- attestors add <attestor's public key> --name "Example Club"  # any user
-npm run client -- attest check JA1ABC
+npm run client -- attest check QA1ABC
 
 # Optional: register your public key in the account registry (only the free tier exists today, but
 # you can register ahead of future higher tiers; unregistered keys get the free-tier rate limit)

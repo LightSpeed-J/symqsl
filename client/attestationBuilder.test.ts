@@ -32,7 +32,7 @@ function request(overrides: Partial<AttestationRequest> = {}): AttestationReques
       network: 'testnet',
       attestorKeyPair: attestor.keyPair,
       stationPublicKeyHex: station.keyPair.publicKey.toString(),
-      callsign: 'ja1abc',
+      callsign: 'qa1abc',
       method: 'license-document',
       validUntil: '2027-11-14T23:59:59Z',
       feeMultiplier: 100n,
@@ -44,7 +44,7 @@ function request(overrides: Partial<AttestationRequest> = {}): AttestationReques
 describe('attestation requests (TODO-023)', () => {
   it('round-trips through the request file, and the station can check and cosign it', () => {
     const parsed = parseAttestationRequest(JSON.stringify(request()));
-    expect(parsed.callsign).toBe('JA1ABC');
+    expect(parsed.callsign).toBe('QA1ABC');
     const checked = checkAttestationRequest({
       facade,
       network: 'testnet',
@@ -60,7 +60,7 @@ describe('attestation requests (TODO-023)', () => {
     expect(metadata.kind).toBe('accountMetadata');
     if (metadata.kind !== 'accountMetadata') return;
     expect(metadata.signerPublicKey).toBe(attestor.keyPair.publicKey.toString());
-    expect(metadata.scopedMetadataKey).toBe(attestationKey('JA1ABC', '2027-11-14T23:59:59Z'));
+    expect(metadata.scopedMetadataKey).toBe(attestationKey('QA1ABC', '2027-11-14T23:59:59Z'));
     const cosignatures = aggregateCosignatures(parsedPayload);
     expect(cosignatures).toHaveLength(1);
     expect(cosignatures[0].signerPublicKey).toBe(station.keyPair.publicKey.toString());
@@ -99,7 +99,7 @@ describe('attestation requests (TODO-023)', () => {
         network: 'testnet',
         attestorKeyPair: attestor.keyPair,
         stationPublicKeyHex: attestor.keyPair.publicKey.toString(),
-        callsign: 'JA1ABC',
+        callsign: 'QA1ABC',
         method: 'x',
         validUntil: '2027-11-14T23:59:59Z',
         feeMultiplier: 100n,
@@ -136,7 +136,7 @@ describe('verifying confirmed attestations and revocations', () => {
     ],
     value: Buffer.from(
       new TextEncoder().encode(
-        '\u0000{"type":"symqsl-attestation-v1","network":"testnet","callsign":"JA1ABC","method":"license-document","validUntil":"2027-11-14T23:59:59Z"}',
+        '\u0000{"type":"symqsl-attestation-v1","network":"testnet","callsign":"QA1ABC","method":"license-document","validUntil":"2027-11-14T23:59:59Z"}',
       ),
     ).toString('hex'),
   };
@@ -175,7 +175,7 @@ describe('verifying confirmed attestations and revocations', () => {
       facade,
       attestorKeyPair: attestor.keyPair,
       stationPublicKeyHex: station.keyPair.publicKey.toString(),
-      revocation: { network: 'testnet', callsign: 'JA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' },
+      revocation: { network: 'testnet', callsign: 'QA1ABC', effectiveFrom: '2027-01-01T00:00:00Z' },
       feeMultiplier: 100n,
     });
     const parsed = parseTransactionPayload((JSON.parse(built.payloadJson) as { payload: string }).payload);
@@ -192,7 +192,7 @@ describe('verifying confirmed attestations and revocations', () => {
     };
     const stationKey = new PublicKey(station.keyPair.publicKey.bytes);
     expect(verifyConfirmedRevocation(facade, 'testnet', stationKey, revocationFields)?.revocation.callsign).toBe(
-      'JA1ABC',
+      'QA1ABC',
     );
     expect(verifyConfirmedRevocation(facade, 'testnet', other.keyPair.publicKey, revocationFields)).toBeUndefined(); // addressed to someone else
     expect(

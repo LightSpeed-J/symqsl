@@ -69,7 +69,7 @@ describe('assertKnownArguments (TODO-087)', () => {
   });
 
   it("refuses a flag that belongs to another command, or to another action's", () => {
-    expect(() => assertKnownArguments('claim', ['JA1AAA'], { 'max-hash-lock-xym': '20' })).toThrow(
+    expect(() => assertKnownArguments('claim', ['QA1AAA'], { 'max-hash-lock-xym': '20' })).toThrow(
       '--max-hash-lock-xym is not an option of claim',
     );
     expect(() => assertKnownArguments('attest', ['cosign', 'f.json'], { 'max-fee-xym': '2' })).toThrow(
@@ -84,7 +84,7 @@ describe('assertKnownArguments (TODO-087)', () => {
   });
 
   it('refuses leftover arguments, such as a value given to a flag that takes none', () => {
-    const { flags, positional } = parseArgs(['--to-callsign', 'JA1AAA', '--accept-unverified', 'false']);
+    const { flags, positional } = parseArgs(['--to-callsign', 'QA1AAA', '--accept-unverified', 'false']);
     expect(() => assertKnownArguments('create', positional, flags)).toThrow(
       'create takes no arguments besides its options, got 1 (--accept-unverified takes no value)',
     );

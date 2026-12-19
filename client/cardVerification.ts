@@ -123,3 +123,34 @@ export function cardVerificationNotes(data: QslCardData, confirmedAtMs: number |
   }
   return notes;
 }
+
+/**
+ * Loopback hosts, where the server runs on this machine: `localhost`, `127.x.x.x` and `[::1]` only
+ * (`*.localhost` is not pinned to loopback by every resolver). A port forwarded from someone else's
+ * server (an SSH tunnel) also looks local here: that is the user's own choice.
+ */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return host === 'localhost' || /^127(?:\.\d{1,3}){3}$/.test(host) || host === '[::1]';
+}
+
+/**
+ * The note `get` adds for an approved card read through a server not on this machine (TODO-072 (3)):
+ * until `get` checks the confirmed transaction's signatures itself (TODO-072 (1)(2)), the verdict is
+ * only that server's report. Undefined for a loopback server; an unparsable URL counts as remote.
+ */
+export function remoteServerVerdictNote(serverUrl: string): string | undefined {
+  let hostname: string;
+  try {
+    hostname = new URL(serverUrl).hostname;
+  } catch {
+    hostname = '';
+  }
+  if (isLoopbackHost(hostname)) return undefined;
+  return (
+    "This verdict depends on this server's report: get does not yet check the confirmed transaction's " +
+    'signatures, so a hostile server could show as approved (and attested) a card neither station signed. ' +
+    'Before accepting the card, check it through a server on your own machine (verification procedure §3.1) or ' +
+    'directly with a node or a block explorer (§3.2).'
+  );
+}

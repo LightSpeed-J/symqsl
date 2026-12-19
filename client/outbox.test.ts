@@ -18,7 +18,7 @@ const entry: OutboxEntry = {
   id: ID,
   approvalDeadlineUtc: '2026-11-24T01:57:00.000Z',
   sentAtUtc: '2026-11-22T02:57:00.000Z',
-  toCallsign: 'JA2YYY',
+  toCallsign: 'QA2YYY',
 };
 
 function tempPath(): string {
@@ -65,12 +65,12 @@ describe('outbox (TODO-059)', () => {
     const path = tempPath();
     recordSentCard(path, entry);
     recordSentCard(path, { id: ID, approvalDeadlineUtc: entry.approvalDeadlineUtc, sentAtUtc: entry.sentAtUtc });
-    expect(loadOutbox(path)[0].toCallsign).toBe('JA2YYY');
+    expect(loadOutbox(path)[0].toCallsign).toBe('QA2YYY');
   });
 
   it('leaves out a toCallsign that is not a plain callsign', () => {
     const path = tempPath();
-    recordSentCard(path, { ...entry, toCallsign: 'JA2YYY‮' });
+    recordSentCard(path, { ...entry, toCallsign: 'QA2YYY‮' });
     expect(loadOutbox(path)[0].toCallsign).toBeUndefined();
   });
 

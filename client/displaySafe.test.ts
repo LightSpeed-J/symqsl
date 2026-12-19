@@ -21,7 +21,7 @@ describe('displaySafe', () => {
   });
 
   it('leaves ordinary text, including Japanese, untouched', () => {
-    expect(displaySafe('JA1ZZZ 599 こんにちは')).toBe('JA1ZZZ 599 こんにちは');
+    expect(displaySafe('QA1ZZZ 599 こんにちは')).toBe('QA1ZZZ 599 こんにちは');
   });
 
   it('keeps JSON output parseable, including characters above U+FFFF (flag emoji tags)', () => {

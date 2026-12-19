@@ -6,9 +6,9 @@ export const QSL_REQUIRED_COSIGNATURES = 1;
 
 /** The QSL card data exchanged between two amateur radio stations after a contact (QSO). */
 export interface QslCardData {
-  /** Callsign of the station issuing the card (e.g. "JA1ZZZ"). */
+  /** Callsign of the station issuing the card (e.g. "QA1ZZZ"). */
   fromCallsign: string;
-  /** Callsign of the contacted station (e.g. "JA2YYY"). */
+  /** Callsign of the contacted station (e.g. "QA2YYY"). */
   toCallsign: string;
   /** UTC date/time of the QSO, ISO 8601 (e.g. "2026-09-12T10:00:00Z"). */
   qsoDateTimeUtc: string;

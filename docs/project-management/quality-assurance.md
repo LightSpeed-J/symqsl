@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.57.0 |
+| バージョン | 0.58.0 |
 | 最終更新日 | 2026-12-19 |
 | 対象システム | symqsl |
 
@@ -170,6 +170,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-13 | TODO-068の(6): symbol-crypto-wasm-node の代わりのパッケージの同梱（区分F・D）。build-cli-package.mjs・packaging/cli/・client/wasmStub.test.ts・ワークフロー・技術者向け文書§2.4（日英）・外部設計6章（日英）・内部設計・プロジェクト管理文書（決定ログ・R5）・READMEs・CHANGELOG・CLAUDE.md・todo/ | 3 | 合格（T1） | 0件 | Low 0件 |
 | 2026-12-19 | 外部でリポジトリが更新されたときの運用原則（TODO-095）: `security-review.md`§7.1・§4・§7、`quality-assurance.md`§7、決定ログ2026-12-19、`CLAUDE.md`の「Changes made outside this session」、`.claude/skills/commit-push/SKILL.md`（区分D） | 4 | 合格（T1） | High 2→0 | なし |
 | 2026-12-19 | TODO-096: release-cli.yml stage publish, technical guide §2.4 (ja/en), charter R12/decision log, SECURITY.md, TODO-052 | 2 | Pass (T1) | 0/0 | Low: npm stage view fields and manageDistTags to confirm at first staging (TODO-096 note); duplicated date in TODO-052 note left as is |
+| 2026-12-19 | TODO-097: pre-release fixes (CLI hints npx symqsl@<version>, get note TODO-072 (3), approval request standalone route, npm-page README, technical guide §2.4 failure handling, homepage/bugs, example callsigns to Q prefix, docs) | 2 | Pass (T1) | 0/0 | Low: no CLI-level test of the get note for a remote server (unit tests only); round-2 Medium (failed-staging case vs step 5(a)) and Low (IPv6 quotes) fixed without a further round |
 
 ## 9. 変更履歴
 
@@ -233,3 +234,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.55.0 | 2026-12-13 | R1（レジストリから取得する形）: High 1件（security-critic の評価の前にTODO-068を完了にした）→評価を実施して記録。Medium 3件（R5の状態、コメント、文書の保護の記述）を修正。R2: Medium 2件・Low 4件、取得する形の取りやめで対象が無くなった。R3（代わりのパッケージの形）: Medium 2件（決定ログが2026-12-01に採らなかった案を改めて採ることを明記していない、MCPの権限の確認が.wasmに依存）・Low 4件を修正 |
 | 0.56.0 | 2026-12-19 | 外部でリポジトリが更新されたときの運用原則を追加（TODO-095）。ラウンド1: High 2件（PRの差分の`git diff`が何も示さない、`git pull --ff-only`が見ていないコミットを取り込み失敗時の手順が無い）、Medium 4件（このレビュー自体のセキュリティレビュー、§7の項目と§7.1の食い違い・依存の更新の区分、Dependabotの作者の確認とPRの文章、決定ログの指摘の出どころ、skill・hooks:installへの参照）。ユーザーの判断で原則を厳しくして書き直した（取り込む前のレビュー、確かめたSHAだけを`git merge --ff-only`、ロックファイルだけの更新は`security-critic`だけ）。ラウンド2〜4: Critical/High無し。Medium（`%G?`は手元のgpgでGitHubの検証でない→`gh api`の`verification`、`HEAD <SHA>`の2点の差分→3点、手元でpullした後のレビューの範囲、`git log --name-status`はマージの変更を示さない、`git reflog`の`%gs`は外部の件名を含む、pullの後の4の残り）はすべて直した。採らなかったLow: `gh pr view`への`--jq`（Issue triageの規則が禁じる）、README・CONTRIBUTINGの文言 |
 | 0.57.0 | 2026-12-19 | R1: 3 Medium (SECURITY.md takeover wording, R12 overclaim, TODO-052 old flow) fixed, Lows fixed; R2: all resolved, 3 Low |
+| 0.58.0 | 2026-12-19 | R1: 6 Medium (hard-coded version example, internal design §6.9, failure paragraph, unpublished-version route, README command form, post-publication text) and 7 Low fixed or recorded; R2: all resolved, 1 Medium + 1 Low fixed |

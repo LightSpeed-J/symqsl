@@ -14,7 +14,7 @@ const attestation = (overrides: Partial<VerifiedAttestation> = {}): VerifiedAtte
   stationPublicKey: STATION,
   attestation: {
     network: 'testnet',
-    callsign: 'JA1ABC',
+    callsign: 'QA1ABC',
     method: 'license-document',
     validUntil: '2027-12-31T23:59:59Z',
   },
@@ -24,14 +24,14 @@ const attestation = (overrides: Partial<VerifiedAttestation> = {}): VerifiedAtte
 });
 const revocation = (effectiveFrom: string, timestampMs: number, height = 200n): VerifiedRevocation => ({
   attestorPublicKey: A,
-  revocation: { network: 'testnet', callsign: 'JA1ABC', effectiveFrom },
+  revocation: { network: 'testnet', callsign: 'QA1ABC', effectiveFrom },
   height,
   timestampMs: BigInt(timestampMs),
 });
 const judge = (overrides: Partial<Parameters<typeof judgeAttestation>[0]> = {}) =>
   judgeAttestation({
     stationPublicKey: STATION,
-    callsign: 'JA1ABC',
+    callsign: 'QA1ABC',
     at: { timeMs: T0 + 10 * DAY },
     trusted: [trustedA],
     attestations: [attestation()],
@@ -48,7 +48,7 @@ describe('judgeAttestation (design study §3.5, TODO-023)', () => {
   it('ignores untrusted attestors, other stations and other callsigns', () => {
     expect(judge({ trusted: [{ publicKey: B, name: 'B' }] }).attestedBy).toEqual([]);
     expect(judge({ stationPublicKey: B }).attestedBy).toEqual([]);
-    expect(judge({ callsign: 'JA2XYZ' }).attestedBy).toEqual([]);
+    expect(judge({ callsign: 'QA2XYZ' }).attestedBy).toEqual([]);
   });
 
   it('respects validUntil, the judged height and the attestor cutoff', () => {

@@ -32,8 +32,8 @@ export function canonicalCallsign(input: string): string {
 
 /**
  * The base callsign the directory and log matching use for a callsign as logged, which may carry
- * portable designators (decision D3, 2026-11-14): `JA1ABC/P` -> `JA1ABC`, `DL/JA1ABC` -> `JA1ABC`,
- * `KH6/W1AW` -> `W1AW`, `VP2V/W1XYZ` -> `W1XYZ`. Rule: split on `/` (at most 3 parts, each ASCII
+ * portable designators (decision D3, 2026-11-14): `QA1ABC/P` -> `QA1ABC`, `DL/QA1ABC` -> `QA1ABC`,
+ * `KH6/Q1AW` -> `Q1AW`, `VP2V/Q1XYZ` -> `Q1XYZ`. Rule: split on `/` (at most 3 parts, each ASCII
  * alphanumeric); keep the parts that are complete callsigns (a digit, then letters to the end) and
  * canonical; if exactly one remains it is the base, if several, the strictly longest is. Returns
  * `undefined` when no single base can be determined (e.g. two equally long candidates), in which

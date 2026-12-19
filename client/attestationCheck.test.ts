@@ -28,7 +28,7 @@ function serverEntry() {
     network: 'testnet',
     attestorKeyPair: attestor.keyPair,
     stationPublicKeyHex: station.keyPair.publicKey.toString(),
-    callsign: 'JA1ABC',
+    callsign: 'QA1ABC',
     method: 'license-document',
     validUntil: '2099-12-31T23:59:59Z',
     feeMultiplier: 100n,
@@ -68,7 +68,7 @@ const check = () =>
     facade,
     network: 'testnet',
     stationPublicKey: station.keyPair.publicKey.toString(),
-    callsign: 'JA1ABC',
+    callsign: 'QA1ABC',
     at: { timeMs: Date.now() },
     trusted,
   });
@@ -132,7 +132,7 @@ describe('checkAttestations (TODO-023)', () => {
       facade,
       network: 'testnet',
       stationPublicKey: station.keyPair.publicKey.toString(),
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
       at: { timeMs: Date.now() },
       trusted: [{ ...trusted[0], cutoffHeight: 200n }],
     });

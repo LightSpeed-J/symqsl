@@ -113,6 +113,35 @@ describe('approvalNoticeLines', () => {
     expect(t).not.toMatch(/npx symqsl/);
   });
 
+  it('has the contacted station of a standalone issuer run the same exact version from npm, with the server (TODO-097)', () => {
+    const t = text({ approverPackage: 'symqsl@0.1.0', cli: 'npx symqsl@0.1.0' });
+    expect(t).toContain('Check the npm package symqsl@0.1.0 first as that README says');
+    expect(t).toContain('never a bare "npx symqsl"');
+    expect(t).toContain('in a new empty folder that is not inside another project');
+    expect(t).toContain(`  npx symqsl@0.1.0 approve ${HASH} --server https://symqsl.example.org\n`);
+    expect(t).toContain('so you need no server of your own');
+    expect(t).not.toContain('in the symqsl folder');
+    expect(t).not.toContain('npm run');
+    expect(t).toContain(`with: npx symqsl@0.1.0 get ${HASH} --server https://symqsl.example.org\n`);
+  });
+
+  it('keeps the checkout route when the contacted station has no server to use, or the spec is not exact', () => {
+    const local = text({ approverPackage: 'symqsl@0.1.0', serverUrl: DEFAULT });
+    expect(local).toContain(`  npm run client -- approve ${HASH}\n`);
+    expect(local).not.toContain('npx symqsl@');
+    for (const approverPackage of [
+      'symqsl',
+      'symqsl@latest',
+      'symqsl@^0.1.0',
+      'symqsl@0.1.0; rm -rf ~',
+      'other@0.1.0',
+    ]) {
+      const t = text({ approverPackage });
+      expect(t).toContain(`  npm run client -- approve ${HASH} --server https://symqsl.example.org\n`);
+      expect(t).not.toContain('npx ');
+    }
+  });
+
   it('adds --network mainnet to both the request and the get hint on mainnet', () => {
     const t = text({ network: 'mainnet' });
     expect(t).toContain('(SYMBOL mainnet)');
@@ -151,13 +180,13 @@ describe('approvalNoticeLines', () => {
 
   it('names the QSO when it is known and plain', () => {
     const qso = {
-      fromCallsign: 'XX0XXX',
-      toCallsign: 'YY9YYY',
+      fromCallsign: 'QX0XXX',
+      toCallsign: 'QY9YYY',
       qsoDateTimeUtc: '2026-11-15T03:00:00Z',
       band: '40m',
       mode: 'FT8',
     };
-    expect(text({ qso })).toContain('QSO: YY9YYY de XX0XXX 2026-11-15T03:00:00Z 40m FT8\n');
+    expect(text({ qso })).toContain('QSO: QY9YYY de QX0XXX 2026-11-15T03:00:00Z 40m FT8\n');
     expect(text({})).not.toContain('QSO:');
     // Printable ASCII is allowed in the card, but only plain words go into the email text.
     expect(text({ qso: { ...qso, mode: 'FT8 $(id)' } })).not.toContain('QSO:');

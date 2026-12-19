@@ -16,7 +16,7 @@ labels: bug
 
 ## Environment
 
-- symqsl version (`npx --no-install symqsl --version` (standalone package) or `npm run client -- --version` (checkout)):
+- symqsl version (the command you run symqsl with, plus `--version`, e.g. `npx symqsl@<the version you run> --version` (standalone package) or `npm run client -- --version` (checkout)):
 - How you got the CLI (checkout — then the commit, `git rev-parse --short HEAD` — or the standalone package):
 - Network (testnet/mainnet):
 - Node.js version:

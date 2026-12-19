@@ -18,6 +18,12 @@ export interface ApprovalNoticeInput {
   readonly sentAt: Date;
   /** The command prefix for the issuer's own follow-up commands (e.g. `npm run client --`). */
   readonly cli: string;
+  /**
+   * The standalone package the issuer runs, as an exact spec (`symqsl@0.1.0`); absent when the issuer
+   * runs a repository checkout. With a server the contacted station can use, the request then has them
+   * run that same version from npm (TODO-097); otherwise it keeps the checkout route.
+   */
+  readonly approverPackage?: string;
   /** The QSO, so the contacted station recognises it; absent where unknown (resubmit). */
   readonly qso?: QsoSummary;
 }
@@ -131,18 +137,22 @@ export function shareableServerUrl(serverUrl: string): string | undefined {
 const AGGREGATE_HASH = /^[0-9A-Fa-f]{64}$/;
 
 /**
- * Where the contacted station learns to set up and approve: the README section written for them
- * (a repository checkout with its own local server). The command matches that route; not a bare
- * `npx symqsl`, which until a real version is published (TODO-052) would fetch whatever is on the
- * registry under the name. Update both when the package is published.
+ * Where the contacted station learns to set up and approve: the README section written for them. It
+ * covers both routes the request can give: the standalone package at the issuer's exact version
+ * (`npx symqsl@<version>`, checked first as SECURITY.md says), when the issuer's server can be named,
+ * or a repository checkout with its own local server. Never a bare `npx symqsl`, which runs whatever
+ * is newest on the registry under the name.
  */
 const APPROVE_GUIDE = 'the README at https://github.com/LightSpeed-J/symqsl, section "Asked to approve a card?"';
-const APPROVE_COMMAND = 'npm run client -- approve';
+const CHECKOUT_APPROVE_COMMAND = 'npm run client -- approve';
+
+/** An exact standalone package spec: only such a value may enter text meant for someone else's shell. */
+const PACKAGE_SPEC = /^symqsl@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /** One word of a QSO field: shown only if made of characters that read unambiguously in an email. */
 const QSO_WORD = /^[A-Za-z0-9/:.+_-]{1,40}$/;
 
-/** "JA1ABC de JA1ZZZ 2026-11-15T03:00:00Z 40m FT8", or undefined if any field is odd. */
+/** "QA1ABC de QA1ZZZ 2026-11-15T03:00:00Z 40m FT8", or undefined if any field is odd. */
 function qsoLine(qso: QsoSummary): string | undefined {
   const words = [qso.toCallsign, 'de', qso.fromCallsign, qso.qsoDateTimeUtc, qso.band, qso.mode];
   return words.every((word) => QSO_WORD.test(word)) ? words.join(' ') : undefined;
@@ -172,6 +182,28 @@ export function approvalNoticeLines(input: ApprovalNoticeInput): string[] {
 
   const qso = input.qso && qsoLine(input.qso);
   const serverFlag = serverForThem === undefined ? '' : ` --server ${serverForThem}`;
+  // The standalone route needs a server the contacted station can reach: without one they must run
+  // their own, which needs a checkout.
+  const approverPackage =
+    serverForThem !== undefined && input.approverPackage !== undefined && PACKAGE_SPEC.test(input.approverPackage)
+      ? input.approverPackage
+      : undefined;
+  const howToRun =
+    approverPackage === undefined
+      ? [
+          'Then, in the symqsl folder, run:',
+          `  ${CHECKOUT_APPROVE_COMMAND} ${hash}${serverFlag}${networkFlag}`,
+          ...(serverForThem === undefined
+            ? []
+            : ['This uses my symqsl server, so you can skip starting your own (the "npm run dev" step).']),
+        ]
+      : [
+          `Check the npm package ${approverPackage} first as that README says (its Provenance must name that`,
+          'repository), then, in a new empty folder that is not inside another project (e.g. made with mktemp -d),',
+          'run exactly this command, with this exact version (never a bare "npx symqsl"):',
+          `  npx ${approverPackage} approve ${hash}${serverFlag}${networkFlag}`,
+          'This uses my symqsl server, so you need no server of your own.',
+        ];
 
   const lines = [
     `The card expires unless the contacted station approves it before ${deadlineText}; the hash lock bond is then ` +
@@ -183,11 +215,7 @@ export function approvalNoticeLines(input: ApprovalNoticeInput): string[] {
     `Card ID: ${hash}`,
     `How to set up and approve: see ${APPROVE_GUIDE}.`,
     'Check that address yourself: a lookalike copy could steal your key.',
-    'Then, in the symqsl folder, run:',
-    `  ${APPROVE_COMMAND} ${hash}${serverFlag}${networkFlag}`,
-    ...(serverForThem === undefined
-      ? []
-      : ['This uses my symqsl server, so you can skip starting your own (the "npm run dev" step).']),
+    ...howToRun,
     'It first asks for the private key of the SYMBOL account whose public key you gave me (or that claimed your',
     'callsign); the key stays on your computer and is never sent. It then shows the QSO and asks before signing.',
     'Approving costs you nothing and needs no XYM: if that account holds funds, consider moving them out first.',

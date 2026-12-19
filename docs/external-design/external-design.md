@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 外部設計書（ソフトウェアインタフェース仕様書を兼ねる） |
-| バージョン | 0.22.2 |
-| 最終更新日 | 2026-12-13 |
+| バージョン | 0.22.3 |
+| 最終更新日 | 2026-12-19 |
 | 対象システム | symqsl |
 | 英語版 | [external-design.en.md](external-design.en.md)（翻訳。本書が正本） |
 
@@ -350,8 +350,8 @@ QSLカードの記録内容（[QslCardData](#2-データ定義-qslcarddata)）�
   "issuerPublicKey": "3B6A...DA29",
   "approverPublicKey": "9A49...6B24",
   "data": {
-    "fromCallsign": "JA1ZZZ",
-    "toCallsign": "JA2YYY",
+    "fromCallsign": "QA1ZZZ",
+    "toCallsign": "QA2YYY",
     "qsoDateTimeUtc": "2026-09-12T10:00:00Z",
     "band": "7MHz",
     "mode": "CW",
@@ -505,7 +505,7 @@ CLIクライアントの`claim`コマンドが呼び出す（TODO-049の第1段�
 1. バージョン3のアグリゲートコンプリートで、ネットワークのバイトが接続先のネットワークのものであり、署名が正しく、連署が無い。
 2. 埋め込みのトランザクションが、バージョン1のアカウントメタデータちょうど1本であり、その署名者がアグリゲートの署名者で、記録先が署名者自身のアドレスである。
 3. 値が自己申告として厳格に復号できる（先頭の`0x00`に続くUTF-8のJSON `{"type":"symqsl-callsign-v1","network":"<testnet|mainnet>","callsign":"<コールサイン>"}`。項目の順序・空白を含めてこの形のとおりで、`network`は接続先のネットワーク、`callsign`は正規形〔英大文字と数字だけ、両方を含む3〜16文字〕）。
-4. メタデータのキーが、`symbol-sdk` v3の`metadataGenerateKey("symqsl/callsign/v1:" + コールサイン)`と一致する（算出方法は設計検討書 3.3節。例: `JA1ABC`は`803DE5775991287D`）。
+4. メタデータのキーが、`symbol-sdk` v3の`metadataGenerateKey("symqsl/callsign/v1:" + コールサイン)`と一致する（算出方法は設計検討書 3.3節。例: `QA1ABC`は`8B4AA49E2E10D834`）。
 5. 新規の記録である（値の長さの差分が値の長さと等しい）。
 6. 手数料が、大きさに対するネットワークの最低限以上である。期限が、ノードの時刻より後で、`maxTransactionLifetime`以内である。
 7. リクエストの署名が検証された場合は、その署名者がアグリゲートの署名者である。
@@ -525,7 +525,7 @@ CLIクライアントの`claim`コマンドが呼び出す（TODO-049の第1段�
 **レスポンス（202 Accepted）**
 
 ```json
-{ "transactionHash": "8F3A...E1", "signerPublicKey": "3B6A...27", "callsign": "JA1ABC", "state": "announced" }
+{ "transactionHash": "8F3A...E1", "signerPublicKey": "3B6A...27", "callsign": "QA1ABC", "state": "announced" }
 ```
 
 `announced`はアナウンスしたことだけを示す。確定すると、3.11節の一覧に現れる。
@@ -550,8 +550,8 @@ CLIクライアントの`lookup`コマンドと、`create --to-callsign`が呼�
 
 ```json
 {
-  "callsign": "JA1ABC",
-  "scopedMetadataKey": "803DE5775991287D",
+  "callsign": "QA1ABC",
+  "scopedMetadataKey": "8B4AA49E2E10D834",
   "claims": [ { "address": "98AD8BAA...(48桁の16進数)", "publicKey": "D04AB232...(64桁の16進数)", "value": "007B22...7D" } ],
   "truncated": false
 }
@@ -613,7 +613,7 @@ CLIクライアントの`attest cosign`が呼び出す（TODO-023。[設計検�
 
 **リクエストボディ**: `{ "signedAttestationPayload": { "payload": "<16進数の、連署を含む署名済みトランザクション>" } }`
 
-**レスポンス（202 Accepted）**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationPublicKey": "...", "callsign": "JA1ABC", "validUntil": "2027-11-14T23:59:59Z", "state": "announced" }`
+**レスポンス（202 Accepted）**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationPublicKey": "...", "callsign": "QA1ABC", "validUntil": "2027-11-14T23:59:59Z", "state": "announced" }`
 
 **エラー**: 検証を満たさない場合は`400`、`AUTH_MODE=required`で認証に失敗した場合は`401`、レート制限を超えた場合は`429`。
 
@@ -633,7 +633,7 @@ CLIクライアントの`attest revoke`が呼び出す（TODO-023。設計検討
 
 **リクエストボディ**: `{ "signedRevocationPayload": { "payload": "<16進数の署名済みトランザクション>" } }`
 
-**レスポンス（202 Accepted）**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationAddress": "<48桁の16進数>", "callsign": "JA1ABC", "state": "announced" }`
+**レスポンス（202 Accepted）**: `{ "transactionHash": "...", "attestorPublicKey": "...", "stationAddress": "<48桁の16進数>", "callsign": "QA1ABC", "state": "announced" }`
 
 **エラー**: 3.14節と同じ。
 
@@ -855,3 +855,4 @@ CLIの`lookup`と`attest check`と同じ処理を行う（3.2節・3.11節・3.1
 | 0.22.0 | 2026-12-07 | 3.6・3.7節: アカウントの数の上限（`503`）と`challengeId`の形式を追加し、再確認の冪等性をチャレンジの有効期限までとする。4章の`429`・`503`と公平な配分の一覧に`ACCOUNTS_PER_IP_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`・`ACCOUNT_REGISTRY_MAX_ACCOUNTS`を反映 |
 | 0.22.1 | 2026-12-08 | 4章の400系（Symbol REST由来）と502に、ノードのエラーの本文を返さず固定の文にすること、`401`・`407`を`502`にすること（ノードの`5xx`はそのまま）、応答の大きさの上限、JSONでない応答・リダイレクトの扱いを追記（TODO-090） |
 | 0.22.2 | 2026-12-13 | 6章（MCP、計画中）: 権限の確認の対象を、単独パッケージの symbol-crypto-wasm-node の代わりのパッケージ（.wasm を含まない）に合わせた（TODO-068の(6)） |
+| 0.22.3 | 2026-12-19 | 例のコールサインを、実在の局に割り当てられない形（ITUが局に割り当てないQの接頭字、QA1ABC等）に改め、メタデータのキーの例を算出し直した（TODO-097） |

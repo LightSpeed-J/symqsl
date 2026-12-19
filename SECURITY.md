@@ -10,7 +10,7 @@ If that option isn't visible (you need to be signed in to GitHub), please open a
 
 ## Supported versions
 
-Only the latest code on `main` (and, once the standalone CLI package is published to npm, its latest version) receives security fixes. The project is at version 0.x (see [CHANGELOG.md](CHANGELOG.md)); there are no maintained older release lines. Please say which version (`npx --no-install symqsl --version` (standalone package) or `npm run client -- --version` (checkout)) or commit you found the problem in.
+Only the latest code on `main` (and, once the standalone CLI package is published to npm, its latest version) receives security fixes. The project is at version 0.x (see [CHANGELOG.md](CHANGELOG.md)); there are no maintained older release lines. Please say which version (the command you run symqsl with, followed by `--version`, e.g. `npx symqsl@<the version you run> --version` (standalone package) or `npm run client -- --version` (checkout)) or commit you found the problem in.
 
 ## Telling a genuine release apart
 

@@ -40,7 +40,7 @@ describe('POST /callsigns/claims', () => {
       facade,
       keyPair: station.keyPair,
       network: 'testnet',
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
       feeMultiplier: 100n,
     });
     const response = await fetch(`${baseUrl}/callsigns/claims`, {
@@ -52,7 +52,7 @@ describe('POST /callsigns/claims', () => {
     await expect(response.json()).resolves.toEqual({
       transactionHash: built.hash,
       signerPublicKey: station.keyPair.publicKey.toString(),
-      callsign: 'JA1ABC',
+      callsign: 'QA1ABC',
       state: 'announced',
     });
     // The route relays the payload object re-serialized (requirePayloadObject), so compare it as JSON.
@@ -93,7 +93,7 @@ describe('POST /callsigns/claims', () => {
         facade,
         keyPair: station.keyPair,
         network: 'testnet',
-        callsign: 'JA1ABC',
+        callsign: 'QA1ABC',
         feeMultiplier: 100n,
       }).payloadJson,
     ) as unknown;
@@ -119,7 +119,7 @@ describe('POST /callsigns/claims', () => {
         facade,
         keyPair,
         network: 'testnet',
-        callsign: 'JA1ABC',
+        callsign: 'QA1ABC',
         feeMultiplier: 100n,
       });
       statuses.push(
@@ -145,21 +145,21 @@ describe('POST /callsigns/claims', () => {
 });
 
 describe('GET /callsigns/:callsign', () => {
-  const result = { callsign: 'JA1ABC', scopedMetadataKey: '803DE5775991287D', claims: [], truncated: false };
+  const result = { callsign: 'QA1ABC', scopedMetadataKey: '8B4AA49E2E10D834', claims: [], truncated: false };
 
   it('answers the lookup for a canonical callsign (any case)', async () => {
     const lookup = vi.fn(() => Promise.resolve(result));
     const baseUrl = await start({ lookupCallsign: lookup });
-    const response = await fetch(`${baseUrl}/callsigns/ja1abc`);
+    const response = await fetch(`${baseUrl}/callsigns/qa1abc`);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(result);
-    expect(lookup).toHaveBeenCalledWith('ja1abc');
+    expect(lookup).toHaveBeenCalledWith('qa1abc');
   });
 
   it('answers 400 for designators and malformed callsigns, without a lookup', async () => {
     const lookup = vi.fn(() => Promise.resolve(result));
     const baseUrl = await start({ lookupCallsign: lookup });
-    for (const callsign of ['JA1ABC%2FP', 'ABC', '%EF%BC%AA%EF%BC%A11ABC', '%C3%9FJA1']) {
+    for (const callsign of ['QA1ABC%2FP', 'ABC', '%EF%BC%AA%EF%BC%A11ABC', '%C3%9FJA1']) {
       expect((await fetch(`${baseUrl}/callsigns/${callsign}`)).status).toBe(400);
     }
     expect(lookup).not.toHaveBeenCalled();
@@ -168,7 +168,7 @@ describe('GET /callsigns/:callsign', () => {
   it('enforces the process-wide lookup budget with 429', async () => {
     const baseUrl = await start({ lookupCallsign: () => Promise.resolve(result), callsignLookupPerMinute: 2 });
     const statuses = [];
-    for (let i = 0; i < 3; i++) statuses.push((await fetch(`${baseUrl}/callsigns/JA1ABC`)).status);
+    for (let i = 0; i < 3; i++) statuses.push((await fetch(`${baseUrl}/callsigns/QA1ABC`)).status);
     expect(statuses).toEqual([200, 200, 429]);
   });
 });

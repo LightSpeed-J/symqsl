@@ -13,7 +13,7 @@ import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { decodeUtf8Input, parseAdifRecords, qslCardDataFromAdifRecord } from './adif.js';
-import { assertQsoDateTimeIsUtc } from './cardVerification.js';
+import { assertQsoDateTimeIsUtc, remoteServerVerdictNote } from './cardVerification.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
@@ -95,13 +95,55 @@ import { judgeClaims, listClaims } from './commands/lookup.js';
 import { readOutbox } from './commands/outbox.js';
 import { listApprovableCards } from './commands/pending.js';
 
+const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
 /**
- * The command prefix the CLI suggests in its hints: `npm run client --` from a repository checkout
- * (npm sets `npm_lifecycle_event`), otherwise `npx --no-install symqsl` for the standalone package.
- * `--no-install` matters: until a real version is published (TODO-052; the name is only reserved by a
- * code-free 0.0.0), a bare `npx symqsl` would fetch whatever is published under that name.
+ * The package.json one level above `client/` — the repository's in a checkout (`"private": true`), the
+ * npm package's once installed (the build keeps the versions equal): its version (`unknown` if it
+ * can't be read) and whether it is the standalone package (not `private`, so a checkout run any other
+ * way than `npm run client` still counts as a checkout; security-critic, TODO-097).
  */
-const CLI = process.env.npm_lifecycle_event === 'client' ? 'npm run client --' : 'npx --no-install symqsl';
+function readOwnManifest(): { version: string; standalone: boolean } {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return { version: 'unknown', standalone: false };
+    const version = 'version' in parsed ? parsed.version : undefined;
+    return {
+      version: typeof version === 'string' && VERSION_PATTERN.test(version) ? version : 'unknown',
+      standalone: !('private' in parsed) || parsed.private !== true,
+    };
+  } catch {
+    return { version: 'unknown', standalone: false };
+  }
+}
+
+const OWN_MANIFEST = readOwnManifest();
+
+/** The CLI's version, as `--version` prints it. */
+function cliVersion(): string {
+  return OWN_MANIFEST.version;
+}
+
+/**
+ * Whether the CLI runs from a repository checkout: the package.json it ships with is the repository's
+ * (`private`), or it was started with `npm run client` (npm sets `npm_lifecycle_event`).
+ */
+const FROM_CHECKOUT = !OWN_MANIFEST.standalone || process.env.npm_lifecycle_event === 'client';
+
+/**
+ * The standalone package as an exact spec (`symqsl@0.1.0`), or undefined in a checkout or when the
+ * version can't be read. An exact spec runs this same version whether it came from npm through npx's
+ * cache or from a `.tgz` installed in the current project (`npm help exec`), while a bare name only
+ * matches a local install and would make npx fetch whatever is newest (TODO-097).
+ */
+const PACKAGE_SPEC = FROM_CHECKOUT || OWN_MANIFEST.version === 'unknown' ? undefined : `symqsl@${OWN_MANIFEST.version}`;
+
+/**
+ * The command prefix the CLI suggests in its hints: `npm run client --` from a repository checkout,
+ * otherwise `npx symqsl@<this version>`; `npx --no-install symqsl` only if the version is unknown
+ * (never a bare `npx symqsl`, which runs whatever is newest on the registry under the name).
+ */
+const CLI = FROM_CHECKOUT ? 'npm run client --' : PACKAGE_SPEC ? `npx ${PACKAGE_SPEC}` : 'npx --no-install symqsl';
 
 /** Where every command goes unless `--server` or `SYMQSL_SERVER_URL` says otherwise. */
 const DEFAULT_SERVER_URL = 'http://localhost:3000';
@@ -679,6 +721,7 @@ function reportApprovalNotice(
     network,
     sentAt: new Date(),
     cli: CLI,
+    approverPackage: PACKAGE_SPEC,
     qso,
   });
   for (const line of lines) report(line);
@@ -1061,6 +1104,8 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   }
   if (strictProblem !== undefined) report(failedStrictWarning(strictProblem));
   for (const note of verifierNotes) report(note);
+  const remoteNote = card.state === 'approved' ? remoteServerVerdictNote(serverUrl) : undefined;
+  if (remoteNote !== undefined) report(remoteNote);
   if (format === 'json') {
     if (card.state !== 'awaiting_approval') {
       // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
@@ -1366,23 +1411,6 @@ function runAttestors(positional: string[], flags: Record<string, string>): void
       throw new Error(
         'attestors needs one of: list, add <public key> --name <name> [--cutoff-height <h>], remove <public key>',
       );
-  }
-}
-
-const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-
-/**
- * The CLI's version: the `version` of the package.json one level above `client/` — the repository's
- * in a checkout, the npm package's once installed (the build keeps the two equal). `unknown` if it
- * can't be read.
- */
-function cliVersion(): string {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-    const version = typeof parsed === 'object' && parsed !== null && 'version' in parsed ? parsed.version : undefined;
-    return typeof version === 'string' && VERSION_PATTERN.test(version) ? version : 'unknown';
-  } catch {
-    return 'unknown';
   }
 }
 
