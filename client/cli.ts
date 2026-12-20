@@ -13,7 +13,7 @@ import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { decodeUtf8Input, parseAdifRecords, qslCardDataFromAdifRecord } from './adif.js';
-import { assertQsoDateTimeIsUtc, remoteServerVerdictNote } from './cardVerification.js';
+import { assertQsoDateTimeIsUtc, checkServerUrl, remoteServerVerdictNote } from './cardVerification.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
@@ -208,6 +208,17 @@ function report(line: string): void {
 }
 
 /**
+ * The server a command talks to (`--server`, else `SYMQSL_SERVER_URL`, else the default), warning
+ * first when it is plain http to another machine, and refusing that on mainnet (TODO-089).
+ */
+function serverUrlFrom(flags: Record<string, string>, network: SymbolNetwork = selectNetwork(flags)): string {
+  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const warning = checkServerUrl(serverUrl, network);
+  if (warning !== undefined) report(warning);
+  return serverUrl;
+}
+
+/**
  * A field of leniently decoded on-chain data, for a message: strings quoted, anything else as JSON
  * (never `String()`, which can throw on an object with a non-function `toString`).
  */
@@ -339,7 +350,7 @@ async function resolveRecipientPublicKey(
 }
 
 async function runCreate(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const network = selectNetwork(flags);
   const qslData = loadQslData(flags);
   const limits = spendingLimitsFromFlags(flags);
@@ -524,7 +535,6 @@ function resubmitHint(error: unknown, submissionFile: string): Error {
 
 /** Re-sends a submission `create` saved, after a failed relay (TODO-036). Builds and signs nothing new. */
 async function runResubmit(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
   const submissionFile = positional[0];
   if (!submissionFile || positional.length !== 1) {
     throw new Error('resubmit requires exactly one <submission file> (as saved by create)');
@@ -535,6 +545,8 @@ async function runResubmit(positional: string[], flags: Record<string, string>):
   if (flags.network !== undefined && selectNetwork(flags) !== saved.network) {
     throw new Error(`${submissionFile} was signed for ${saved.network}, not ${flags.network}`);
   }
+  // Checked against the file's network: without --network, a mainnet file must not go over plain http.
+  const serverUrl = serverUrlFrom(flags, saved.network);
   assertServerNetwork(await getNetworkParams(serverUrl), saved.network);
   // Only for the HTTP request signature (AUTH_MODE=required); the transactions are already signed.
   const senderPrivateKey = await readPrivateKey(
@@ -656,7 +668,7 @@ function networkFlag(network: SymbolNetwork): string {
  * dropped from the list — `get` through another server can still check it.
  */
 async function runOutbox(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const network = selectNetwork(flags);
   const server = await checkServer(serverUrl, network);
   const { path, rows, settled } = await readOutbox(server);
@@ -728,7 +740,7 @@ function reportApprovalNotice(
 }
 
 async function runApprove(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const aggregateTransactionHash = positional[0];
   if (!aggregateTransactionHash || positional.length !== 1) {
     throw new Error('approve requires exactly one <aggregateTransactionHash> (note: --yes takes no value)');
@@ -817,7 +829,7 @@ async function confirm(prompt: string): Promise<boolean> {
  * them is reported as not approvable rather than shown as a card.
  */
 async function runPending(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const publicKeyHex = flags['public-key'];
   if (!publicKeyHex || !/^[0-9a-fA-F]{64}$/.test(publicKeyHex)) {
     throw new Error(
@@ -853,7 +865,7 @@ async function runPending(flags: Record<string, string>): Promise<void> {
  * it as unverified until third-party attestation exists.
  */
 async function runClaim(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   if (positional.length !== 1) {
     throw new Error('claim requires exactly one <callsign> (note: --yes takes no value)');
   }
@@ -989,7 +1001,7 @@ const CLAIM_WAIT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Lists the accounts claiming a callsign (a `/` designator is reduced to the base callsign first). */
 async function runLookup(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   if (positional.length !== 1) throw new Error('lookup requires exactly one <callsign>');
   const callsign = baseCallsign(positional[0]);
   if (callsign === undefined) {
@@ -1013,7 +1025,7 @@ async function runLookup(positional: string[], flags: Record<string, string>): P
 }
 
 async function runRegister(flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const privateKey = await readPrivateKey(flags['key-env'] ?? 'SENDER_PRIVATE_KEY', 'Account private key');
 
   const network = selectNetwork(flags);
@@ -1072,7 +1084,7 @@ function reportCallsignJudgment(judgment: CallsignJudgment): void {
 }
 
 async function runGet(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const aggregateTransactionHash = positional[0];
   if (!aggregateTransactionHash) {
     throw new Error('get requires <aggregateTransactionHash>');
@@ -1180,7 +1192,7 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
  * - `attest check <callsign>`: judges each account claiming the callsign against the trusted attestors.
  */
 async function runAttest(positional: string[], flags: Record<string, string>): Promise<void> {
-  const serverUrl = flags.server ?? process.env.SYMQSL_SERVER_URL ?? DEFAULT_SERVER_URL;
+  const serverUrl = serverUrlFrom(flags);
   const network = selectNetwork(flags);
   const facade = getFacade(network);
   const [action, ...rest] = positional;

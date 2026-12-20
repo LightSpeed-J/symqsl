@@ -661,3 +661,44 @@ describe('attest check', () => {
     expect({ rejected, none, badBase }).toMatchSnapshot();
   });
 });
+
+// --- the server address (TODO-089) ---------------------------------------------------------------
+// Refused before any request, so these reach no network (a warning-only case would: see the unit
+// tests of checkServerUrl and plainHttpServerWarning in cardVerification.test.ts).
+
+describe('the server address (TODO-089)', () => {
+  it('refuses plain http to another machine on mainnet', async () => {
+    const run = await runCli(['lookup', 'QA1ABC', '--network', 'mainnet', '--server', 'http://symqsl.invalid:1']);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain('On mainnet, symqsl does not talk to a server on another machine over plain http');
+  });
+
+  it('refuses it for resubmit of a mainnet file, though --network is not given', async () => {
+    const file = join(tmp, 'symqsl-submission-mainnet.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        format: 'symqsl-submission-v1',
+        network: 'mainnet',
+        approvalDeadlineUtc: '2026-10-27T00:00:00.000Z',
+        submission: {
+          signedHashLockPayload: '{"payload":"AA"}',
+          signedAggregatePayload: '{"payload":"BB"}',
+          aggregateTransactionHash: 'B'.repeat(64),
+          hashLockTransactionHash: 'A'.repeat(64),
+        },
+      }),
+    );
+    const run = await runCli(['resubmit', file, '--server', 'http://symqsl.invalid:1']);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain('On mainnet, symqsl does not talk to a server on another machine over plain http');
+  });
+
+  it('refuses an address that is not http(s) with a host', async () => {
+    for (const server of ['http:', 'ftp://symqsl.invalid']) {
+      const run = await runCli(['lookup', 'QA1ABC', '--server', server]);
+      expect(run.code).toBe(1);
+      expect(run.stderr).toMatch(/The server address ".*" (is not a URL|must be http\(s\):\/\/<host>\[:port\])/);
+    }
+  });
+});

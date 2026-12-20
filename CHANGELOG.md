@@ -8,8 +8,13 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
+### Added
+
+- **CLI:** every command that talks to a server warns when `--server` (or `SYMQSL_SERVER_URL`) is plain `http://` to a host other than this machine, since anyone on the network path could read and change the server's answers. Use `https://` for a server on another machine. On mainnet such a server is refused. A server address that is not `http(s)://<host>` is refused, and the CLI no longer follows redirects from the server.
+
 ### Changed
 
+- **Server:** the hash lock amount a submission must lock is converted from `HASH_LOCK_AMOUNT_XYM`'s decimal digits exactly, not with floating point (which could be off by 1 micro-XYM for very large values with 6 decimal places), and a value that `GET /network/params` cannot send exactly as a JSON number now stops the server at startup.
 - **Docker image:** it now sets `AUTH_MODE=required`, since it listens on every interface; it does not start without `PUBLIC_AUTHORITY` (e.g. `-e PUBLIC_AUTHORITY=localhost:3000` when only the host machine uses it). To try it without signatures, pass `-e AUTH_MODE=observation` explicitly. An `AUTH_MODE` line in an env file passed with `--env-file` still overrides it, so `.env.example` no longer sets one: if your `.env` was made from an earlier `.env.example`, remove its `AUTH_MODE=observation` line. The server's own default stays `observation`.
 - **Server:** an empty `AUTH_MODE` (e.g. `-e AUTH_MODE=`) now stops the server at startup instead of meaning `observation`.
 

@@ -68,6 +68,9 @@ export async function apiRequest<T>(
   try {
     response = await fetch(`${baseUrl}${path}`, {
       ...init,
+      // A redirect could move the requests (POST bodies included) to another origin, e.g. plain http,
+      // past the checks on the server address (TODO-089): a symqsl server never redirects its API.
+      redirect: 'error',
       signal,
       headers: { 'Content-Type': 'application/json', ...init?.headers },
     });
@@ -75,6 +78,13 @@ export async function apiRequest<T>(
   } catch (error) {
     if (timeout.aborted) {
       throw new Error(`${what}: no answer from the server within ${timeoutMs / 1000}s`, { cause: error });
+    }
+    // undici's wording for a refused redirect (`redirect: 'error'` above): say what happened and what to do.
+    if (error instanceof Error && error.cause instanceof Error && error.cause.message === 'unexpected redirect') {
+      throw new Error(
+        `${what}: the server answered with a redirect, which symqsl does not follow; give the server's own https:// address (from its operator, not from the redirect) as --server`,
+        { cause: error },
+      );
     }
     throw error;
   }

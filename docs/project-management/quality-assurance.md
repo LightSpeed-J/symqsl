@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.63.0 |
+| バージョン | 0.64.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -176,6 +176,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-20 | Post-release wording for 0.1.0 (TODO-052 (6)): READMEs, SECURITY.md, issue-triager, tech guide 2.4, user guide 6.2, architecture, charter, packaging/cli/README.md | 2 | Pass (T1) | High 1 -> fixed (issue-triager reply allowlist) | Low: --no-install may still look the version up / use the npx cache (wording kept) |
 | 2026-12-20 | TODO-093: Docker image AUTH_MODE=required, empty AUTH_MODE refused (Dockerfile, .env.example, src/envParsers.ts, src/config.ts, docs) | 2 | Pass (T1) | none | Low: JSDoc example of an unset variable applies to Compose, not docker run --env-file; duplicated union type; test name broader than checks (kept: no round 3 for Lows in src/) |
 | 2026-12-20 | TODO-086: no network in npm test (test/noNetwork.ts, vitest configs, mocks in 3 tests), test:live and weekly live-testnet.yml, docs | 2 | Pass (T1) | none | Low: attempts at module load or in beforeAll are reported against the first test (doc says so) |
+| 2026-12-20 | TODO-089（平文httpの警告・メインネットでの拒否・不正なアドレスとリダイレクトの拒否）、TODO-091（HASH_LOCK_AMOUNT_XYMの厳密なマイクロXYM換算）の未コミット差分 | 3 | T1（合格） | R2 High 1件（mainnetファイルのresubmitが警告のみ）→修正 | Low 1件（READMEのリダイレクト）→対応済み |
 
 ## 9. 変更履歴
 
@@ -245,3 +246,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.61.0 | 2026-12-20 | Published-state wording; .tgz route uses npx --no-install symqsl@<version>; TODO-066 note for the MCP example |
 | 0.62.0 | 2026-12-20 | Decision logged in charter; architecture history row fixed |
 | 0.63.0 | 2026-12-20 | Guard also asserts in afterAll; live config includes **/*.live.test.ts; testnet-reset note |
+| 0.64.0 | 2026-12-20 | 利用者ガイド§5追記、CLI単位のテスト追加、リダイレクトの説明を追加 |

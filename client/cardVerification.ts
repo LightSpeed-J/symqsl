@@ -135,6 +135,54 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
+ * Refuses a server URL that is not http(s) with a host (a typo such as `http:` or `http://` must not
+ * turn into a request to some other name), and plain http to another machine on mainnet, where an
+ * attacker on the path could take the signed hash lock and drop the card, forfeiting real XYM
+ * (security-critic, TODO-089). Otherwise returns {@link plainHttpServerWarning}'s warning, if any.
+ */
+export function checkServerUrl(serverUrl: string, network: 'testnet' | 'mainnet'): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(serverUrl);
+  } catch {
+    throw new Error(`The server address ${quoted(serverUrl)} is not a URL; give it as https://<host>[:port]`);
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') {
+    throw new Error(`The server address ${quoted(serverUrl)} must be http(s)://<host>[:port]`);
+  }
+  const warning = plainHttpServerWarning(serverUrl);
+  if (warning !== undefined && network === 'mainnet') {
+    throw new Error(
+      `On mainnet, symqsl does not talk to a server on another machine over plain http (${quoted(url.origin)}): ` +
+        'use its https:// address, or a server on this machine.',
+    );
+  }
+  return warning;
+}
+
+/**
+ * The warning every server-using command prints when `--server` (or `SYMQSL_SERVER_URL`) is plain
+ * `http://` to a host not on this machine (TODO-089): anyone on the network path can read and change
+ * the answers. Signed requests stay safe to send (a changed one fails its signature), and `approve`
+ * rebuilds the card itself, but what the server reports (pending cards, callsign claims, `get`'s
+ * verdict, the network's fees) is only as good as the path. Undefined for https, a loopback host, or
+ * an unparsable URL ({@link checkServerUrl} refuses that).
+ */
+export function plainHttpServerWarning(serverUrl: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(serverUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:' || isLoopbackHost(url.hostname)) return undefined;
+  return (
+    `WARNING: the server ${quoted(url.origin)} is reached over plain http and is not on this machine: anyone on ` +
+    'the network path can read and change what it answers. Use an https:// address for a server on another machine.'
+  );
+}
+
+/**
  * The note `get` adds for an approved card read through a server not on this machine (TODO-072 (3)):
  * until `get` checks the confirmed transaction's signatures itself (TODO-072 (1)(2)), the verdict is
  * only that server's report. Undefined for a loopback server; an unparsable URL counts as remote.

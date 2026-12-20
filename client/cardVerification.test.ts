@@ -4,6 +4,8 @@ import type { QslCardData } from '../src/qsl/types.js';
 import {
   assertQsoDateTimeIsUtc,
   cardVerificationNotes,
+  checkServerUrl,
+  plainHttpServerWarning,
   remoteServerVerdictNote,
   strictCardData,
   utcInstantMs,
@@ -119,6 +121,70 @@ describe('assertQsoDateTimeIsUtc (create refuses before signing, QA 2026-11-27)'
       expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc }, QSO)).toEqual([
         expect.stringContaining('not a UTC date and time'),
       ]);
+    }
+  });
+});
+
+describe('checkServerUrl (TODO-089)', () => {
+  it('passes the warning through on testnet and refuses it on mainnet', () => {
+    expect(checkServerUrl('http://symqsl.example.org', 'testnet')).toMatch(/^WARNING: /);
+    expect(() => checkServerUrl('http://symqsl.example.org', 'mainnet')).toThrow(
+      'On mainnet, symqsl does not talk to a server on another machine over plain http',
+    );
+  });
+
+  it('accepts https and this machine on either network', () => {
+    for (const network of ['testnet', 'mainnet'] as const) {
+      expect(checkServerUrl('https://symqsl.example.org', network)).toBeUndefined();
+      expect(checkServerUrl('http://localhost:3000', network)).toBeUndefined();
+    }
+  });
+
+  it('refuses an address that is not http(s) with a host', () => {
+    for (const bad of ['http:', 'http://', 'localhost:3000', 'ftp://symqsl.example.org', 'file:///tmp/x', '']) {
+      expect(() => checkServerUrl(bad, 'testnet')).toThrow(/The server address/);
+    }
+  });
+});
+
+describe('plainHttpServerWarning (TODO-089)', () => {
+  it('warns for plain http to a host not on this machine', () => {
+    for (const url of [
+      'http://symqsl.example.org',
+      'http://192.168.1.10:3000',
+      'http://[2001:db8::1]:3000/',
+      'HTTP://Example.org',
+    ]) {
+      expect(plainHttpServerWarning(url)).toMatch(
+        /^WARNING: the server ".+" is reached over plain http and is not on this machine/,
+      );
+    }
+  });
+
+  it('names only the origin, escaped', () => {
+    expect(plainHttpServerWarning('http://user:secret@symqsl.example.org:8080/path?q=1')).toContain(
+      '"http://symqsl.example.org:8080"',
+    );
+    expect(plainHttpServerWarning('http://user:secret@symqsl.example.org/')).not.toContain('secret');
+  });
+
+  it('says nothing for https, this machine, or an unparsable URL', () => {
+    for (const url of [
+      'https://symqsl.example.org',
+      'http://localhost:3000',
+      'http://LOCALHOST.:3000',
+      'http://127.0.0.1:3000',
+      'http://127.8.9.10',
+      'http://[::1]:3000',
+      'not a url',
+    ]) {
+      expect(plainHttpServerWarning(url)).toBeUndefined();
+    }
+  });
+
+  it('treats look-alikes of this machine as other machines', () => {
+    for (const url of ['http://127.0.0.1.example.org', 'http://localhost.example.org', 'http://app.localhost']) {
+      expect(plainHttpServerWarning(url)).toBeDefined();
     }
   });
 });

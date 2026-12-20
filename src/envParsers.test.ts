@@ -8,6 +8,7 @@ import {
   parsePort,
   parsePositiveBlocks,
   parsePositiveInteger,
+  parseMicroXymAmount,
   parsePublicAuthority,
   parseXymAmount,
 } from './envParsers.js';
@@ -46,6 +47,29 @@ describe('environment setting parsers (TODO-035 (2))', () => {
   it('accepts exactly true or false', () => {
     expect(parseBoolean('W', 'TRUE')).toBe(true);
     expect(() => parseBoolean('W', 'no')).toThrow('"true" or "false"');
+  });
+});
+
+describe('HASH_LOCK_AMOUNT_XYM in micro-XYM (TODO-091)', () => {
+  it('converts from the decimal digits, without float rounding', () => {
+    expect(parseMicroXymAmount('X', '10')).toBe(10_000_000n);
+    expect(parseMicroXymAmount('X', '0.000001')).toBe(1n);
+    expect(parseMicroXymAmount('X', '10.000001')).toBe(10_000_001n);
+    expect(parseMicroXymAmount('X', '1234567890.123456')).toBe(1_234_567_890_123_456n);
+    expect(parseMicroXymAmount('X', '9000000000')).toBe(9_000_000_000_000_000n);
+    // The old Math.round(Number(raw) * 1e6) gave 4367119827080278 here, 1 micro-XYM too much.
+    expect(parseMicroXymAmount('X', '4367119827.080277')).toBe(4_367_119_827_080_277n);
+  });
+
+  it('refuses a value the JSON number in GET /network/params cannot carry exactly', () => {
+    // A double holds it as 8999999999.999998, which clients would lock instead.
+    expect(() => parseMicroXymAmount('X', '8999999999.999999')).toThrow('X cannot be sent exactly as a JSON number');
+  });
+
+  it('keeps the rules of parseXymAmount', () => {
+    for (const bad of ['0', '-1', '1.0000001', '1e3', '0x10', '', ' 1', '9000000000.000001']) {
+      expect(() => parseMicroXymAmount('X', bad)).toThrow('X must be a positive XYM amount');
+    }
   });
 });
 

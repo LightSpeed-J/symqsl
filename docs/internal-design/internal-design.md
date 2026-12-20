@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.36.0 |
+| バージョン | 0.36.1 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -71,7 +71,7 @@ client/
   attestationBuilder.ts   第三者による証明・取り消しの組み立てと署名（TODO-023。§6.10）
   attestationVerify.ts    証明の唯一の形（createAttestationAggregate）と、確定した証明・取り消しの検証。署名を行わない（TODO-066。§6.10）
   attestationJudgment.ts  証明済みかの判断（純粋関数。§6.10）
-  cardVerification.ts     getが承認済みのカードに行う、検証する側のための確認（純粋関数。TODO-064）。`--server`がループバック以外のときの、判断がサーバーの報告に依存する旨の注意（`remoteServerVerdictNote`、TODO-072の(3)）
+  cardVerification.ts     getが承認済みのカードに行う、検証する側のための確認（純粋関数。TODO-064）。`--server`がループバック以外のときの、判断がサーバーの報告に依存する旨の注意（`remoteServerVerdictNote`、TODO-072の(3)）。`--server`がループバック以外への平文の`http://`のときに、サーバーと通信するすべてのコマンドが最初に表示する警告（`plainHttpServerWarning`。`cli.ts`の`serverUrlFrom`が`checkServerUrl`を通して表示する。`checkServerUrl`は、`http(s)://<ホスト>`の形でないアドレスと、メインネットでの手元以外への平文の`http://`を拒否する。`apiClient.ts`はリダイレクトに従わない〔`redirect: 'error'`〕。TODO-089）
   attestationCheck.ts     証明と取り消しの照会と判断
   trustedAttestors.ts     信用する証明者の手元の記録
   calendar.ts             確かめる日時の予定のファイル（.ics）の作成（純粋関数。TODO-060 (4)）
@@ -495,3 +495,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.35.0 | 2026-12-19 | §6.9: CLIの案内を版を明示した`npx symqsl@<版>`にすること、単独パッケージの発行局の依頼文の手順を追記。モジュール一覧: getの手元以外のサーバーについての注意（TODO-097、TODO-072の(3)） |
 | 0.35.1 | 2026-12-20 | §7.6: Dockerのイメージの既定が`required`であることと、空の`AUTH_MODE`を`authModeFromEnv`が拒むことを追記（TODO-093） |
 | 0.36.0 | 2026-12-20 | §9: `npm test`は外部と通信しないこと（`test/noNetwork.ts`）、REST・networkInfoのモック、実際のテストネットの確認を`npm run test:live`と週1回のワークフローに分けたこと（TODO-086） |
+| 0.36.1 | 2026-12-20 | モジュール一覧: 平文のhttpで手元以外のサーバーに接続するときの警告（`plainHttpServerWarning`）、`checkServerUrl`による不正なアドレスとメインネットでの拒否、`apiClient.ts`がリダイレクトに従わないこと（TODO-089） |

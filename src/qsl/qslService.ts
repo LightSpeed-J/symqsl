@@ -196,7 +196,7 @@ export async function currentSubmissionContext(input: CreateQslCardInput): Promi
     maxMessageSize,
     network,
     hashLockConfirmed: lockStatus?.group === 'confirmed',
-    hashLockAmountMicroXym: BigInt(Math.round(config.hashLockAmountXym * 1_000_000)),
+    hashLockAmountMicroXym: config.hashLockAmountMicroXym,
     hashLockDurationBlocks: config.hashLockDurationBlocks,
   };
 }

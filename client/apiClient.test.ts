@@ -21,6 +21,19 @@ function serve(handler: Parameters<typeof createServer>[1]): Promise<string> {
 }
 
 describe('apiRequest', () => {
+  it('does not follow a redirect, and says to give the address it points to (TODO-089)', async () => {
+    let followed = false;
+    const baseUrl = await serve((req, res) => {
+      if (req.url === '/moved') followed = true;
+      res.writeHead(301, { location: '/moved' });
+      res.end();
+    });
+    await expect(apiRequest(baseUrl, '/x')).rejects.toThrow(
+      'the server answered with a redirect, which symqsl does not follow',
+    );
+    expect(followed).toBe(false);
+  });
+
   it('returns the parsed JSON body', async () => {
     const baseUrl = await serve((_req, res) => res.end('{"ok":true}'));
     await expect(apiRequest(baseUrl, '/x')).resolves.toEqual({ ok: true });

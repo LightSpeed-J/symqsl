@@ -38,6 +38,31 @@ export function parseXymAmount(name: string, raw: string): number {
   return Number(raw);
 }
 
+/** A decimal with at most 6 decimal places, in micro-XYM; undefined for any other form. */
+function decimalToMicroXym(text: string): bigint | undefined {
+  const match = /^(\d+)(?:\.(\d{1,6}))?$/.exec(text);
+  if (match === null) return undefined;
+  return BigInt(match[1]) * 1_000_000n + BigInt((match[2] ?? '').padEnd(6, '0'));
+}
+
+/**
+ * The same setting as {@link parseXymAmount}, exactly in micro-XYM, from its decimal digits rather than
+ * float arithmetic (TODO-091). `GET /network/params` sends the amount as a JSON number, which the CLI
+ * reads back through its decimal form, so a value that a double cannot carry exactly (e.g.
+ * "8999999999.999999", sent as 8999999999.999998) is refused at startup: otherwise every client would
+ * lock a different amount from the one this server checks for, and every card would be refused.
+ */
+export function parseMicroXymAmount(name: string, raw: string): bigint {
+  parseXymAmount(name, raw);
+  const micro = decimalToMicroXym(raw);
+  if (micro === undefined || decimalToMicroXym(String(Number(raw))) !== micro) {
+    throw new Error(
+      `${name} cannot be sent exactly as a JSON number in GET /network/params (got "${raw}"); use fewer significant digits`,
+    );
+  }
+  return micro;
+}
+
 /** A positive whole number of blocks, as a bigint (TODO-035 (2)). */
 export function parsePositiveBlocks(name: string, raw: string): bigint {
   if (!/^\d+$/.test(raw) || BigInt(raw) < 1n) {

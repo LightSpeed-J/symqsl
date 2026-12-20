@@ -6,6 +6,7 @@ import {
   parseBoolean,
   parsePositiveBlocks,
   parsePort,
+  parseMicroXymAmount,
   parsePositiveInteger,
   parsePublicAuthority,
   parseXymAmount,
@@ -37,7 +38,10 @@ export const config = {
   // (TODO-029). Unset, the request's Host header is used; set it behind a proxy that rewrites Host.
   publicAuthority: parsePublicAuthority(envOr('PUBLIC_AUTHORITY', undefined)),
   symbolNodeUrl: envOr('SYMBOL_NODE_URL', 'https://sym-test-01.opening-line.jp:3001'),
+  // As advertised in GET /network/params (a JSON number), and exactly, for checking a submission's lock
+  // (TODO-091; the startup check makes the two agree).
   hashLockAmountXym: xymAmountEnv('HASH_LOCK_AMOUNT_XYM', '10'),
+  hashLockAmountMicroXym: parseMicroXymAmount('HASH_LOCK_AMOUNT_XYM', envOr('HASH_LOCK_AMOUNT_XYM', '10')),
   hashLockDurationBlocks: positiveBlocksEnv('HASH_LOCK_DURATION_BLOCKS', '5760'),
   // Server-client HTTP request signature authentication (RFC 9421 subset, TODO-028). "observation"
   // (the safe default) verifies a signature if present but only logs on failure; "required" rejects
