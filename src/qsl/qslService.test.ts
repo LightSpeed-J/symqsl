@@ -6,6 +6,11 @@ vi.mock('../symbol/restClient.js', async (importOriginal) => ({
   getTransactionStatus: vi.fn(),
   getConfirmedTransaction: vi.fn(),
 }));
+// getQslCard also asks the node which network it is on (TODO-086: tests never reach the node).
+vi.mock('../symbol/networkInfo.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../symbol/networkInfo.js')>()),
+  getNetworkIdentifier: () => Promise.resolve('testnet'),
+}));
 
 const { getTransactionStatus, getConfirmedTransaction } = await import('../symbol/restClient.js');
 const { createApp } = await import('../app.js');

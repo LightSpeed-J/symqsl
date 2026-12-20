@@ -1,10 +1,19 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getFacade } from '../../client/facade.js';
 import { buildSignedHeaders } from '../../client/httpSignature.js';
 import { accountFromPrivateKey } from '../../client/transactionBuilder.js';
 import { createApp, type CreateAppOverrides } from '../app.js';
+
+// A claim that passes the signature check is checked against the network's values before its
+// (junk) payload is refused; give them here so no test reaches the node (TODO-086).
+vi.mock('../symbol/networkInfo.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../symbol/networkInfo.js')>()),
+  getNetworkIdentifier: () => Promise.resolve('testnet'),
+  getGenerationHashSeed: () =>
+    Promise.resolve(Buffer.from('49D6E1CE276A85B70EAFE52349AACCA389302E7A9754BCF1221E79494FC665A4', 'hex')),
+}));
 
 // How the server picks the @authority it checks signatures against (TODO-029), end to end over
 // HTTP with real client-signed headers, in AUTH_MODE=required.

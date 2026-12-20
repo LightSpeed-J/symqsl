@@ -13,6 +13,7 @@
     "typecheck:client": "tsc --noEmit -p client/tsconfig.json",
     "client": "tsx client/cli.ts",
     "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

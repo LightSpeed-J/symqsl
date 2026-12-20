@@ -29,7 +29,8 @@ The default configuration connects to the SYMBOL **testnet**. Test XYM can be ob
 - `npm start` — run the built server
 - `npm run typecheck` — type-check the server (`src/`) only
 - `npm run typecheck:client` — type-check the CLI client (`client/`) only
-- `npm test` — run the unit tests with vitest (narrow to one file with `npm test -- <file>`)
+- `npm test` — run the unit tests with vitest (narrow to one file with `npm test -- <file>`); they never reach the network
+- `npm run test:live` — check that the live SYMBOL testnet node still answers as the server expects (also run weekly by CI, never as a gate)
 - `npm run lint` / `npm run lint:fix` — code-quality checks with ESLint (including type-aware rules)
 - `npm run format` / `npm run format:check` — formatting with Prettier (source code only, not documentation)
 - `npm run verify` — runs typecheck, lint, format:check, check:versioning, test and build in turn, printing only failures

@@ -24,7 +24,8 @@ npm run typecheck         # tsc --noEmit (server, src/)
 npm run typecheck:client  # tsc --noEmit -p client/tsconfig.json (CLI client, client/)
 npm run client -- <args>  # run the CLI client (tsx client/cli.ts) — see `client/cli.ts` usage output
 npm run build:cli         # standalone CLI package -> dist-cli/symqsl-<version>.tgz (packaging/cli/, scripts/build-cli-package.mjs)
-npm test                  # vitest run
+npm test                  # vitest run (no network: test/noNetwork.ts fails any request off this machine, TODO-086)
+npm run test:live         # *.live.test.ts against the live testnet node (weekly in live-testnet.yml, never a gate)
 npx vitest run src/qsl/message.test.ts   # run a single test file
 npm run lint              # eslint . (type-aware; see docs/internal-design/internal-design.md §11)
 npm run lint:fix          # eslint . --fix

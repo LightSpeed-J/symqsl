@@ -1,0 +1,30 @@
+name: Live testnet check
+
+# TODO-086: `npm test` never reaches the network (test/noNetwork.ts); this checks on purpose that the
+# public SYMBOL testnet node still answers in the shapes the server parses (src/**/*.live.test.ts).
+# Weekly and by hand only: a failure means the node or its API changed (or the node is down), so it
+# never gates a push or a pull request.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+# Read-only token: the job only reads the repository and the public testnet node.
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      # No dependency needs an install script (none has hasInstallScript in package-lock.json).
+      - run: npm ci --ignore-scripts
+      - run: npm run test:live

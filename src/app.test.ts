@@ -2,7 +2,7 @@ import { gzipSync } from 'node:zlib';
 import { createPublicKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAppOverrides } from './app.js';
 import { createApp } from './app.js';
 import { computeContentDigestHeader } from './http/contentDigest.js';
@@ -13,6 +13,13 @@ import {
   buildHashLockTransaction,
   buildQslAggregateBonded,
 } from '../client/transactionBuilder.js';
+
+// GET /qsl/:hash asks the node for the transaction's status; answer "still pending" here so no
+// test reaches the node (TODO-086).
+vi.mock('./symbol/restClient.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./symbol/restClient.js')>()),
+  getTransactionStatus: () => Promise.resolve({ group: 'partial' }),
+}));
 
 /** The authority the test servers answer to and the test signatures name (TODO-029). */
 const TEST_AUTHORITY = 'symqsl.test';
@@ -266,7 +273,8 @@ describe('createApp request signature authentication (TODO-028)', () => {
 
     const res = await fetch(`${started.baseUrl}/qsl/${'a'.repeat(64)}`);
 
-    expect(res.status).not.toBe(401);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: 'awaiting_approval' });
   });
 });
 

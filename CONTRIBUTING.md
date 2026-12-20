@@ -34,7 +34,7 @@ This connects to SYMBOL **testnet** by default — see `README.md` for details, 
 
 ## Checks
 
-The maintainer runs the same checks CI (`.github/workflows/ci.yml`) runs before every change; run them in a fork too. `npm test` does not read your local `.env`, but variables exported in your shell (e.g. `AUTH_MODE=required`) still apply, so run it without them.
+The maintainer runs the same checks CI (`.github/workflows/ci.yml`) runs before every change; run them in a fork too. `npm test` makes no network requests (a test that tries to reach anything but this machine fails; checks against the live testnet are `npm run test:live`, which CI runs weekly and which is not one of these checks). It does not read your local `.env`, but variables exported in your shell (e.g. `AUTH_MODE=required`) still apply, so run it without them.
 
 ```bash
 npm run typecheck

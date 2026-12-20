@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.55.0 |
+| バージョン | 0.56.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -155,6 +155,7 @@
 | 2026-12-20 | CI/release smoke test after TODO-097 hint change (ci.yml, release-cli.yml) | 1 | Pass (T1) | none | none |
 | 2026-12-20 | Post-release wording for 0.1.0 (TODO-052 (6)): READMEs, SECURITY.md, issue-triager, tech guide 2.4, user guide 6.2, packaging/cli/README.md | 2 | Pass (T1) | none | Low: literal <version> placeholder read as redirection if pasted unchanged (same as SECURITY.md, kept) |
 | 2026-12-20 | TODO-093: Docker image AUTH_MODE=required, empty AUTH_MODE refused (Dockerfile, .env.example, src/envParsers.ts, src/config.ts, docs) | 2 | Pass (T1) | none | Low: an old .env with AUTH_MODE=observation still downgrades the image (documented migration step; refusing observation with HOST=0.0.0.0 was not chosen) |
+| 2026-12-20 | TODO-086: new scheduled workflow live-testnet.yml, network guard for npm test, live tests | 1 | Pass (T1) | none | Low: test:live uses an exported SYMBOL_NODE_URL locally (read-only public GETs) |
 
 ## 9. 変更履歴
 
@@ -215,3 +216,4 @@
 | 0.53.0 | 2026-12-20 | VERSION only expanded in double quotes with grep -F; publish job unchanged; comment reworded per Low |
 | 0.54.0 | 2026-12-20 | Triager version command kept as a literal placeholder; .tgz route fails instead of downloading; user guide names the exact package name |
 | 0.55.0 | 2026-12-20 | Empty AUTH_MODE refused; migration note and 401 hint in tech guide 2.2 |
+| 0.56.0 | 2026-12-20 | npm ci --ignore-scripts in the live workflow; guard documented as not a security boundary |
