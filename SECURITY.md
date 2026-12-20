@@ -10,11 +10,11 @@ If that option isn't visible (you need to be signed in to GitHub), please open a
 
 ## Supported versions
 
-Only the latest code on `main` (and, once the standalone CLI package is published to npm, its latest version) receives security fixes. The project is at version 0.x (see [CHANGELOG.md](CHANGELOG.md)); there are no maintained older release lines. Please say which version (the command you run symqsl with, followed by `--version`, e.g. `npx symqsl@<the version you run> --version` (standalone package) or `npm run client -- --version` (checkout)) or commit you found the problem in.
+Only the latest code on `main` (and the latest version of the standalone CLI package on npm) receives security fixes. The project is at version 0.x (see [CHANGELOG.md](CHANGELOG.md)); there are no maintained older release lines. Please say which version (the command you run symqsl with, followed by `--version`, e.g. `npx symqsl@<the version you run> --version` (standalone package) or `npm run client -- --version` (checkout)) or commit you found the problem in.
 
 ## Telling a genuine release apart
 
-Once the standalone CLI package is published to npm, every runnable version of it is published by this repository's
+Every runnable version of the standalone CLI package on npm (from 0.1.0) is published by this repository's
 release workflow from a `cli-v<version>` tag, with npm provenance. (The only versions without provenance are the
 code-free placeholders `0.0.0` and `0.0.0-stage`, left from reserving the name; they contain no program.) Before the
 first run of a version, and especially before typing a mainnet key into it, check it on npmjs.com. Type the addresses

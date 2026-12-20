@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.29.0 |
-| 最終更新日 | 2026-12-19 |
+| バージョン | 0.29.1 |
+| 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -115,9 +115,9 @@ npm run build:cli     # dist-cli/package/ を作り、dist-cli/symqsl-<版>.tgz 
 7. CLIが読み込まないブラウザ用のビルド（`symbol-sdk`の`dist/`、`bitcore-lib`の`bitcore-lib.js`）を、同梱する複製から取り除く。`symbol-sdk`の`dist/`には、ソースマップによると103のパッケージ（そのうち51は同梱物に無いもの）と、ライセンスの無いwasmのクレートのブラウザ版が埋め込まれていて、そのまま同梱するとそれらも再配布することになるためである。取り除くパスと理由は一覧の`removed`に書き、`THIRD_PARTY_NOTICES.md`にも記載する（同梱する複製は、そのためnpmの配布物とは異なる）。取り除く前に、4の`npm ci`が、各パッケージのtarballを、3で照合した`integrity`と突き合わせる（取り除く前のnpmの配布物そのものを確かめる）。
 8. ライセンスの記載も文面も無い`symbol-crypto-wasm-node`（リスクR5）は再配布せず、本プロジェクトが書いた代わりのパッケージ（`packaging/cli/stub/symbol-crypto-wasm-node/`、symqslのMITライセンス）を同じ名前と版（0.1.1）で同梱する（TODO-068の(6)、決定ログ2026-12-01・2026-12-13）。`symbol-sdk`はこれを静的に読み込むが、呼ぶのはWebAssembly版のEd25519を使うときだけで、CLIは`SYMBOL_SDK_NO_WASM`を設定してJavaScriptの実装を使うため呼ばない（TODO-080）。代わりのパッケージは、`symbol-sdk`が読み込む名前だけを持ち、関数はどれも呼ばれると例外を投げる（誤って使われても、別の実装で黙って署名することはない）。一覧ではこの項目に`replacedBy`（代わりのパッケージの場所と理由）を書き、`THIRD_PARTY_NOTICES.md`にも記載する。ビルドは、代わりのパッケージの名前と版が一覧と同じであることを確かめて置き換え、`LICENSE`を加え、`npm-shrinkwrap.json`の項目から、上流のtarballを指す`resolved`と`integrity`を消す。`client/wasmStub.test.ts`が、代わりのパッケージの名前が`symbol-sdk`の読み込む名前とちょうど一致すること、版がロックファイルの版と同じこと、`HashMode`の値が上流と同じこと、関数が例外を投げることを確かめる。リポジトリを複製して使うCLI（`npm run client --`）とテストは、上流のパッケージをそのまま使う。
 
-CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`・`--offline`・空のキャッシュでインストールし（レジストリから何も取得しなくてもインストールできることの確認）、`symqsl`コマンドが起動することと、`symqsl --version`の表示が`packaging/cli/package.json`の版と一致することを確かめる。
+CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`・`--offline`・空のキャッシュでインストールし（レジストリから何も取得しなくてもインストールできることの確認）、`symqsl`コマンドが起動し、使い方の案内がその版を明示した`npx symqsl@<版>`の形であることと、`symqsl --version`の表示が`packaging/cli/package.json`の版と一致することを確かめる。
 
-**公開の手順**（メンテナーの作業。利用者が使う版は現時点では未公開。名前の確保〔手順1〕は2026-11-14に実施済み）:
+**公開の手順**（メンテナーの作業。名前の確保〔手順1〕は2026-11-14に、利用者が使う最初の版0.1.0の公開は2026-12-20に実施済み）:
 
 1. **名前の確保**（2026-11-14に実施済み。[TODO-052](../../todo/TODO.md)）: npmの名前`symqsl`を第三者が先に登録すると、`npx symqsl`を実行した利用者が偽物を実行し、秘密鍵を盗まれうる。リポジトリの公開（TODO-006）の前に、2段階認証を有効にしたメンテナーのnpmアカウントで、**コードも`bin`も含まない仮の版`0.0.0`**（`package.json`と、未公開である旨のREADMEだけ）を公開して名前を確保する。利用者が実際に使う版は、手元のPCからは公開しない（[TODO-052](../../todo/TODO.md)）。名前を確保したら、`npm access set mfa=publish symqsl`で、公開に2段階認証を必須にする。
 2. **GitHub側の保護**: (a) リポジトリの環境`npm-release`を作り、承認者（required reviewers）を設定し、実行できるタグを`cli-v*`に限る。(b) タグのルールセットで、`cli-v*`のタグを作れる人を限り、タグの更新（付け替え）と削除も禁止する。(c) **承認者は、承認の前に**、タグの付いたコミットが`main`にあることと、そのコミットで`.github/workflows/release-cli.yml`と`scripts/build-cli-package.mjs`が変更されていないことを確かめる。`--release`の検査（`main`にあるか等）は誤りを防ぐためのもので、安全の境界ではない（タグを付けられる人は、そのコミットで検査そのものを消せるため）。
@@ -132,7 +132,7 @@ CIは、作ったパッケージを空のプロジェクトに`--ignore-scripts`
 
 **同梱物の脆弱性について**: リポジトリの`npm audit --omit=dev`はサーバーの依存だけを見る（`symbol-sdk`はリポジトリでは開発用の依存のため）。CLIの同梱物は、`npm run build:cli`の後に`dist-cli/package`で`npm audit --omit=dev`を実行して確かめる。2026-12-06時点で報告されるのは、追跡中の2つの勧告（`bn.js`・`elliptic`）による5件（[TODO-046](../../todo/TODO.md)）だけである。ただし`npm audit`は、パッケージの中に取り込まれたコード（ロックファイルに現れないもの）を見ない。それらは一覧の`embedded`に記録し、手で追う。ブラウザ用のビルドを除くと次の3つである（(b)は単独パッケージには入らない）。(a) `symbol-sdk`の`src/impl/external/tweetnacl-nacl-fast-symbol.js`（tweetnacl-jsの改変版。パブリックドメイン。CLIの鍵の導出・署名・検証はすべてこれで行う〔`client/ed25519Backend.ts`、TODO-080〕）。(b) `symbol-crypto-wasm-node`の`symbol_crypto_wasm_bg.wasm`（`symbol-sdk`が既定で使うEd25519の実装。Rustのクレートを含み、そのうち`curve25519-dalek` 3.2.0はRUSTSEC-2024-0344〔4.1.3で修正〕の範囲にある。上流に`Cargo.lock`が無く、取り込まれたクレートの全体は分からない。[TODO-080](../../todo/archive/2026-12.md)）。CLIの単独パッケージは、2026-12-13から、これを含む上流のパッケージを同梱せず、8の代わりのパッケージを同梱する。リポジトリを複製して使うCLIは、これを読み込むが、`SYMBOL_SDK_NO_WASM`を設定して(a)のJavaScriptの実装を使うため呼ばない。(c) `bitcore-mnemonic`の`lib/pbkdf2.js`（上流の表示は「BSD License」のみで条文が無い。CLIは呼ばない）。
 
-公開までは、利用者には、ビルドした`.tgz`を`npm install --ignore-scripts <.tgzのパス>`でインストールし、`npx --no-install symqsl`で実行するよう案内する（READMEのとおり）。`--no-install`を付けないと、npmのレジストリから同名のパッケージを取得してしまう。
+利用者には、`npx symqsl@<版>`のように版を明示して実行するよう案内する（READMEと`packaging/cli/README.md`のとおり）。版を付けない`npx symqsl`や`@latest`は、レジストリにその名前で置かれた最新のものを実行するため案内しない。リポジトリの複製からビルドした`.tgz`を使う場合は、空のディレクトリで`npm install --ignore-scripts <.tgzのパス>`でインストールし、そのディレクトリで同じ版を明示し、`--no-install`を付けて`npx --no-install symqsl@<版>`で実行する（npxは、そのディレクトリにインストールされた同じ版を使い、版が合わなければ、レジストリから取得せずに失敗する）。
 
 ## 3. 動作確認
 
@@ -255,3 +255,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.27.0 | 2026-12-13 | §2.4: symbol-crypto-wasm-node を再配布せず、本プロジェクトの代わりのパッケージを同梱する（8を追加、同梱物の脆弱性の(b)。TODO-068の(6)） |
 | 0.28.0 | 2026-12-19 | §2.4: 信頼できる公開元に段階的な公開だけを許すこと、Publishing accessの設定、公開ジョブの段階的な公開、npm上での承認の手順（新しい手順5）を追記（TODO-096） |
 | 0.29.0 | 2026-12-19 | §2.4の手順5: 失敗したときの扱い（版の使い切り、タグの前の手元での確認、やり直し、取り除いた版の番号）と、Node.js 26のnpmにstageがあることの確認を追記（TODO-097） |
+| 0.29.1 | 2026-12-20 | §2.4: 0.1.0の公開（2026-12-20）に合わせ、公開の手順の注記、CIの確認（案内の版の明示）、利用者への案内（版を明示した`npx symqsl@<版>`、ビルドした.tgzの使い方）を改めた（TODO-052 (6)） |

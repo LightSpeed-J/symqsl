@@ -26,12 +26,13 @@ Never run a bare `npx symqsl` or `npx symqsl@latest`: they run whatever is newes
 hints name the version you are running (`npx symqsl@<version> …`).
 
 **From a `.tgz` you built from a checkout of the repository** (`npm run build:cli`), install it in an empty directory
-and run the CLI from that directory with the same exact version, which then uses that install:
+and run the CLI from that directory with the same exact version and `--no-install`, which uses that install and fails
+instead of downloading from the registry if the version does not match:
 
 ```bash
 mkdir symqsl-cli && cd symqsl-cli && npm init -y
 npm install --ignore-scripts <path to symqsl-<version>.tgz>
-npx symqsl@<version>                     # show usage
+npx --no-install symqsl@<version>        # show usage
 ```
 
 **Check a version before you first run it.** This text can be copied word for word onto a lookalike package, so check

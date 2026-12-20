@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.53.0 |
+| バージョン | 0.54.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -153,6 +153,7 @@
 | 2026-12-19 | TODO-096: release-cli.yml npm stage publish, approval steps (technical guide §2.4 step 5), R12, SECURITY.md | 2 | Pass (T1) | 0/0 | Low: confirm manageDistTags removed and npm stage view fields at first staging (TODO-096 note) |
 | 2026-12-19 | TODO-097: CLI hint prefix and standalone detection, approval request standalone route (approvalNotice.ts), get remote-server note, README approval route, technical guide §2.4 failure handling, callsign renames | 2 | Pass (T1) | 0/0 | Round-2 Medium (failed-staging exception contradicted step 5(a)) fixed toward the safe side (reject, investigate, re-run only if it was that run) without a further round |
 | 2026-12-20 | CI/release smoke test after TODO-097 hint change (ci.yml, release-cli.yml) | 1 | Pass (T1) | none | none |
+| 2026-12-20 | Post-release wording for 0.1.0 (TODO-052 (6)): READMEs, SECURITY.md, issue-triager, tech guide 2.4, user guide 6.2, packaging/cli/README.md | 2 | Pass (T1) | none | Low: literal <version> placeholder read as redirection if pasted unchanged (same as SECURITY.md, kept) |
 
 ## 9. 変更履歴
 
@@ -211,3 +212,4 @@
 | 0.51.0 | 2026-12-19 | R1: 2 Medium (R12 overclaim, approver not pinning staged entry to own run) and 2 Low (manifest check, download dir) fixed; R2: all resolved, Low on check (a) fixed |
 | 0.52.0 | 2026-12-19 | R1: 1 Medium (checkout detection by npm_lifecycle_event only → manifest private) and 2 Low (folder inside a project, *.localhost) fixed; R2: all resolved, 1 Medium fixed |
 | 0.53.0 | 2026-12-20 | VERSION only expanded in double quotes with grep -F; publish job unchanged; comment reworded per Low |
+| 0.54.0 | 2026-12-20 | Triager version command kept as a literal placeholder; .tgz route fails instead of downloading; user guide names the exact package name |

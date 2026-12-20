@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.60.0 |
+| バージョン | 0.61.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -173,6 +173,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-19 | TODO-097: pre-release fixes (CLI hints npx symqsl@<version>, get note TODO-072 (3), approval request standalone route, npm-page README, technical guide §2.4 failure handling, homepage/bugs, example callsigns to Q prefix, docs) | 2 | Pass (T1) | 0/0 | Low: no CLI-level test of the get note for a remote server (unit tests only); round-2 Medium (failed-staging case vs step 5(a)) and Low (IPv6 quotes) fixed without a further round |
 | 2026-12-20 | CI/release smoke test after TODO-097 hint change (ci.yml, release-cli.yml) | 1 | Pass (T1) | none | Low: tech guide 2.4 smoke-test description not updated (still accurate, optional) |
 | 2026-12-20 | CHANGELOG.md [Unreleased] -> [0.1.0] - 2026-12-20 | 1 | Pass (T1) | none | Medium (outside diff): post-release wording in READMEs and tech guide 2.4, already listed in TODO-052 (6), changed after approval on npm |
+| 2026-12-20 | Post-release wording for 0.1.0 (TODO-052 (6)): READMEs, SECURITY.md, issue-triager, tech guide 2.4, user guide 6.2, architecture, charter, packaging/cli/README.md | 2 | Pass (T1) | High 1 -> fixed (issue-triager reply allowlist) | Low: --no-install may still look the version up / use the npx cache (wording kept) |
 
 ## 9. 変更履歴
 
@@ -239,3 +240,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.58.0 | 2026-12-19 | R1: 6 Medium (hard-coded version example, internal design §6.9, failure paragraph, unpublished-version route, README command form, post-publication text) and 7 Low fixed or recorded; R2: all resolved, 1 Medium + 1 Low fixed |
 | 0.59.0 | 2026-12-20 | Smoke test greps the exact-version hint; comment reworded per Low |
 | 0.60.0 | 2026-12-20 | Follows tech guide 2.4 step 4; Low (0.0.0 placeholder) fixed |
+| 0.61.0 | 2026-12-20 | Published-state wording; .tgz route uses npx --no-install symqsl@<version>; TODO-066 note for the MCP example |
