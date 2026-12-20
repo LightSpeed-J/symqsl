@@ -5,11 +5,12 @@
 //   start|unstart|resume <id> ["<note>"]     進行中 / 未着手 / back from 保留 to 未着手
 //   hold <id> "<note>"                       保留
 //   note <id> "<note>"                       append "<today>: <note>" to the summary
+//   priority <id> <高|中|低> "<reason>"      change the priority, noting the old one and why
 //   done <id> ["<note>"]                     完了: move to archive/<month>.md and the 完了 index
 //   drop <id> "<reason>"                     中止
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { addNote, addTask, completeTask, dropTask, normalizeId, setState } from './todoEdit.mjs';
+import { addNote, addTask, completeTask, dropTask, normalizeId, setPriority, setState } from './todoEdit.mjs';
 import { localDate, todoProblems } from './versioning.mjs';
 
 const dir = fileURLToPath(new URL('../todo/', import.meta.url));
@@ -67,6 +68,11 @@ try {
       todo = addNote(todoText, id, rest[1], today);
       message = `${id}: note added`;
       break;
+    case 'priority':
+      if (rest[2] === undefined) throw new Error('priority needs <高|中|低> and a reason');
+      todo = setPriority(todoText, id, rest[1], today, rest[2]);
+      message = `${id}: 優先度 ${rest[1]}`;
+      break;
     case 'done': {
       const result = completeTask(todoText, archives, id, today, rest[1]);
       todo = result.todo;
@@ -81,7 +87,9 @@ try {
       message = `${id}: 中止`;
       break;
     default:
-      throw new Error('usage: npm run todo -- add|start|unstart|resume|hold|note|done|drop … (see scripts/todo.mjs)');
+      throw new Error(
+        'usage: npm run todo -- add|start|unstart|resume|hold|note|priority|done|drop … (see scripts/todo.mjs)',
+      );
   }
 } catch (error) {
   console.error(`todo: ${error instanceof Error ? error.message : String(error)}`);

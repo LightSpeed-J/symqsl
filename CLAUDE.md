@@ -35,7 +35,7 @@ npm run check:versioning  # versions/history of docs, translations, todo/ (see "
 npm run doc:bump -- <file> <patch|minor|major> "<summary>"   # raise a document's version
 npm run hooks:install     # once per clone, on main: pre-commit hook (copied into .git/) runs check:versioning
 npm run verify            # CI's checks in turn (version check against HEAD), printing only failures (-- --cli adds build:cli)
-npm run todo -- <add|start|unstart|resume|hold|note|done|drop> …   # edit todo/ (see scripts/todo.mjs)
+npm run todo -- <add|start|unstart|resume|hold|note|priority|done|drop> …   # edit todo/ (see scripts/todo.mjs)
 npm run review:log -- <qa|security> "<scope>" <rounds> "<result>" "<Critical/High>" "<remaining>" "<summary>"   # record a review
 npm run upstream:status   # upstream issues/packages the waiting TODOs depend on
 ```

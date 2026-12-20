@@ -126,6 +126,21 @@ export function setState(todoText, id, state, today, note) {
   return lines.join('\n');
 }
 
+/** Changes a task's priority (高/中/低), recording why in a dated note; the row moves to its sorted place. */
+export function setPriority(todoText, id, priority, today, note) {
+  if (!(priority in PRIORITIES)) throw new Error('priority is 高, 中 or 低');
+  const lines = todoText.split('\n');
+  const index = findRow(lines, id);
+  const cells = cellsOf(lines[index]);
+  if (!(cells[2] in STATES) && cells[2] !== '保留') throw new Error(`${id} is ${cells[2]}`);
+  if (cells[3] === priority) throw new Error(`${id} is already ${priority}`);
+  const noted = withNote(cells, today, `優先度を${cells[3]}から${priority}に変更。${assertCellText(note, 'the note')}`);
+  [noted[3], noted[5]] = [priority, today];
+  lines[index] = lineOf(noted);
+  sortActive(lines);
+  return lines.join('\n');
+}
+
 /** Appends a dated note to a task's summary and updates its date. */
 export function addNote(todoText, id, note, today) {
   const lines = todoText.split('\n');

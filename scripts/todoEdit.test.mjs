@@ -7,6 +7,7 @@ import {
   nextId,
   normalizeId,
   relinkForArchive,
+  setPriority,
   setState,
 } from './todoEdit.mjs';
 import { todoProblems } from './versioning.mjs';
@@ -63,6 +64,27 @@ describe('todo edits', () => {
     expect(ids(text).slice(0, 3)).toEqual(['TODO-002', 'TODO-006', 'TODO-004']);
     expect(todoProblems(text, ARCHIVES, TODAY)).toEqual([]);
     expect(() => addTask(TODO, ARCHIVES, { priority: '高', title: 'a|b', summary: 'x' }, TODAY)).toThrow();
+  });
+
+  it('change a priority with a dated reason, re-sorting the row; refuse bad or unchanged ones', () => {
+    const raised = setPriority(TODO, 'TODO-004', '高', TODAY, '理由');
+    expect(raised).toContain(
+      '| TODO-004 | TODO-004の題 | 未着手 | 高 | 2026-11-01 | 2026-12-06 | 概要 2026-12-06: 優先度を中から高に変更。理由 |',
+    );
+    expect(ids(setPriority(TODO, 'TODO-002', '低', TODAY, '理由')).slice(0, 2)).toEqual(['TODO-004', 'TODO-002']);
+    expect(todoProblems(raised, ARCHIVES, TODAY)).toEqual([]);
+    expect(() => setPriority(TODO, 'TODO-004', '最高', TODAY, '理由')).toThrow(/priority is/);
+    expect(() => setPriority(TODO, 'TODO-004', '中', TODAY, '理由')).toThrow(/already/);
+    expect(() => setPriority(TODO, 'TODO-004', '高', TODAY, 'a|b')).toThrow();
+    expect(() => setPriority(TODO, 'TODO-003', '高', TODAY, '理由')).toThrow(/archived/);
+    expect(() => setPriority(TODO, 'TODO-004', '高', TODAY, '')).toThrow(/empty/);
+    // A 保留 row keeps its place in the ID-ordered 保留 table.
+    const held = setPriority(TODO, 'TODO-005', '高', TODAY, '理由');
+    expect(held).toContain('| TODO-005 | TODO-005の題 | 保留 | 高 |');
+    expect(ids(held)).toEqual(ids(TODO));
+    expect(todoProblems(held, ARCHIVES, TODAY)).toEqual([]);
+    const dropped = dropTask(TODO, 'TODO-005', TODAY, '不要');
+    expect(() => setPriority(dropped, 'TODO-005', '高', TODAY, '理由')).toThrow(/is 中止/);
   });
 
   it('move tasks between states, add notes, drop', () => {
