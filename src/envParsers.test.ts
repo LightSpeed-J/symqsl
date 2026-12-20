@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  authModeFromEnv,
   envValueOr,
   exposureHints,
   isLoopbackHost,
@@ -45,6 +46,23 @@ describe('environment setting parsers (TODO-035 (2))', () => {
   it('accepts exactly true or false', () => {
     expect(parseBoolean('W', 'TRUE')).toBe(true);
     expect(() => parseBoolean('W', 'no')).toThrow('"true" or "false"');
+  });
+});
+
+describe('AUTH_MODE (TODO-093)', () => {
+  it('defaults to observation only when unset', () => {
+    expect(authModeFromEnv({})).toBe('observation');
+    expect(authModeFromEnv({ AUTH_MODE: 'observation' })).toBe('observation');
+    expect(authModeFromEnv({ AUTH_MODE: 'required' })).toBe('required');
+  });
+
+  it('refuses an empty value instead of falling back to observation', () => {
+    expect(() => authModeFromEnv({ AUTH_MODE: '' })).toThrow('AUTH_MODE is set but empty');
+  });
+
+  it('refuses any other value', () => {
+    expect(() => authModeFromEnv({ AUTH_MODE: 'Required' })).toThrow('AUTH_MODE must be');
+    expect(() => authModeFromEnv({ AUTH_MODE: ' required' })).toThrow('AUTH_MODE must be');
   });
 });
 

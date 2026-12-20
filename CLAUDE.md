@@ -39,7 +39,7 @@ npm run review:log -- <qa|security> "<scope>" <rounds> "<result>" "<Critical/Hig
 npm run upstream:status   # upstream issues/packages the waiting TODOs depend on
 ```
 
-`.env` (copy from `.env.example`) configures `SYMBOL_NODE_URL`, `PORT`, `HOST` (default `127.0.0.1`, TODO-061; the Docker image sets `0.0.0.0`, so don't put `HOST` in an env file passed to the container), `HASH_LOCK_AMOUNT_XYM`, `HASH_LOCK_DURATION_BLOCKS` (plus the auth and rate-limit settings listed in `docs/technical-guide/technical-guide.md` §2.3). Node.js >= 22.13 is required (`engines` in `package.json`: `node:sqlite` unflagged); CI and development use 26. `src/config.ts` skips `.env` under vitest (TODO-056), so a local `AUTH_MODE=required` no longer breaks `npm test`; its value parsers live in `src/envParsers.ts`.
+`.env` (copy from `.env.example`) configures `SYMBOL_NODE_URL`, `PORT`, `HOST` (default `127.0.0.1`, TODO-061; the Docker image sets `0.0.0.0`, so don't put `HOST` in an env file passed to the container; it also sets `AUTH_MODE=required`, so it needs `PUBLIC_AUTHORITY`, TODO-093), `HASH_LOCK_AMOUNT_XYM`, `HASH_LOCK_DURATION_BLOCKS` (plus the auth and rate-limit settings listed in `docs/technical-guide/technical-guide.md` §2.3). Node.js >= 22.13 is required (`engines` in `package.json`: `node:sqlite` unflagged); CI and development use 26. `src/config.ts` skips `.env` under vitest (TODO-056), so a local `AUTH_MODE=required` no longer breaks `npm test`; its value parsers live in `src/envParsers.ts`.
 
 `.github/workflows/ci.yml` runs `typecheck`, `typecheck:client`, `lint`, `format:check`, `test`, `check:versioning` (against the previous commit), and `build` automatically on every push to `main` and every PR (its actions are pinned to commit SHAs, like `release-cli.yml`'s) — this doesn't replace running them yourself before committing, but is the mechanical backstop `sustainability-critic` flagged as missing (TODO-017).
 
@@ -112,7 +112,7 @@ The five signed POSTs carry RFC 9421-subset signatures (`Content-Digest`/`Signat
 
 - `src/auth/requestVerifier.ts` checks clock skew → Content-Digest → Ed25519 signature → nonce replay. The nonce is only *recorded* as used after the signature verifies, so a forged signature can never burn a victim's nonce.
 - The per-source budget (`SIGNED_REQUESTS_PER_IP_PER_MINUTE`) is charged first, before any digest or signature work; the per-signer budget (`RATE_LIMIT_FREE_PER_MINUTE`) only after verification.
-- `AUTH_MODE`: `observation` (default; failures are only logged, which keeps `npm test` and local development working) or `required`, which needs `PUBLIC_AUTHORITY` at startup — the request's own `Host` is controlled by whoever relays it (TODO-029). Use `required` before exposing a deployment beyond localhost.
+- `AUTH_MODE`: `observation` (default except in the Docker image, which sets `required`, TODO-093; failures are only logged, which keeps `npm test` and local development working) or `required`, which needs `PUBLIC_AUTHORITY` at startup — the request's own `Host` is controlled by whoever relays it (TODO-029). Use `required` before exposing a deployment beyond localhost.
 - The account registry (`src/auth/accountRegistry.ts`, `node:sqlite`) confirms a signature over `registrationChallengeMessage({ challengeId, nonce })`, never over the bare nonce.
 
 ## Versions and history

@@ -14,6 +14,11 @@ ENV NODE_ENV=production
 # Listen on every interface inside the container (the server's own default is 127.0.0.1, TODO-061);
 # which host interfaces reach it is decided by `docker run -p`.
 ENV HOST=0.0.0.0
+# Because it listens on every interface, the image requires signed requests (the server's own
+# default is observation, TODO-093): it does not start without PUBLIC_AUTHORITY (the host[:port]
+# clients use, e.g. -e PUBLIC_AUTHORITY=localhost:3000 when only this machine uses it). To try it
+# without signatures, pass -e AUTH_MODE=observation explicitly (the server then warns at startup).
+ENV AUTH_MODE=required
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY --from=build /app/dist ./dist

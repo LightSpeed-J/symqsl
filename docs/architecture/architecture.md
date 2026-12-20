@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | アーキテクチャ設計書 |
-| バージョン | 0.19.1 |
+| バージョン | 0.20.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -71,7 +71,7 @@ flowchart LR
 - `Dockerfile` はマルチステージビルド構成（ビルド用ステージでTypeScriptをコンパイルし、実行用ステージには本番依存のみを含める）。依存のインストールは、両ステージとも`npm ci --ignore-scripts`で行う（ビルドに要るのは`tsc`だけで、インストールスクリプトは不要なため）。
 - 実行用ステージは、`root`ではなく基礎イメージの一般ユーザー`node`（uid 1000）で動く（`USER node`）。`/app/data`はイメージの中で`node`の所有にしてある。ホストのディレクトリを`/app/data`にバインドマウントする場合は、そのディレクトリをuid 1000が書き込めるようにしておく必要がある（書き込めないと、アカウントレジストリのSQLiteファイルを作れない）。
 - コンテナは単一プロセスとして動作する。QSLカード本体のデータはSYMBOLブロックチェーン上に保管されるため、それ自体に永続ボリュームは不要だが、アカウントレジストリのSQLiteファイル（`ACCOUNT_REGISTRY_DB_PATH`、既定`./data/accounts.sqlite`）はコンテナ再起動をまたいで保持したい運用上の状態であり、`Dockerfile`は実行用ステージに`/app/data`を`VOLUME`として宣言している。マウントしない場合、このファイルはコンテナのライフサイクルに紐づく（再作成のたびに空になり、登録済みアカウントが失われる）。
-- サーバーの待ち受けアドレスは既定で`127.0.0.1`（環境変数`HOST`。TODO-061）であり、実行用ステージは`ENV HOST=0.0.0.0`でコンテナの中のすべてのインタフェースで待ち受ける。外から届くかどうかは`docker run -p`で決まる（ホストの同じ端末だけなら`-p 127.0.0.1:3000:3000`）。`--env-file`・`-e`で渡した`HOST`はイメージの設定を上書きするため、コンテナに渡す設定には`HOST`を含めない。
+- サーバーの待ち受けアドレスは既定で`127.0.0.1`（環境変数`HOST`。TODO-061）であり、実行用ステージは`ENV HOST=0.0.0.0`でコンテナの中のすべてのインタフェースで待ち受けるため、`ENV AUTH_MODE=required`で署名を必須にする（`PUBLIC_AUTHORITY`が無いと起動しない。署名なしで試すときは`-e AUTH_MODE=observation`を明示する。TODO-093）。外から届くかどうかは`docker run -p`で決まる（ホストの同じ端末だけなら`-p 127.0.0.1:3000:3000`）。`--env-file`・`-e`で渡した`HOST`はイメージの設定を上書きするため、コンテナに渡す設定には`HOST`を含めない。
 - 設定は環境変数（`SYMBOL_NODE_URL` / `PORT` / `HOST` / `HASH_LOCK_AMOUNT_XYM` / `HASH_LOCK_DURATION_BLOCKS` / `AUTH_MODE` 等、7.2節参照）で注入する。`.env.example`を参照。
 
 ```bash
@@ -79,6 +79,7 @@ docker build -t symqsl .
 docker run --rm -p 127.0.0.1:3000:3000 \
   -e SYMBOL_NODE_URL=https://sym-test-01.opening-line.jp:3001 \
   -e PORT=3000 \
+  -e PUBLIC_AUTHORITY=localhost:3000 \
   symqsl
 ```
 
@@ -110,7 +111,7 @@ symqsl自体は他システムからのインバウンド以外に待ち受け�
 ### 7.1 現状
 
 - 承認（コサイン）の前の内容確認は、CLIクライアントが行う（リスクR9、TODO-032）。CLIクライアントは、symqsl APIの`GET /qsl/:hash/pending`から受け取った値でアグリゲートをQSLカードの形に組み立て直し、ハッシュをローカルで照合する。そのため、この確認ではsymqsl APIサーバーもSymbolノードも信用しない（信頼境界はCLIクライアントの手元にある）。CLIクライアントはSymbolノードに直接接続しない。
-- リクエスト署名認証（7.2節）は実装済みだが、既定では`AUTH_MODE=observation`（検証結果をログ出力するのみで、未署名リクエストも通す）で動作する。ネットワークへ公開する前に`AUTH_MODE=required`へ切り替え、利用者が接続するホストとポートを`PUBLIC_AUTHORITY`に設定することを強く推奨する（`required`では`PUBLIC_AUTHORITY`が無いと起動しない。TODO-029。未設定のままだと、ネットワーク到達可能な相手が誰でも署名なしでAPIを呼び出せてしまう）。
+- リクエスト署名認証（7.2節）は実装済みだが、既定では`AUTH_MODE=observation`（検証結果をログ出力するのみで、未署名リクエストも通す）で動作する（Dockerのイメージは`required`。TODO-093）。ネットワークへ公開する前に`AUTH_MODE=required`へ切り替え、利用者が接続するホストとポートを`PUBLIC_AUTHORITY`に設定することを強く推奨する（`required`では`PUBLIC_AUTHORITY`が無いと起動しない。TODO-029。未設定のままだと、ネットワーク到達可能な相手が誰でも署名なしでAPIを呼び出せてしまう）。
 - 秘密鍵はsymqsl APIサーバーに送信・保持されない。CLIクライアント（`client/`）が、環境変数または対話式のマスク入力プロンプトで秘密鍵を読み取り、その場でトランザクションに署名する（[要求仕様書](../requirements/requirements.md) NFR-4参照）。秘密鍵の保護境界は、以前の「symqsl APIサーバー」から「CLIクライアントを実行する利用者のローカル環境」に移った。CLIクライアント自体は秘密鍵の永続化・ファイル保存を行わない。
 
 - 閲覧用のWebページ（`web/`）は、発行局が書いた内容を表示するため、表示はすべて`textContent`で行い（HTMLとして解釈させない）、Unicodeの制御文字・書式文字をエスケープする。配信時に厳格なCSP（同じオリジンのスクリプト・スタイルと通信だけを許可し、インラインスクリプト・外部読み込み・フレームへの埋め込みを禁止）を付ける。承認待ちの一覧は検証していない旨を表示し、承認はCLIで行うよう案内する（CLIだけが承認対象を検証する）。セキュリティ関連のレスポンスヘッダー（CSP・`X-Content-Type-Options: nosniff`・`Referrer-Policy: no-referrer`）は、Webページだけでなく、APIを含む全てのレスポンスに付ける。静的ファイルの配信はAPIのルーティングの後に置き、ファイルがAPIのパスを覆い隠さないようにする。localhost以外へ公開する場合は、リバースプロキシでTLS（HTTPS）とHSTSを必須とする（技術者向け文書§5参照）。
@@ -127,7 +128,7 @@ symqsl自体は他システムからのインバウンド以外に待ち受け�
 - **方式**: RFC 9421（HTTP Message Signatures）の限定サブセットに基づく、クライアントによるリクエスト自己署名。クライアントはQSLトランザクション署名に使う既存のSYMBOLアカウント鍵（`symbol-sdk`の`KeyPair.sign`という汎用Ed25519 API。トランザクション専用ではない）で、`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`へのHTTPリクエストそのものにも署名する。新規の共有シークレット（APIキー等）は発行しない。サーバー側のEd25519検証はNode組み込みの`node:crypto`で行い（`src/auth/ed25519.ts`）、`symbol-sdk`をサーバーの依存に加えていない（本表のコンポーネント構成参照）。ヘッダー仕様は[外部設計書 1.1節](../external-design/external-design.md#11-認証)を参照。
 - **鍵の扱い**: API認証用の鍵とQSO署名用の鍵は分離しない（運用性を優先。分離案の検討経緯は決定ログ参照）。したがって鍵漏洩時はQSO署名・API認証双方の信頼が同時に崩れる点をトレードオフとして受容している。
 - **サブセットの範囲**: 当面はRFC 9421のフル仕様（Structured Field Values, RFC 8941）ではなく、symqsl自身のCLIクライアントが生成する固定フォーマットのみを受理する限定パーサー（`src/auth/headerParser.ts`）とする。第三者クライアントとの相互運用性を高める一般的なライブラリへの置き換えは今後の課題（[TODO-025](../../todo/TODO.md)）。
-- **段階的導入**: 環境変数`AUTH_MODE`で切り替える。(1) `observation`（既定値。検証をログ出力のみに留め、未署名リクエストも許可） → (2) `required`（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`の5つの経路だけを必須化、GET系は据え置き） → (3) 商用機能フェーズ（下記アカウントレジストリ・クォータ階層を本格運用）の3段階。既定が`observation`なのは、認証をいきなり必須化して既存の未対応クライアントを壊さないための安全側の初期値であり、公開運用前に`required`へ切り替えることを運用者の責務とする。
+- **段階的導入**: 環境変数`AUTH_MODE`で切り替える。(1) `observation`（既定値。Dockerのイメージは`required`。TODO-093。検証をログ出力のみに留め、未署名リクエストも許可） → (2) `required`（`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`の5つの経路だけを必須化、GET系は据え置き） → (3) 商用機能フェーズ（下記アカウントレジストリ・クォータ階層を本格運用）の3段階。既定が`observation`なのは、認証をいきなり必須化して既存の未対応クライアントを壊さないための安全側の初期値であり、公開運用前に`required`へ切り替えることを運用者の責務とする。
 - **アカウントレジストリ**: レート制限・クォータのため、公開鍵単位のアカウント情報を保持する任意のレジストリ（`src/auth/accountRegistry.ts`、Node組み込みの`node:sqlite`使用、外部インフラ不要）。`accounts`（公開鍵・ティア・状態）・`registration_challenges`（所有証明チャレンジ、短命）の2テーブルで構成する。課金集計用のテーブルは、課金要件が固まっていない現時点では設けず、確定後に別途追加する（[TODO-027](../../todo/TODO.md)）。これがsymqslサーバーが持つ初めての永続状態であり（1章参照）、QSLカード本体のデータは引き続きブロックチェーンが正本で、レジストリは認証・レート制限のためのメタデータのみを保持する。登録エンドポイントの詳細は[外部設計書 3.6・3.7節](../external-design/external-design.md#36-post-accounts--アカウント登録チャレンジの発行)を参照。アカウントの失効・鍵ローテーションのための自己サービスAPI・管理者APIは提供しない（管理者認証の仕組みが未設計のため、運用者がSQLiteファイルを直接操作して`status`列を書き換える運用とする）。
 - **レート制限**: `src/auth/rateLimiter.ts`。単純な固定60秒ウィンドウのカウンタで、署名検証済みなら署名者の公開鍵、そうでなければ接続元IPをキーにする。現時点では`free`ティアしか存在しないため、ティアごとの上限差は未実装（既定`RATE_LIMIT_FREE_PER_MINUTE`、`.env.example`参照）。新しい署名の鍵は費用をかけずに作れるため、署名付きのリクエストには、公開鍵単位の上限に加えて接続元IP単位の上限（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を設ける。こちらは署名の検証より先に消費するため、`AUTH_MODE=required`で`401`になるリクエストも消費する。署名の無い読み取り（`GET /network/params`・`GET /qsl/:hash`・`GET /qsl/:hash/pending`・`GET /transactions/:hash/status`・`GET /balances/:address`）にも接続元IP単位の上限（`READS_PER_IP_PER_MINUTE`）と、サーバー全体の上限（`READS_PER_MINUTE`）を設ける。接続元IP単位の制限はすべて、IPv4ならアドレス、IPv6なら/64のプレフィックスを単位とする（IPv4射影アドレスはIPv4として扱う。IPv6の利用者は通常/64をまるごと持ち、アドレスを替えるだけで枠を増やせるため。`src/auth/clientKey.ts`）。各上限の一覧は[外部設計書 4章](../external-design/external-design.md#4-エラー応答)の429を参照。ノンスキャッシュ同様、単一プロセス前提のインメモリ実装（4.3節参照）。
 - **`POST /qsl`の資源消費の抑制**（リスクR7、TODO-015）: レート制限に加えて、3つの仕組みを持つ。(1) サーバーは、署名済みペイロードをアナウンスする前に、ハッシュ・署名・ハッシュロックの対象・署名者の整合性、ハッシュロックのモザイク・量・期間・手数料、両トランザクションの期限（ノードの時刻と設定値が基準、TODO-040）を`symbol-sdk`を使わずに検証する（`src/symbol/transactionPayload.ts`）。キャッシュした値だけで確かめられる項目を先に確かめ、ノードへの都度の問い合わせはその後に行う。(2) その間に、サーバー全体での1分あたりの受付数の上限（`QSL_CREATIONS_PER_MINUTE`）を消費する（`POST /qsl/:hash/approve`も、コサインの署名を確かめた後に`QSL_APPROVALS_PER_MINUTE`を消費する）。(3) ハッシュロックの確定待ちを同時に行える件数に、サーバー全体での上限（`MAX_CONCURRENT_QSL_CREATIONS`）、署名者ごとの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`）、接続元IPごとの上限（`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`）を設け、処理中の同一申請の再送は拒否する。上限もレート制限と同様に、単一プロセス・インメモリである。署名者の異なる少数（既定値で5つ）のアカウントと、同じ数の接続元IPを用意すれば全体の枠を占有できる点は、残るリスクとして受容している（外部設計書 3.3節）。また、サーバー全体の1分あたりの上限（`READS_PER_MINUTE`・`QSL_CREATIONS_PER_MINUTE`・`QSL_APPROVALS_PER_MINUTE`・`PENDING_LIST_PER_MINUTE`・`CALLSIGN_LOOKUP_PER_MINUTE`・`CALLSIGN_CLAIMS_PER_MINUTE`・`ACCOUNTS_PER_MINUTE`）は、公平に配分する（2026-11-22、TODO-062）。各上限の半分（端数は先着順の側）は先着順で使われ、残りは予約として、その1分間の要求がまだ2回未満の「単位」（IPv4のアドレス、またはIPv6の/48。/48の中の/64はすべて同じ単位）だけが使える。そのため、少数の接続元が先着順の部分を使い切っても、それまで要求していなかった単位は、その上限について1分あたり2回までは通る。ただし、先着順の部分が使い切られている間は、1つの単位（同じIPv4アドレスを共有するCGNATの利用者や、同じ/48から/56や/64を配る事業者〔携帯回線等〕のIPv6の利用者は、まとめて1つの単位になる）は各上限について1分あたり2回までに限られる。`get`（承認待ちのカードでは読み取り4回）や、`pending`の直後の`approve`のように、同じ上限を3回以上使うコマンドは`429`になりうるため、1分ほど待ってやり直す。残るリスク: 予約まで使い切るには、予約の量の半分の数の、別々の単位（IPv4のアドレスかIPv6の/48）が要る。既定値では、`READS_PER_MINUTE`（600）で約150、`QSL_APPROVALS_PER_MINUTE`（60）と`CALLSIGN_LOOKUP_PER_MINUTE`（60）で15、`QSL_CREATIONS_PER_MINUTE`（30）と`CALLSIGN_CLAIMS_PER_MINUTE`（30）で8、`PENDING_LIST_PER_MINUTE`（20）で5、`ACCOUNTS_PER_MINUTE`（30）で8である（先着順の半分を使い切る数個の接続元を除く）。カウントは1分ごとに戻るため、同じ単位の組を毎分使い続けられる。Torの出口ノード（千程度）や安価なプロキシーの多数のアドレス、/32のような大きなIPv6のプレフィックスを持つ相手には、なお可用性を損なわれうる（`429`は、ハッシュロックをアナウンスする前に返るため、資金は失われない）。この公平な配分は、`req.ip`が正しいこと（`TRUST_PROXY`が実際のプロキシーの段数と合い、アプリのポートにプロキシーを通らずに届かないこと）を前提とする。誤った設定では、`X-Forwarded-For`の偽装で配分が無効になるほか、他人のアドレスを名乗って、その人の予約の枠を使い切れる。上限を3以下にすると、予約は1以下になり、ほぼ先着順に戻る（起動時に警告を出す）。その場合も、承認する局は、別のサーバーや自分でローカルに起動したサーバーを使って承認できる（同じチェーンに届く）。詳細は[外部設計書 3.3節](../external-design/external-design.md#33-post-qsl--qslカードの作成)と[内部設計書 §6.2](../internal-design/internal-design.md#62-qslカードの作成validateqslsubmissionrelayqslcard)を参照。
@@ -172,3 +173,4 @@ symqsl自体は他システムからのインバウンド以外に待ち受け�
 | 0.18.2 | 2026-11-29 | 2章: 版番号をリポジトリとCLIの単独パッケージで1つにしたこと（TODO-069）と、成果物の`CHANGELOG.md`を追記 |
 | 0.19.0 | 2026-12-07 | サーバー全体の上限の一覧と残るリスクに`ACCOUNTS_PER_MINUTE`を追加 |
 | 0.19.1 | 2026-12-20 | 2章の単独パッケージの行を、0.1.0の公開（2026-12-20）と版を明示した`npx symqsl@<版>`に合わせた（TODO-052 (6)） |
+| 0.20.0 | 2026-12-20 | 4.2節: Dockerのイメージの`ENV AUTH_MODE=required`と、例への`PUBLIC_AUTHORITY`の追加。7.1節・7.2節: イメージの既定を追記（TODO-093） |

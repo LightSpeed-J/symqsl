@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.35.0 |
-| 最終更新日 | 2026-12-19 |
+| バージョン | 0.35.1 |
+| 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
 本文書は、実装担当（Claude Codeを含む）がソフトウェア内部の仕様を管理するための正本です。API仕様（外部から見た振る舞い）は[外部設計書](../external-design/external-design.md)、実務的な作業ガイドは`CLAUDE.md`を参照してください。
@@ -356,7 +356,7 @@ Node組み込みの`node:sqlite`（`DatabaseSync`）を使用し、新規の外�
 
 ### 7.6 段階的導入（`AUTH_MODE`、`src/auth/middleware.ts`）
 
-`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ（他の端末から届きうることを示す設定〔`HOST`・`TRUST_PROXY`・`PUBLIC_AUTHORITY`、`src/envParsers.ts`の`exposureHints`〕のまま`observation`で起動すると、`src/config.ts`が警告する。TODO-088）、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。リプレイ防止の組の数が上限に達している場合（§7のステップ4）は、`required`では、全体の上限なら`ReplayCacheFullError`（503）、接続元の単位の持ち分なら`ReplayShareExceededError`（429）で、どちらもTTLの秒数の`Retry-After`を付けて拒否し、`observation`では未認証として継続させる（どちらの警告も1分に1回まで）。ミドルウェアは、まず署名の検証より先に、接続元単位の予算（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を消費する。そのため、`401`になるリクエストもこの予算を消費する（リクエストが消費するのは自分の接続元の予算だけであり、署名の不正なリクエストも、ダイジェストと署名の検証の処理の前に量を抑えられる。security-critic、G6のレビューのラウンド2）。検証の後に、`keyid`〔未検証なら接続元〕単位の予算を消費する（`401`で拒否したリクエストはこちらを消費しない）（§7.5）。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
+`createRequireSignedRequest`が生成するミドルウェアは`POST /qsl`・`POST /qsl/:hash/approve`・`POST /callsigns/claims`・`POST /callsigns/attestations`・`POST /callsigns/revocations`にのみ適用する（`GET`系エンドポイントは常に認証不要）。`AUTH_MODE=observation`（既定。Dockerのイメージは`ENV AUTH_MODE=required`。空の値は`src/envParsers.ts`の`authModeFromEnv`が拒む。TODO-093）では検証失敗を`console.warn`でログ出力するのみでリクエストを継続させ（他の端末から届きうることを示す設定〔`HOST`・`TRUST_PROXY`・`PUBLIC_AUTHORITY`、`src/envParsers.ts`の`exposureHints`〕のまま`observation`で起動すると、`src/config.ts`が警告する。TODO-088）、`AUTH_MODE=required`では`AuthenticationError`（401、固定の汎用メッセージ）で拒否する。リプレイ防止の組の数が上限に達している場合（§7のステップ4）は、`required`では、全体の上限なら`ReplayCacheFullError`（503）、接続元の単位の持ち分なら`ReplayShareExceededError`（429）で、どちらもTTLの秒数の`Retry-After`を付けて拒否し、`observation`では未認証として継続させる（どちらの警告も1分に1回まで）。ミドルウェアは、まず署名の検証より先に、接続元単位の予算（`SIGNED_REQUESTS_PER_IP_PER_MINUTE`）を消費する。そのため、`401`になるリクエストもこの予算を消費する（リクエストが消費するのは自分の接続元の予算だけであり、署名の不正なリクエストも、ダイジェストと署名の検証の処理の前に量を抑えられる。security-critic、G6のレビューのラウンド2）。検証の後に、`keyid`〔未検証なら接続元〕単位の予算を消費する（`401`で拒否したリクエストはこちらを消費しない）（§7.5）。`nonceCache`・`rateLimiter`・SQLite接続は`createApp()`呼び出しごとに生成する（モジュールレベルのシングルトンにしない）。これにより、テストの`createApp().listen(0)`は毎回独立した状態を持つ（`vi.resetModules()`等の工夫が不要）一方、本番では`src/index.ts`が`createApp()`をプロセス起動時に1回だけ呼ぶため、動作上の違いは生じない。
 
 ## 8. エラーハンドリング方針
 
@@ -493,3 +493,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.34.4 | 2026-12-08 | §8にrestClient.tsのエラーの文・ステータスの扱い（中継の判断はnodeStatusで行う）・リダイレクトの拒否・ログ用のdetail・応答の大きさの上限を追記（TODO-090） |
 | 0.34.5 | 2026-12-13 | §1: build-cli-package.mjs の代わりのパッケージへの置き換え、packaging/cli/stub/ と inventory.json の replacedBy（TODO-068の(6)） |
 | 0.35.0 | 2026-12-19 | §6.9: CLIの案内を版を明示した`npx symqsl@<版>`にすること、単独パッケージの発行局の依頼文の手順を追記。モジュール一覧: getの手元以外のサーバーについての注意（TODO-097、TODO-072の(3)） |
+| 0.35.1 | 2026-12-20 | §7.6: Dockerのイメージの既定が`required`であることと、空の`AUTH_MODE`を`authModeFromEnv`が拒むことを追記（TODO-093） |

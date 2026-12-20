@@ -1,6 +1,6 @@
 import dotenv from 'dotenv';
 import {
-  assertAuthMode,
+  authModeFromEnv,
   envValueOr,
   exposureHints,
   parseBoolean,
@@ -45,7 +45,7 @@ export const config = {
   // POST /callsigns/attestations, POST /callsigns/revocations) without a valid one. See
   // docs/architecture/architecture.md §7.2 for the full 3-phase rollout plan this switches between
   // phases 1-2 of.
-  authMode: assertAuthMode(envOr('AUTH_MODE', 'observation')),
+  authMode: authModeFromEnv(process.env),
   // Acceptable clock-skew window (seconds) for a signature's `created` timestamp; also the basis
   // for how long the nonce-replay cache retains an entry.
   authReplayWindowSeconds: positiveIntegerEnv('AUTH_REPLAY_WINDOW_SECONDS', 60),

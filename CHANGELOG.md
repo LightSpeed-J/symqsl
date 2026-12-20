@@ -8,6 +8,11 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
+### Changed
+
+- **Docker image:** it now sets `AUTH_MODE=required`, since it listens on every interface; it does not start without `PUBLIC_AUTHORITY` (e.g. `-e PUBLIC_AUTHORITY=localhost:3000` when only the host machine uses it). To try it without signatures, pass `-e AUTH_MODE=observation` explicitly. An `AUTH_MODE` line in an env file passed with `--env-file` still overrides it, so `.env.example` no longer sets one: if your `.env` was made from an earlier `.env.example`, remove its `AUTH_MODE=observation` line. The server's own default stays `observation`.
+- **Server:** an empty `AUTH_MODE` (e.g. `-e AUTH_MODE=`) now stops the server at startup instead of meaning `observation`.
+
 ## [0.1.0] - 2026-12-20
 
 The first public version of the repository, and the first functional release of the standalone CLI package on npm (0.0.0 only reserved the name).

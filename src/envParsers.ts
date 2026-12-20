@@ -80,6 +80,20 @@ export function parsePublicAuthority(raw: string | undefined): string | undefine
   return normalizeAuthority(raw);
 }
 
+/**
+ * `AUTH_MODE`, `observation` when unset. Unlike the other settings, an empty value is refused rather
+ * than read as unset: the Docker image sets `required` (TODO-093), and `-e AUTH_MODE=` or an env file
+ * line `AUTH_MODE=${UNSET_VARIABLE}` would otherwise turn that into `observation` without anyone
+ * choosing it (security-critic, TODO-093).
+ */
+export function authModeFromEnv(env: NodeJS.ProcessEnv): 'observation' | 'required' {
+  const value = env.AUTH_MODE;
+  if (value === '') {
+    throw new Error('AUTH_MODE is set but empty: set it to "observation" or "required", or leave it unset');
+  }
+  return assertAuthMode(value ?? 'observation');
+}
+
 export function assertAuthMode(value: string): 'observation' | 'required' {
   if (value !== 'observation' && value !== 'required') {
     throw new Error(`AUTH_MODE must be "observation" or "required" (got "${value}")`);
