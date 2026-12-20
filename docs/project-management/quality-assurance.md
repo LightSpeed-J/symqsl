@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.65.0 |
+| バージョン | 0.66.0 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -178,6 +178,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-20 | TODO-086: no network in npm test (test/noNetwork.ts, vitest configs, mocks in 3 tests), test:live and weekly live-testnet.yml, docs | 2 | Pass (T1) | none | Low: attempts at module load or in beforeAll are reported against the first test (doc says so) |
 | 2026-12-20 | TODO-089（平文httpの警告・メインネットでの拒否・不正なアドレスとリダイレクトの拒否）、TODO-091（HASH_LOCK_AMOUNT_XYMの厳密なマイクロXYM換算）の未コミット差分 | 3 | T1（合格） | R2 High 1件（mainnetファイルのresubmitが警告のみ）→修正 | Low 1件（READMEのリダイレクト）→対応済み |
 | 2026-12-20 | npm run todo -- priority の追加（scripts/todo.mjs・todoEdit.mjs・テスト、todo/README.md・CLAUDE.md・commit-pushスキルの一覧）と、TODO-072の優先度の変更・TODO-076の追記 | 2 | T1（合格） | なし | Low 1件（in演算子が継承されたキーも受け入れる。既存の書き方と同じで、todoProblemsが書き込みを止めるため受容） |
+| 2026-12-20 | TODO-098: Issueの仕分けの書き出しと実行前の確認のスクリプト（scripts/triage.mjs・triageCore.mjs・テスト）、issue-triage.md 0.2.0・CLAUDE.mdの写し・issue-triager.md・security-review.md§4 | 3 | T1（合格） | なし（R1 Medium 3件: 失敗した書き出しのディレクトリが残る、TODO-098の行が古い方針、スクリプトが§4の範囲外 → 修正） | Low 1件: 文書が確認するディレクトリの条件のうち「一時ディレクトリの下・リポジトリの外」を書いていない（§3と「triage:exportが作ったもの」で足りるため受容） |
 
 ## 9. 変更履歴
 
@@ -249,3 +250,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.63.0 | 2026-12-20 | Guard also asserts in afterAll; live config includes **/*.live.test.ts; testnet-reset note |
 | 0.64.0 | 2026-12-20 | 利用者ガイド§5追記、CLI単位のテスト追加、リダイレクトの説明を追加 |
 | 0.65.0 | 2026-12-20 | 中止の行の拒否・テスト3件・コマンドの一覧を追加 |
+| 0.66.0 | 2026-12-20 | 内容のSHA-256での比較、ディレクトリの条件、§4への追加、文書の書き方 |

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.57.0 |
+| バージョン | 0.57.1 |
 | 最終更新日 | 2026-12-20 |
 | 対象システム | symqsl |
 
@@ -39,7 +39,7 @@
 - CI・リリースのワークフロー（`.github/workflows/`）と、配布物の組み立て（`scripts/build-cli-package.mjs`・`packaging/cli/package.json`・`Dockerfile`）。公開のジョブ（OIDCの資格を持つ）では、インストールとリポジトリのスクリプトを実行せず、ハッシュは`env`で渡し、`run:`の中に`${{ }}`を書かない
 - 依存パッケージの追加・更新（サプライチェーンリスクの観点のみ）
 - ハッシュロック（資金）に関わる設計判断
-- Issueの仕分け（[Issue仕分けプロセス](issue-triage.md)、`.claude/agents/issue-triager.md`、`CLAUDE.md`の「Issue triage」）。Issueは攻撃者が制御しうる文章であり、Bash・`gh`の書き込み権限・`git push`を持つメインエージェントに届かないようにする手順そのものが守りであるため
+- Issueの仕分け（[Issue仕分けプロセス](issue-triage.md)、`.claude/agents/issue-triager.md`、`CLAUDE.md`の「Issue triage」、書き出しと実行前の確認のスクリプト`scripts/triage.mjs`・`scripts/triageCore.mjs`とそのテスト）。Issueは攻撃者が制御しうる文章であり、Bash・`gh`の書き込み権限・`git push`を持つメインエージェントに届かないようにする手順そのものが守りであるため
 - 開発用の道具が、checkoutした作業ツリーのコードを確認なしで実行すること。`.claude/settings.json`の許可リストにある`npm run`のスクリプトと`npm run verify`は、確認なしで作業ツリーのコードを実行するため、信頼できないブランチやPRをcheckoutしている間と、レビューの済んでいない外部のコミットを取り込んでいる間（§7.1）は実行しない（`CLAUDE.md`の「Versions and history」・`.claude/skills/commit-push/SKILL.md`と同じ内容を保つ）
 - 秘密の情報の扱い: `.claude/settings.json`は資格情報のファイルの読み取りを拒否するが、メインエージェントのシェルは縛らない。メインエージェントは、どのセッションでも、それらのファイルをBashで読まず、`env`・`printenv`・鍵の変数の`echo`を実行しない（[Issue仕分けプロセス](issue-triage.md)§8と同じ内容）
 
@@ -157,6 +157,7 @@
 | 2026-12-20 | TODO-093: Docker image AUTH_MODE=required, empty AUTH_MODE refused (Dockerfile, .env.example, src/envParsers.ts, src/config.ts, docs) | 2 | Pass (T1) | none | Low: an old .env with AUTH_MODE=observation still downgrades the image (documented migration step; refusing observation with HOST=0.0.0.0 was not chosen) |
 | 2026-12-20 | TODO-086: new scheduled workflow live-testnet.yml, network guard for npm test, live tests | 1 | Pass (T1) | none | Low: test:live uses an exported SYMBOL_NODE_URL locally (read-only public GETs) |
 | 2026-12-20 | TODO-089／TODO-091の未コミット差分（サーバーアドレスの検査、ハッシュロック量の厳密換算） | 3 | T1（合格） | なし（R1 Medium: mainnetでの平文http→拒否に変更、R2 Medium: resubmitのネットワーク→修正） | Low: 承認依頼の文面にhttpのURLが入りうる（受け手のCLIが警告・mainnetで拒否するため受容） |
+| 2026-12-20 | TODO-098: Issueの仕分けのスクリプト（triage:export・triage:check）と手順の明確化（securityの分類・sensitive-dataのフラグの扱い、コメントID、表示名） | 3 | T1（合格） | なし | Low 1件: 文書のディレクトリの条件が実装より少ない（実装の方が厳しいため受容）。同じuidの競合は前提が既に書き換え可能なため対応不要 |
 
 ## 9. 変更履歴
 
@@ -219,3 +220,4 @@
 | 0.55.0 | 2026-12-20 | Empty AUTH_MODE refused; migration note and 401 hint in tech guide 2.2 |
 | 0.56.0 | 2026-12-20 | npm ci --ignore-scripts in the live workflow; guard documented as not a security boundary |
 | 0.57.0 | 2026-12-20 | checkServerUrl追加、redirect: 'error'、リダイレクト先を勧めない文面 |
+| 0.57.1 | 2026-12-20 | §4: Issueの仕分けの範囲に書き出しと実行前の確認のスクリプト（scripts/triage.mjs・triageCore.mjs）を加えた（TODO-098）。updatedAtの欠落でOKにしない、内容のハッシュの比較、偽のディレクトリの拒否、失敗時の削除 |

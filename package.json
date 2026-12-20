@@ -23,6 +23,8 @@
     "hooks:install": "node scripts/install-hooks.mjs",
     "verify": "node scripts/verify.mjs",
     "todo": "node scripts/todo.mjs",
+    "triage:export": "node scripts/triage.mjs export",
+    "triage:check": "node scripts/triage.mjs check",
     "review:log": "node scripts/review-log.mjs",
     "upstream:status": "node scripts/upstream-status.mjs"
   },
