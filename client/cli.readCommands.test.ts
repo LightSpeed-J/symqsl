@@ -13,7 +13,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { NetworkTimestamp, SymbolTransactionFactory, models as sc } from 'symbol-sdk/symbol';
+import { Hash256 } from 'symbol-sdk';
+import { NetworkTimestamp, SymbolFacade, SymbolTransactionFactory, models as sc } from 'symbol-sdk/symbol';
 import type { Address } from 'symbol-sdk/symbol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRevocation } from '../src/directory/attestation.js';
@@ -32,9 +33,10 @@ import {
   cosignAttestation,
 } from './attestationBuilder.js';
 import { getFacade } from './facade.js';
+import { createQslAggregate } from './qslCard.js';
 import { loadOutbox, outboxPath, saveOutbox } from './outbox.js';
 import { defaultSubmissionFileName } from './submissionFile.js';
-import { accountFromPrivateKey, buildQslAggregateBonded } from './transactionBuilder.js';
+import { applyFee, accountFromPrivateKey, buildQslAggregateBonded } from './transactionBuilder.js';
 import { trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -80,20 +82,62 @@ const messageHex = (data: unknown) =>
     .toUpperCase();
 const MINUTE = 60_000n;
 
-/** What GET /qsl/:hash reports for an approved card (TODO-064 shape). */
-function approvedCard(overrides: Record<string, unknown> = {}) {
-  return {
-    aggregateTransactionHash: CARD_ID,
+const CONFIRMED_AT = networkTime('2026-09-13T00:00:00Z');
+const HOUR = 60n * MINUTE;
+
+/**
+ * A card really signed by `issuer` and `approver`, as GET /qsl/:hash reports it once approved
+ * (TODO-072 shape), with the message bytes `signedMessage` (a card made by other software can carry
+ * any). Keys, message and deadline are fixed, so its ID and signatures are the same on every run.
+ */
+function approvedCard(
+  options: { data?: unknown; signedMessage?: string; confirmedAt?: string; deadline?: bigint } = {},
+  overrides: Record<string, unknown> = {},
+) {
+  const { data = CARD, confirmedAt = CONFIRMED_AT } = options;
+  const { signedMessage = messageHex(data), deadline = BigInt(confirmedAt) + HOUR } = options;
+  const aggregate = createQslAggregate({
+    facade,
+    senderPublicKey: issuer.keyPair.publicKey,
+    recipientPublicKey: approver.keyPair.publicKey,
+    message: Uint8Array.from(Buffer.from(signedMessage, 'hex')),
+    deadline,
+  });
+  applyFee(aggregate, 100n, 1);
+  // Sets the signature on the aggregate: it is part of the hash.
+  facade.transactionFactory.static.attachSignature(aggregate, facade.signTransaction(issuer.keyPair, aggregate));
+  const id = facade.hashTransaction(aggregate).toString();
+  const cosignature = SymbolFacade.cosignTransactionHash(approver.keyPair, new Hash256(id), true);
+  const body = {
+    aggregateTransactionHash: id,
     state: 'approved',
     confirmedAtHeight: '1234',
-    confirmedAtTimestamp: networkTime('2026-09-13T00:00:00Z'),
+    confirmedAtTimestamp: confirmedAt,
     network: 'testnet',
-    data: CARD,
-    messageHex: messageHex(CARD),
+    data,
+    messageHex: signedMessage,
     issuerPublicKey: publicKeyOf(issuer).toUpperCase(),
     approverPublicKey: publicKeyOf(approver).toUpperCase(),
+    issuerSignature: aggregate.signature.toString(),
+    approverSignature: cosignature.signature.toString(),
+    maxFee: aggregate.fee.value.toString(),
+    deadline: aggregate.deadline.value.toString(),
     ...overrides,
   };
+  /** Snapshot names for what changes from run to run when the card's times do. */
+  const names = {
+    [id]: 'CARD_ID',
+    [body.issuerSignature]: 'ISSUER_SIGNATURE',
+    [body.approverSignature]: 'APPROVER_SIGNATURE',
+    [body.deadline]: 'DEADLINE',
+  };
+  return { id, body, names };
+}
+
+/** Serves `card` and runs `get` for it. */
+function getCard(card: ReturnType<typeof approvedCard>, names: Record<string, string> = {}, ...flags: string[]) {
+  route(`/qsl/${card.id}`, card.body);
+  return runCli(['get', card.id, ...flags], { ...card.names, ...names });
 }
 
 /** A genuine pending card from `issuer` to `to`, as GET /qsl/pending would list it. */
@@ -339,100 +383,157 @@ describe('every read command', () => {
 // --- get ----------------------------------------------------------------------------------------
 
 describe('get', () => {
-  it('shows an approved card that passes the strict check', async () => {
-    route(`/qsl/${CARD_ID}`, approvedCard());
-    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+  /** Has the trusted Club A attest the approver for QA2YYY; returns a confirmation time just after it. */
+  function attestApprover(): string {
+    trustClubA();
+    const confirmed = facade.now().timestamp - MINUTE;
+    route(attestationsPath(issuer), NO_ATTESTATIONS);
+    route(attestationsPath(approver), {
+      ...NO_ATTESTATIONS,
+      attestations: [
+        attestationEntry(approver, 'QA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
+      ],
+    });
+    return confirmed.toString();
+  }
+
+  it('shows an approved card that passes the signature and strict checks', async () => {
+    const run = await getCard(approvedCard());
+    expect(run.stderr).toContain('Checked on this machine: both accounts signed');
+    expect(run).toMatchSnapshot();
   });
 
   it('warns about a card whose message fails the strict check, and never judges its callsigns', async () => {
     // A trusted attestor has attested the approver for QA2YYY: were the leniently read callsigns
     // judged, an ATTESTED line would appear (security-critic, TODO-064).
-    trustClubA();
-    const confirmed = facade.now().timestamp - MINUTE;
-    route(attestationsPath(issuer), NO_ATTESTATIONS);
-    route(attestationsPath(approver), {
-      ...NO_ATTESTATIONS,
-      attestations: [
-        attestationEntry(approver, 'QA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
-      ],
-    });
-    const withUnknownField = { ...CARD, extra: 'x' };
-    route(
-      `/qsl/${CARD_ID}`,
-      approvedCard({ confirmedAtTimestamp: confirmed.toString(), messageHex: messageHex(withUnknownField) }),
-    );
-    const run = await runCli(['get', CARD_ID], { [confirmed.toString()]: 'CONFIRMED_AT' });
+    const confirmed = attestApprover();
+    const card = approvedCard({ confirmedAt: confirmed, signedMessage: messageHex({ ...CARD, extra: 'x' }) });
+    const run = await getCard(card, { [confirmed]: 'CONFIRMED_AT' });
     expect(run).toMatchSnapshot();
     expect(requests.filter((request) => request.includes('/callsigns/attestations'))).toEqual([]);
   });
 
   it("warns when the server's decoded data does not re-encode to the message bytes", async () => {
-    route(`/qsl/${CARD_ID}`, approvedCard({ data: { ...CARD, rstSent: '339' } }));
-    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+    expect(await getCard(approvedCard({}, { data: { ...CARD, rstSent: '339' } }))).toMatchSnapshot();
+  });
+
+  // What a hostile server could do before TODO-072: name two attested accounts that signed nothing.
+  it.each<[string, () => ReturnType<typeof approvedCard>, string]>([
+    [
+      'content neither account signed',
+      () => {
+        const data = { ...CARD, mode: 'SSB' };
+        return approvedCard({}, { data, messageHex: messageHex(data) });
+      },
+      'what the server returned is not the content of the card with this ID',
+    ],
+    [
+      'an approver who did not sign',
+      () => approvedCard({}, { approverSignature: approvedCard().body.issuerSignature }),
+      "the approving account's signature does not verify",
+    ],
+    [
+      'no signatures (an older server)',
+      () => approvedCard({}, { issuerSignature: undefined }),
+      'a symqsl server before 0.2.0',
+    ],
+  ])('does not accept %s: never judged, not exported', async (_name, make, reason) => {
+    trustClubA();
+    const card = make();
+    const json = await getCard(card);
+    expect(json.stderr).toContain(`WARNING: `);
+    expect(json.stderr).toContain(reason);
+    expect(json.stderr).toContain('Nothing shows that both accounts signed this card');
+    expect(json.stderr).not.toMatch(/Checked on this machine|is ATTESTED/);
+    expect(requests.filter((request) => request.includes('/callsigns/attestations'))).toEqual([]);
+    const adif = await getCard(card, {}, '--format', 'adif');
+    expect(adif).toMatchObject({ code: 1, stdout: '' });
+    expect(adif.stderr).toContain('Not exported as ADIF');
+  });
+
+  it('refuses a state it does not know, which would otherwise skip every check', async () => {
+    for (const state of ['Approved', ['approved'], undefined]) {
+      const run = await getCard(approvedCard({}, { state }));
+      expect(run).toMatchObject({ code: 1, stdout: '' });
+      expect(run.stderr).toContain('The server returned no known card state');
+    }
+  });
+
+  it('shows only the fields a card has, and no content for a card that is not approved', async () => {
+    const extra = await getCard(approvedCard({}, { attestedBy: 'Club A' }));
+    expect(extra.stdout).toContain('"state": "approved"');
+    expect(extra.stdout).not.toContain('attestedBy');
+    const made = { confirmedAtHeight: { attestedBy: 'Club A' }, confirmedAtTimestamp: 'ATTESTED by Club A' };
+    const odd = await getCard(approvedCard({}, made));
+    expect(odd.stdout).toContain('"state": "approved"');
+    expect(odd.stdout).not.toMatch(/confirmedAt|Club A/);
+    const otherId = approvedCard({}, { state: 'rejected_or_expired', aggregateTransactionHash: CARD_ID });
+    expect(await getCard(otherId)).toMatchObject({ code: 1, stdout: '' });
+    const expired = approvedCard({}, { state: 'rejected_or_expired' });
+    expect(JSON.parse((await getCard(expired)).stdout)).toEqual({
+      aggregateTransactionHash: '<CARD_ID>',
+      state: 'rejected_or_expired',
+    });
+  });
+
+  it('warns without a confirmation time, and still about a QSO after the signed deadline', async () => {
+    const run = await getCard(
+      approvedCard({ data: { ...CARD, qsoDateTimeUtc: '2026-09-20T10:00:00Z' } }, { confirmedAtTimestamp: undefined }),
+    );
+    expect(run.stderr).toContain('WARNING: the server reported no usable confirmation time');
+    expect(run.stderr).toContain('is after the deadline both accounts signed (2026-09-13T01:00:00.000Z)');
+  });
+
+  it('does not use a confirmation time that the signed deadline rules out', async () => {
+    trustClubA();
+    for (const deadline of [BigInt(CONFIRMED_AT) - 1n, BigInt(CONFIRMED_AT) + 49n * HOUR + 1n]) {
+      const run = await getCard(approvedCard({ deadline }));
+      expect(run.stderr).toContain('WARNING: the confirmation time the server reported does not fit the deadline');
+      expect(run.stderr).toContain('attestations were not checked; the callsigns are UNVERIFIED');
+    }
+    for (const deadline of [BigInt(CONFIRMED_AT), BigInt(CONFIRMED_AT) + 49n * HOUR]) {
+      expect((await getCard(approvedCard({ deadline }))).stderr).not.toContain('does not fit the deadline');
+    }
   });
 
   it('notes a QSO time after the confirmation and the same base callsign on both sides', async () => {
     const odd = { ...CARD, toCallsign: 'QA1ZZZ/P', qsoDateTimeUtc: '2026-09-20T10:00:00Z' };
-    route(`/qsl/${CARD_ID}`, approvedCard({ data: odd, messageHex: messageHex(odd) }));
-    expect(await runCli(['get', CARD_ID])).toMatchSnapshot();
+    expect(await getCard(approvedCard({ data: odd }))).toMatchSnapshot();
   });
 
   it('judges attestations at the confirmation time against the trusted attestors', async () => {
-    const confirmed = facade.now().timestamp - MINUTE;
-    trustClubA();
+    const confirmed = attestApprover();
     // A QSO two days before now, so no "confirmed long after the QSO" note depends on the test date.
     const qsoTime = new Date(Date.now() - 2 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const recent = { ...CARD, qsoDateTimeUtc: qsoTime };
-    route(
-      `/qsl/${CARD_ID}`,
-      approvedCard({ confirmedAtTimestamp: confirmed.toString(), data: recent, messageHex: messageHex(recent) }),
-    );
-    route(attestationsPath(issuer), NO_ATTESTATIONS);
-    route(attestationsPath(approver), {
-      ...NO_ATTESTATIONS,
-      attestations: [
-        attestationEntry(approver, 'QA2YYY', { height: '1000', timestamp: (confirmed - MINUTE).toString() }),
-      ],
-    });
-    expect(
-      await runCli(['get', CARD_ID], {
-        [confirmed.toString()]: 'CONFIRMED_AT',
-        [messageHex(recent)]: 'MESSAGE_HEX',
-        [qsoTime]: 'QSO_TIME',
-      }),
-    ).toMatchSnapshot();
+    const names = { [confirmed]: 'CONFIRMED_AT', [messageHex(recent)]: 'MESSAGE_HEX', [qsoTime]: 'QSO_TIME' };
+    expect(await getCard(approvedCard({ data: recent, confirmedAt: confirmed }), names)).toMatchSnapshot();
   });
 
   it('says so when attestations cannot be checked, or there is no usable confirmation time', async () => {
     trustClubA();
     // The attestation lookups fail (no route: 404 for every station).
-    route(`/qsl/${CARD_ID}`, approvedCard());
-    const lookupFails = await runCli(['get', CARD_ID]);
+    const lookupFails = await getCard(approvedCard());
     const future = (facade.now().timestamp + 3_600_000n).toString();
-    route(`/qsl/${CARD_ID}`, approvedCard({ confirmedAtTimestamp: future }));
-    const noTime = await runCli(['get', CARD_ID], { [future]: 'FUTURE' });
+    const noTime = await getCard(approvedCard({ confirmedAt: future }), { [future]: 'FUTURE' });
     // A callsign whose base cannot be told is never judged (UNVERIFIED), even with a trusted attestor.
-    const twoBases = { ...CARD, fromCallsign: 'QA1ABC/QA2ABC' };
-    route(`/qsl/${CARD_ID}`, approvedCard({ data: twoBases, messageHex: messageHex(twoBases) }));
-    const badBase = await runCli(['get', CARD_ID]);
+    const badBase = await getCard(approvedCard({ data: { ...CARD, fromCallsign: 'QA1ABC/QA2ABC' } }));
     expect({ lookupFails, noTime, badBase }).toMatchSnapshot();
   });
 
   it('notes that a saved submission may go once the approval is confirmed elsewhere', async () => {
     // The file name create gives a submission (the same function get looks it up with).
-    writeFileSync(join(tmp, defaultSubmissionFileName(CARD_ID)), '{}');
-    route(`/qsl/${CARD_ID}`, approvedCard());
-    const run = await runCli(['get', CARD_ID]);
+    const card = approvedCard();
+    writeFileSync(join(tmp, defaultSubmissionFileName(card.id)), '{}');
+    const run = await getCard(card);
     // Never let a snapshot that skipped the branch be recorded again.
     expect(run.stderr).toContain('may be deleted');
     expect(run).toMatchSnapshot();
   });
 
   it('refuses an approved card the server places on another network, or on none', async () => {
-    route(`/qsl/${CARD_ID}`, approvedCard({ network: 'mainnet' }));
-    const mainnet = await runCli(['get', CARD_ID]);
-    route(`/qsl/${CARD_ID}`, approvedCard({ network: undefined }));
-    expect({ mainnet, none: await runCli(['get', CARD_ID]) }).toMatchSnapshot();
+    const mainnet = await getCard(approvedCard({}, { network: 'mainnet' }));
+    expect({ mainnet, none: await getCard(approvedCard({}, { network: undefined })) }).toMatchSnapshot();
   });
 
   it('refuses a server that does not say which network its node is on', async () => {
@@ -472,24 +573,24 @@ describe('get', () => {
     trustClubA();
     route(attestationsPath(issuer), NO_ATTESTATIONS);
     route(attestationsPath(approver), NO_ATTESTATIONS);
-    route(`/qsl/${CARD_ID}`, approvedCard());
-    const approved = await runCli(['get', CARD_ID, '--format', 'adif']);
+    const approved = await getCard(approvedCard(), {}, '--format', 'adif');
     route(`/qsl/${CARD_ID}`, { aggregateTransactionHash: CARD_ID, state: 'rejected_or_expired' });
     expect({ approved, notApproved: await runCli(['get', CARD_ID, '--format', 'adif']) }).toMatchSnapshot();
   });
 
   it('refuses to export a card that fails the strict check as ADIF', async () => {
-    route(`/qsl/${CARD_ID}`, approvedCard({ messageHex: messageHex({ ...CARD, extra: 'x' }) }));
-    expect(await runCli(['get', CARD_ID, '--format', 'adif'])).toMatchSnapshot();
+    const card = approvedCard({ signedMessage: messageHex({ ...CARD, extra: 'x' }) });
+    expect(await getCard(card, {}, '--format', 'adif')).toMatchSnapshot();
   });
 
   it('warns when ADIF export leaves out the band and non-ASCII fields, or band and frequency disagree', async () => {
     const odd = { ...CARD, band: 'HF', comment: 'ありがとう' };
-    route(`/qsl/${CARD_ID}`, approvedCard({ data: odd, messageHex: messageHex(odd) }));
-    const leftOut = await runCli(['get', CARD_ID, '--format', 'adif']);
+    const leftOut = await getCard(approvedCard({ data: odd }), {}, '--format', 'adif');
     const disagree = { ...CARD, frequencyMhz: '14.074' };
-    route(`/qsl/${CARD_ID}`, approvedCard({ data: disagree, messageHex: messageHex(disagree) }));
-    expect({ leftOut, disagree: await runCli(['get', CARD_ID, '--format', 'adif']) }).toMatchSnapshot();
+    expect({
+      leftOut,
+      disagree: await getCard(approvedCard({ data: disagree }), {}, '--format', 'adif'),
+    }).toMatchSnapshot();
   });
 });
 
@@ -567,7 +668,7 @@ describe('outbox', () => {
     );
   const states = () => {
     route(`/qsl/${ids[0]}`, { aggregateTransactionHash: ids[0], state: 'awaiting_approval' });
-    route(`/qsl/${ids[1]}`, approvedCard({ aggregateTransactionHash: ids[1] }));
+    route(`/qsl/${ids[1]}`, approvedCard({}, { aggregateTransactionHash: ids[1] }).body);
     route(`/qsl/${ids[3]}`, { error: 'node unreachable' }, 502);
     route(`/qsl/${ids[4]}`, { aggregateTransactionHash: ids[4], state: 'rejected_or_expired' });
   };

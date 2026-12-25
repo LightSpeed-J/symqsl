@@ -104,6 +104,41 @@ describe('extractConfirmedQslCard', () => {
     });
   });
 
+  it('returns the signed fee, deadline and both signatures for a reader to check (TODO-072)', () => {
+    const cosignature = (publicKey: string, digit: string) => ({
+      version: '0',
+      signerPublicKey: publicKey,
+      signature: digit.repeat(128),
+    });
+    const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ aggregate }) => {
+      aggregate.signature = 'a'.repeat(128);
+      aggregate.maxFee = '62400';
+      aggregate.deadline = '127629811496';
+      aggregate.cosignatures = [
+        cosignature(ISSUER.publicKey.toString(), 'c'),
+        cosignature(APPROVER.publicKey.toString().toLowerCase(), 'b'),
+      ];
+    });
+    expect(extractConfirmedQslCard(fixture, 'testnet')).toMatchObject({
+      issuerSignature: 'A'.repeat(128),
+      approverSignature: 'B'.repeat(128),
+      maxFee: '62400',
+      deadline: '127629811496',
+    });
+  });
+
+  it('leaves out signed fields the node gave in another form, without failing the lookup', () => {
+    for (const cosignatures of [undefined, {}, [null], [{ signerPublicKey: ISSUER.publicKey.toString() }]]) {
+      const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ aggregate }) => {
+        Object.assign(aggregate, { signature: 'xyz', maxFee: 62400, deadline: '-1', cosignatures });
+      });
+      const card = extractConfirmedQslCard(fixture, 'testnet');
+      for (const field of ['issuerSignature', 'approverSignature', 'maxFee', 'deadline']) {
+        expect(card).not.toHaveProperty(field);
+      }
+    }
+  });
+
   it('works regardless of which position the message-bearing transfer is in', () => {
     const fixture = confirmedAggregateFixture(SAMPLE_QSL_DATA, ({ aggregate, data, ack }) => {
       aggregate.transactions = [{ transaction: ack }, { transaction: data }];

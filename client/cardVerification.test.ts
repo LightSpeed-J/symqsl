@@ -6,7 +6,7 @@ import {
   cardVerificationNotes,
   checkServerUrl,
   plainHttpServerWarning,
-  remoteServerVerdictNote,
+  remoteServerReportNote,
   strictCardData,
   utcInstantMs,
 } from './cardVerification.js';
@@ -50,7 +50,16 @@ describe('strictCardData (TODO-064 (1))', () => {
 describe('cardVerificationNotes (TODO-064 (2)–(4))', () => {
   it('has nothing to say about a plain card confirmed soon after the QSO', () => {
     expect(cardVerificationNotes(DATA, QSO + DAY)).toEqual([]);
-    expect(cardVerificationNotes(DATA, undefined)).toEqual([]);
+  });
+
+  it('says when the confirmation time is unknown, and still compares the QSO with the signed deadline', () => {
+    const unknown = expect.stringContaining('no usable confirmation time') as string;
+    expect(cardVerificationNotes(DATA, undefined)).toEqual([unknown]);
+    expect(cardVerificationNotes(DATA, undefined, QSO)).toEqual([unknown]);
+    expect(cardVerificationNotes(DATA, undefined, QSO - 1)).toEqual([
+      unknown,
+      expect.stringContaining('after the deadline both accounts signed'),
+    ]);
   });
 
   it('warns about a QSO after the confirmation, and notes one long before it', () => {
@@ -84,16 +93,16 @@ describe('cardVerificationNotes (TODO-064 (2)–(4))', () => {
   });
 
   it('notes prefixes and suffixes, and callsigns without a single base', () => {
-    expect(cardVerificationNotes({ ...DATA, fromCallsign: '3Y0X/QA1ABC' }, undefined)).toEqual([
+    expect(cardVerificationNotes({ ...DATA, fromCallsign: '3Y0X/QA1ABC' }, QSO)).toEqual([
       expect.stringContaining('only the base callsign QA1ABC can be attested'),
     ]);
-    expect(cardVerificationNotes({ ...DATA, toCallsign: 'QA2XYZ/QA3XYZ' }, undefined)).toEqual([
+    expect(cardVerificationNotes({ ...DATA, toCallsign: 'QA2XYZ/QA3XYZ' }, QSO)).toEqual([
       expect.stringContaining('no single base callsign'),
     ]);
   });
 
   it('takes a lowercase callsign for what it is, not a prefix or suffix', () => {
-    expect(cardVerificationNotes({ ...DATA, fromCallsign: 'qa1abc' }, undefined)).toEqual([]);
+    expect(cardVerificationNotes({ ...DATA, fromCallsign: 'qa1abc' }, QSO)).toEqual([]);
   });
 
   it('warns when both sides have the same base callsign', () => {
@@ -189,7 +198,7 @@ describe('plainHttpServerWarning (TODO-089)', () => {
   });
 });
 
-describe('remoteServerVerdictNote (TODO-072 (3))', () => {
+describe('remoteServerReportNote (TODO-072)', () => {
   it('adds nothing for a server on this machine', () => {
     for (const url of [
       'http://localhost:3000',
@@ -197,11 +206,11 @@ describe('remoteServerVerdictNote (TODO-072 (3))', () => {
       'http://[::1]:3000',
       'http://localhost.:3000',
     ]) {
-      expect(remoteServerVerdictNote(url)).toBeUndefined();
+      expect(remoteServerReportNote(url)).toBeUndefined();
     }
   });
 
-  it("says the verdict is the server's report for any other server, or an unparsable URL", () => {
+  it("says what is still the server's report for any other server, or an unparsable URL", () => {
     for (const url of [
       'https://symqsl.example.org',
       'http://192.168.1.5:3000',
@@ -209,8 +218,8 @@ describe('remoteServerVerdictNote (TODO-072 (3))', () => {
       'http://api.localhost',
       'nope',
     ]) {
-      expect(remoteServerVerdictNote(url)).toMatch(
-        /^This verdict depends on this server's report: .* \(verification procedure §3\.1\) or directly with a node or a block explorer \(§3\.2\)\.$/,
+      expect(remoteServerReportNote(url)).toMatch(
+        /^This server is not on this machine: .* \(verification procedure §3\.1\) or directly with a node or a block explorer \(§3\.2\)\.$/,
       );
     }
   });

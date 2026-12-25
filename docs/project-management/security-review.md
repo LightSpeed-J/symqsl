@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.59.0 |
+| バージョン | 0.60.0 |
 | 最終更新日 | 2026-12-25 |
 | 対象システム | symqsl |
 
@@ -160,6 +160,7 @@
 | 2026-12-20 | TODO-098: Issueの仕分けのスクリプト（triage:export・triage:check）と手順の明確化（securityの分類・sensitive-dataのフラグの扱い、コメントID、表示名） | 3 | T1（合格） | なし | Low 1件: 文書のディレクトリの条件が実装より少ない（実装の方が厳しいため受容）。同じuidの競合は前提が既に書き換え可能なため対応不要 |
 | 2026-12-25 | TODO-023 (3)（`GET /callsigns/attestations`の`toHeight`。範囲外の高さにノードが空の一覧を返すことへの対処を含む） | 2 | T1合格 | 0→0 | 無し（Low 3件〔古いサーバーの説明、サーバーに伝わる情報の記載、実ノードのテストの条件〕は対応済み） |
 | 2026-12-25 | TODO-099: npm release criteria (technical guide §2.4 ja/en, decision log 2026-12-25, CLAUDE.md, SECURITY.md) | 3 | Pass (T1) | 0/0 | none |
+| 2026-12-25 | TODO-072: get checks an approved card's signatures itself (client/qslCard.ts, client/commands/get.ts, client/cli.ts, src/qsl/qslService.ts, external design §3.5/§6, verification procedure) | 3 | Pass (T1) | 0/0 | none open; accepted residual risk: confirmation, its time and height, and hidden revocations are the server's report (internal design §6.9) |
 
 ## 9. 変更履歴
 
@@ -225,3 +226,4 @@
 | 0.57.1 | 2026-12-20 | §4: Issueの仕分けの範囲に書き出しと実行前の確認のスクリプト（scripts/triage.mjs・triageCore.mjs）を加えた（TODO-098）。updatedAtの欠落でOKにしない、内容のハッシュの比較、偽のディレクトリの拒否、失敗時の削除 |
 | 0.58.0 | 2026-12-25 | TODO-023 (3)のレビューを記録 |
 | 0.59.0 | 2026-12-25 | TODO-099（npmに新しい版を公開する基準）の実施記録を追加 |
+| 0.60.0 | 2026-12-25 | TODO-072（`get`による承認済みのカードの署名の検証）の実施記録を追加 |

@@ -11,6 +11,8 @@ import {
 } from './networkInfo.js';
 import { addressHexToBase32 } from './address.js';
 import { searchConfirmedTransactions } from './restClient.js';
+import { getFacade } from '../../client/facade.js';
+import { confirmedCardProblem } from '../../client/qslCard.js';
 import { getQslCard } from '../qsl/qslService.js';
 
 // `npm run test:live` only (vitest.live.config.ts, TODO-086): checks that the live testnet node
@@ -77,5 +79,7 @@ describe('live SYMBOL testnet node (TODO-086)', () => {
     expect(card).toMatchObject({ state: 'approved', confirmedAtHeight: '3892814' });
     expect(card).toHaveProperty('issuerPublicKey', expect.stringMatching(/^[0-9A-F]{64}$/));
     expect(card).toHaveProperty('approverPublicKey', expect.stringMatching(/^[0-9A-F]{64}$/));
+    // The node's answer carries what `get` needs to check both signatures (TODO-072).
+    expect(confirmedCardProblem(getFacade('testnet'), CONFIRMED_CARD, card)).toBeUndefined();
   });
 });

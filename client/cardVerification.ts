@@ -75,9 +75,14 @@ export function assertQsoDateTimeIsUtc(data: QslCardData): void {
 
 /**
  * Notes and warnings about an approved card's QSO data that a verifier must weigh (TODO-064 (2)–(4)),
- * one line each. `confirmedAtMs` is the confirmation time (Unix ms), when known.
+ * one line each. `confirmedAtMs` is the confirmation time (Unix ms), when known. When it is not,
+ * `deadlineMs`, the deadline both accounts signed, still bounds it: nothing confirms after it.
  */
-export function cardVerificationNotes(data: QslCardData, confirmedAtMs: number | undefined): string[] {
+export function cardVerificationNotes(
+  data: QslCardData,
+  confirmedAtMs: number | undefined,
+  deadlineMs?: number,
+): string[] {
   const notes: string[] = [];
   // (2) Attestations are judged at the confirmation, not at the QSO.
   const qsoMs = utcInstantMs(data.qsoDateTimeUtc);
@@ -94,6 +99,15 @@ export function cardVerificationNotes(data: QslCardData, confirmedAtMs: number |
       notes.push(
         `NOTE: the card was confirmed ${days} days after the QSO. Attestations are judged at the confirmation, ` +
           'so they do not show who held the callsigns at the QSO time.',
+      );
+    }
+  }
+  if (confirmedAtMs === undefined) {
+    notes.push('WARNING: the server reported no usable confirmation time, so the QSO time was not compared with it.');
+    if (qsoMs !== undefined && deadlineMs !== undefined && qsoMs > deadlineMs) {
+      notes.push(
+        `WARNING: the QSO time (${data.qsoDateTimeUtc}) is after the deadline both accounts signed ` +
+          `(${new Date(deadlineMs).toISOString()}): the card cannot record a QSO that had not happened yet.`,
       );
     }
   }
@@ -183,11 +197,11 @@ export function plainHttpServerWarning(serverUrl: string): string | undefined {
 }
 
 /**
- * The note `get` adds for an approved card read through a server not on this machine (TODO-072 (3)):
- * until `get` checks the confirmed transaction's signatures itself (TODO-072 (1)(2)), the verdict is
- * only that server's report. Undefined for a loopback server; an unparsable URL counts as remote.
+ * The note `get` adds for an approved card it has checked itself (TODO-072), when the server is not
+ * on this machine: what is still only that server's report. Undefined for a loopback server; an
+ * unparsable URL counts as remote.
  */
-export function remoteServerVerdictNote(serverUrl: string): string | undefined {
+export function remoteServerReportNote(serverUrl: string): string | undefined {
   let hostname: string;
   try {
     hostname = new URL(serverUrl).hostname;
@@ -196,9 +210,8 @@ export function remoteServerVerdictNote(serverUrl: string): string | undefined {
   }
   if (isLoopbackHost(hostname)) return undefined;
   return (
-    "This verdict depends on this server's report: get does not yet check the confirmed transaction's " +
-    'signatures, so a hostile server could show as approved (and attested) a card neither station signed. ' +
-    'Before accepting the card, check it through a server on your own machine (verification procedure §3.1) or ' +
-    'directly with a node or a block explorer (§3.2).'
+    'This server is not on this machine: it could report a card that was never confirmed, or a false time, or hide ' +
+    'a revocation. Before accepting the card, check these through a server on ' +
+    'your own machine (verification procedure §3.1) or directly with a node or a block explorer (§3.2).'
   );
 }

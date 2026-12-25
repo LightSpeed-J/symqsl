@@ -13,7 +13,7 @@ import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { decodeUtf8Input, parseAdifRecords, qslCardDataFromAdifRecord } from './adif.js';
-import { assertQsoDateTimeIsUtc, checkServerUrl, remoteServerVerdictNote } from './cardVerification.js';
+import { assertQsoDateTimeIsUtc, checkServerUrl, remoteServerReportNote } from './cardVerification.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
@@ -1054,7 +1054,7 @@ function reportCardAttestations(attestations: CardAttestations): void {
       return;
     case 'strictFailed':
       // runGet reports a strict failure itself and never asks; never stay silent if another caller does.
-      report('Attestations were not checked: the card failed the strict check; the callsigns are UNVERIFIED.');
+      report('Attestations were not checked: the card failed its checks; the callsigns are UNVERIFIED.');
       return;
     case 'noUsableTime':
       report(
@@ -1101,10 +1101,13 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   // problems go to stderr; the JSON output stays the server's view, escaped.
   const reading = await readCard(server, aggregateTransactionHash);
   const { card, strict, verifierNotes } = reading;
-  const strictProblem = strict !== undefined && 'problem' in strict ? strict.problem : undefined;
-  const failedStrictWarning = (problem: string) =>
-    `WARNING: ${problem}. symqsl's approve would not have shown this card as it is; do not accept it ` +
-    'without checking the message bytes yourself (verification procedure §3.2).';
+  const strictProblem = strict !== undefined && 'problem' in strict ? strict : undefined;
+  const failedStrictWarning = ({ problem, about }: { problem: string; about: 'signatures' | 'message' }) =>
+    about === 'signatures'
+      ? `WARNING: ${problem}. Nothing shows that both accounts signed this card: do not accept it as approved on ` +
+        "this server's word; check it directly with a node (verification procedure §3.2)."
+      : `WARNING: ${problem}. symqsl's approve would not have shown this card as it is; do not accept it ` +
+        'without checking the message bytes yourself (verification procedure §3.2).';
   // create names the file after the uppercase hash (symbol-sdk's Hash256.toString()).
   const savedSubmission = defaultSubmissionFileName(aggregateTransactionHash.toUpperCase());
   if (card.state === 'approved' && /^[0-9A-Fa-f]{64}$/.test(aggregateTransactionHash) && existsSync(savedSubmission)) {
@@ -1116,8 +1119,14 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
   }
   if (strictProblem !== undefined) report(failedStrictWarning(strictProblem));
   for (const note of verifierNotes) report(note);
-  const remoteNote = card.state === 'approved' ? remoteServerVerdictNote(serverUrl) : undefined;
-  if (remoteNote !== undefined) report(remoteNote);
+  if (strict !== undefined && strictProblem?.about !== 'signatures') {
+    report(
+      'Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. ' +
+        "NOT checked: that it was confirmed, and when; that is the server's report.",
+    );
+    const remoteNote = remoteServerReportNote(serverUrl);
+    if (remoteNote !== undefined) report(remoteNote);
+  }
   if (format === 'json') {
     if (card.state !== 'awaiting_approval') {
       // Escaped like pending's output: the card's text is the issuer's, read leniently (stays valid JSON).
@@ -1128,7 +1137,8 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
         // Never an ATTESTED line for callsigns read leniently (security-critic, TODO-064); and repeat
         // the warning, which the JSON has scrolled away.
         report(
-          `Attestations were not checked: the card failed the strict check. ${failedStrictWarning(strictProblem)}`,
+          `Attestations were not checked: the card failed the ${strictProblem.about === 'signatures' ? 'signature' : 'strict'} ` +
+            `check. ${failedStrictWarning(strictProblem)}`,
         );
       }
       return;

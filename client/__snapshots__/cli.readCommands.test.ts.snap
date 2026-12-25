@@ -151,7 +151,8 @@ exports[`get > exports an approved card as ADIF with the attestation judgment, a
 {
   "approved": {
     "code": 0,
-    "stderr": "fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust
+    "stderr": "Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust
 toCallsign: QA2YYY is NOT attested for this key by anyone you trust
 ",
     "stdout": "<STATION_CALLSIGN:6>QA1ZZZ<CALL:6>QA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<EOR>
@@ -169,11 +170,12 @@ toCallsign: QA2YYY is NOT attested for this key by anyone you trust
 exports[`get > judges attestations at the confirmation time against the trusted attestors 1`] = `
 {
   "code": 0,
-  "stderr": "fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust
+  "stderr": "Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust
 toCallsign: QA2YYY is ATTESTED for this key by: Club A (license-document, until 2099-12-31T23:59:59Z)
 ",
   "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "<CONFIRMED_AT>",
@@ -190,7 +192,11 @@ toCallsign: QA2YYY is ATTESTED for this key by: Club A (license-document, until 
   },
   "messageHex": "<MESSAGE_HEX>",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
 }
@@ -202,9 +208,10 @@ exports[`get > notes a QSO time after the confirmation and the same base callsig
   "stderr": "WARNING: the QSO time (2026-09-20T10:00:00Z) is after the card was confirmed (2026-09-13T00:00:00.000Z): the card cannot record a QSO that had not happened yet.
 NOTE: toCallsign "QA1ZZZ/P": only the base callsign QA1ZZZ can be attested; the prefix or suffix is the station's own statement.
 WARNING: both callsigns have the base callsign QA1ZZZ. One station can make such a card with two accounts; do not accept it as a QSO between two stations.
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 ",
   "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "122007133000",
@@ -221,7 +228,11 @@ WARNING: both callsigns have the base callsign QA1ZZZ. One station can make such
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A225141315A5A5A2F50222C2271736F4461746554696D65557463223A22323032362D30392D32305431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
 }
@@ -230,10 +241,11 @@ WARNING: both callsigns have the base callsign QA1ZZZ. One station can make such
 exports[`get > notes that a saved submission may go once the approval is confirmed elsewhere 1`] = `
 {
   "code": 0,
-  "stderr": "This server reports the card approved. Once that is confirmed through another server or a block explorer, symqsl-submission-AAAAAAAAAAAAAAAA.json is no longer needed and may be deleted.
+  "stderr": "This server reports the card approved. Once that is confirmed through another server or a block explorer, symqsl-submission-DF47858FD2B7DFBC.json is no longer needed and may be deleted.
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 ",
   "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "122007133000",
@@ -250,7 +262,11 @@ exports[`get > notes that a saved submission may go once the approval is confirm
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
 }
@@ -286,6 +302,7 @@ exports[`get > refuses to export a card that fails the strict check as ADIF 1`] 
 {
   "code": 1,
   "stderr": "WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 Not exported as ADIF: the message fails the strict rules (QSL message has an unknown field "extra")
 ",
   "stdout": "",
@@ -326,11 +343,12 @@ exports[`get > says so when attestations cannot be checked, or there is no usabl
   "badBase": {
     "code": 0,
     "stderr": "NOTE: fromCallsign "QA1ABC/QA2ABC" has no single base callsign, so no attestation can cover it.
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 fromCallsign "QA1ABC/QA2ABC": its base callsign cannot be told, so it is not checked (UNVERIFIED).
 toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
 ",
     "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "122007133000",
@@ -347,17 +365,22 @@ toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not c
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141314142432F514132414243222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "61600",
+  "deadline": "<DEADLINE>"
 }
 ",
   },
   "lookupFails": {
     "code": 0,
-    "stderr": "fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust (could not check Club A)
+    "stderr": "Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+fromCallsign: QA1ZZZ is NOT attested for this key by anyone you trust (could not check Club A)
 toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not check Club A)
 ",
     "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "122007133000",
@@ -374,16 +397,22 @@ toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not c
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
   },
   "noTime": {
     "code": 0,
-    "stderr": "The server gave no usable confirmation time, so attestations were not checked; the callsigns are UNVERIFIED.
+    "stderr": "WARNING: the server reported no usable confirmation time, so the QSO time was not compared with it.
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+The server gave no usable confirmation time, so attestations were not checked; the callsigns are UNVERIFIED.
 ",
     "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "<FUTURE>",
@@ -400,7 +429,11 @@ toCallsign: QA2YYY is NOT attested for this key by anyone you trust (could not c
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
   },
@@ -445,12 +478,13 @@ exports[`get > shows a pending card with the deadline the server reports, or why
 }
 `;
 
-exports[`get > shows an approved card that passes the strict check 1`] = `
+exports[`get > shows an approved card that passes the signature and strict checks 1`] = `
 {
   "code": 0,
-  "stderr": "",
+  "stderr": "Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+",
   "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "122007133000",
@@ -467,7 +501,11 @@ exports[`get > shows an approved card that passes the strict check 1`] = `
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
 }
@@ -477,10 +515,11 @@ exports[`get > warns about a card whose message fails the strict check, and neve
 {
   "code": 0,
   "stderr": "WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 Attestations were not checked: the card failed the strict check. WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
 ",
   "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "<CONFIRMED_AT>",
@@ -497,7 +536,11 @@ Attestations were not checked: the card failed the strict check. WARNING: the me
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F222C226578747261223A2278227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "61600",
+  "deadline": "<DEADLINE>"
 }
 ",
 }
@@ -507,14 +550,16 @@ exports[`get > warns when ADIF export leaves out the band and non-ASCII fields, 
 {
   "disagree": {
     "code": 0,
-    "stderr": "WARNING: the card's band (40m) and its frequency ("14.074" MHz, in 20m) disagree; your logging software may flag the record.
+    "stderr": "Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+WARNING: the card's band (40m) and its frequency ("14.074" MHz, in 20m) disagree; your logging software may flag the record.
 ",
     "stdout": "<STATION_CALLSIGN:6>QA1ZZZ<CALL:6>QA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<BAND:3>40m<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<COMMENT:7>TNX QSO<FREQ:6>14.074<EOR>
 ",
   },
   "leftOut": {
     "code": 0,
-    "stderr": "WARNING: BAND is left out: "HF" is not an ADIF band (such as 40m) or a frequency that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.
+    "stderr": "Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
+WARNING: BAND is left out: "HF" is not an ADIF band (such as 40m) or a frequency that falls in one, and there is no usable frequencyMhz. Add the band in your logging software.
 WARNING: COMMENT is left out: ADIF (.adi) fields can only hold printable ASCII. The full card is in the JSON output (get without --format adif).
 ",
     "stdout": "<STATION_CALLSIGN:6>QA1ZZZ<CALL:6>QA2YYY<QSO_DATE:8>20260912<TIME_ON:6>100000<MODE:2>CW<RST_SENT:3>599<RST_RCVD:3>579<EOR>
@@ -527,10 +572,11 @@ exports[`get > warns when the server's decoded data does not re-encode to the me
 {
   "code": 0,
   "stderr": "WARNING: the server's decoded data differs from the raw message. symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
+Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 Attestations were not checked: the card failed the strict check. WARNING: the server's decoded data differs from the raw message. symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
 ",
   "stdout": "{
-  "aggregateTransactionHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "aggregateTransactionHash": "<CARD_ID>",
   "state": "approved",
   "confirmedAtHeight": "1234",
   "confirmedAtTimestamp": "122007133000",
@@ -547,7 +593,11 @@ Attestations were not checked: the card failed the strict check. WARNING: the se
   },
   "messageHex": "007B2266726F6D43616C6C7369676E223A225141315A5A5A222C22746F43616C6C7369676E223A22514132595959222C2271736F4461746554696D65557463223A22323032362D30392D31325431303A30303A30305A222C2262616E64223A22374D487A222C226D6F6465223A224357222C2272737453656E74223A22353939222C227273745265636569766564223A22353739222C22636F6D6D656E74223A22544E582051534F227D",
   "issuerPublicKey": "D04AB232742BB4AB3A1368BD4615E4E6D0224AB71A016BAF8520A332C9778737",
-  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0"
+  "approverPublicKey": "A09AA5F47A6759802FF955F8DC2D2A14A5C99D23BE97F864127FF9383455A4F0",
+  "issuerSignature": "<ISSUER_SIGNATURE>",
+  "approverSignature": "<APPROVER_SIGNATURE>",
+  "maxFee": "60800",
+  "deadline": "<DEADLINE>"
 }
 ",
 }

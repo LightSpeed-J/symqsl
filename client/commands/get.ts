@@ -9,28 +9,74 @@ import { checkAttestations, type AttestationCheck } from '../attestationCheck.js
 import { cardVerificationNotes, strictCardData } from '../cardVerification.js';
 import { quoted } from '../displaySafe.js';
 import { getFacade, type SymbolNetwork } from '../facade.js';
+import { confirmedCardProblem } from '../qslCard.js';
 import type { JudgedAt, TrustedAttestor } from '../attestationJudgment.js';
 import { loadTrustedAttestors, trustedAttestorsPath } from '../trustedAttestors.js';
 import { assertFreshCheck, networkTimestampToIso, type CheckedServer } from './common.js';
 
-export type StrictReading = ReturnType<typeof strictCardData>;
+/**
+ * An approved card's strictly decoded data, or why the card must not be relied on: `signatures`,
+ * the reported content is not shown to be what both accounts signed (TODO-072); `message`, it is,
+ * but the message fails the approval rules (TODO-064 (1)).
+ */
+export type StrictReading = { data: QslCardData } | { problem: string; about: 'signatures' | 'message' };
 
 /** A card as the server reports it, with what a verifier must weigh (TODO-064). */
 export interface CardReading {
   card: QslCardView;
-  /** For an approved card only: the strict decoding of its message bytes, or why it fails. */
+  /** For an approved card only: its data once the signatures and the message are checked, or why not. */
   strict?: StrictReading;
   /** Notes about the strictly decoded data (QSO time, prefixes/suffixes, same base callsign). */
   verifierNotes: string[];
 }
 
 /**
+ * The server's answer reduced to the fields a card has. Anything else a server adds (say, a made-up
+ * "attestedBy") would be shown next to checked values. A state other than the three known ones is
+ * refused: `"Approved"` would skip every check of an approved card and still read as one. A card
+ * that is not approved has no content to show. The confirmation height and time, which nothing here can
+ * check, are kept only as the decimals they must be (security-critic, TODO-072).
+ */
+function knownCardFields(answer: unknown, cardId: string): QslCardView {
+  const card = (typeof answer === 'object' && answer !== null ? answer : {}) as QslCardView;
+  const { aggregateTransactionHash, state } = card;
+  if (state === 'awaiting_approval' || state === 'rejected_or_expired') {
+    // Shown as it is, unlike an approved card's, which confirmedCardProblem checks.
+    if (
+      typeof aggregateTransactionHash !== 'string' ||
+      aggregateTransactionHash.toLowerCase() !== cardId.toLowerCase()
+    ) {
+      throw new Error('The server returned a card with another ID');
+    }
+    return { aggregateTransactionHash, state };
+  }
+  if (state !== 'approved') throw new Error('The server returned no known card state');
+  const decimal = (value: unknown) => (typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : undefined);
+  return {
+    aggregateTransactionHash,
+    state,
+    confirmedAtHeight: decimal(card.confirmedAtHeight),
+    confirmedAtTimestamp: decimal(card.confirmedAtTimestamp),
+    network: card.network,
+    data: card.data,
+    messageHex: card.messageHex,
+    issuerPublicKey: card.issuerPublicKey,
+    approverPublicKey: card.approverPublicKey,
+    issuerSignature: card.issuerSignature,
+    approverSignature: card.approverSignature,
+    maxFee: card.maxFee,
+    deadline: card.deadline,
+  };
+}
+
+/**
  * Reads card `cardId`. An approved card must say it is on the server's checked network (TODO-064
- * (6)); its message bytes are decoded strictly, and only strictly decoded data gets verifier notes.
+ * (6)), and be the card with that ID, signed by both accounts (TODO-072); its message bytes are then
+ * decoded strictly, and only strictly decoded data gets verifier notes.
  */
 export async function readCard(server: CheckedServer, cardId: string): Promise<CardReading> {
   assertFreshCheck(server);
-  const card = await getQslCard(server.serverUrl, cardId);
+  const card = knownCardFields(await getQslCard(server.serverUrl, cardId), cardId);
   let strict: StrictReading | undefined;
   if (card.state === 'approved') {
     if (card.network !== server.network) {
@@ -38,27 +84,71 @@ export async function readCard(server: CheckedServer, cardId: string): Promise<C
         `The server reports this card on ${card.network === undefined ? 'no network' : quoted(card.network)}, but this command is for ${server.network}`,
       );
     }
-    strict = strictCardData(card);
+    const unsigned = confirmedCardProblem(getFacade(server.network), cardId, card);
+    if (unsigned !== undefined) {
+      strict = { problem: unsigned, about: 'signatures' };
+    } else {
+      const decoded = strictCardData(card);
+      strict = 'problem' in decoded ? { ...decoded, about: 'message' } : decoded;
+    }
   }
   // Only about the strictly decoded data: a lenient reading is not what the card's bytes say.
   const verifierNotes =
     strict !== undefined && !('problem' in strict)
-      ? cardVerificationNotes(strict.data, confirmedAtMs(card, server.network))
+      ? [
+          ...(hasImpossibleConfirmationTime(card)
+            ? [
+                'WARNING: the confirmation time the server reported does not fit the deadline both accounts signed, ' +
+                  'so it cannot be true and is not used.',
+              ]
+            : []),
+          ...cardVerificationNotes(
+            strict.data,
+            confirmedAtMs(card, server.network),
+            networkTimeMs(card.deadline, server.network),
+          ),
+        ]
       : [];
   return { card, ...(strict !== undefined ? { strict } : {}), verifierNotes };
 }
 
 /**
+ * How long before its deadline a card can be confirmed: the network's `maxBondedTransactionLifetime`
+ * (48h on the public networks), with one hour of slack for clocks.
+ */
+const MAX_BONDED_LIFETIME_MS = 49n * 60n * 60n * 1000n;
+
+/**
+ * Whether the reported confirmation time contradicts the card's signed deadline (after it, or
+ * earlier than the network accepts such a deadline). The deadline is part of what both accounts
+ * signed, so this bounds what a hostile server can claim alone, e.g. a time before a revocation. It
+ * is no evidence against the signers: they choose the deadline, so signers colluding with the server
+ * can make a card with a deadline long past that never confirmed (security-critic, TODO-072).
+ */
+function hasImpossibleConfirmationTime(card: QslCardView): boolean {
+  const { confirmedAtTimestamp: timestamp, deadline } = card;
+  if (timestamp === undefined || !/^\d{1,20}$/.test(timestamp)) return false;
+  if (deadline === undefined || !/^\d{1,20}$/.test(deadline)) return true;
+  return BigInt(timestamp) > BigInt(deadline) || BigInt(timestamp) + MAX_BONDED_LIFETIME_MS < BigInt(deadline);
+}
+
+/**
  * The confirmation time (Unix ms) of an approved card, from the server-reported network timestamp;
- * undefined when missing, malformed or in the future.
+ * undefined when missing, malformed, in the future or not possible for the card's deadline.
  */
 export function confirmedAtMs(card: QslCardView, network: SymbolNetwork): number | undefined {
-  const timestamp = card.confirmedAtTimestamp;
+  if (hasImpossibleConfirmationTime(card)) return undefined;
+  const timeMs = networkTimeMs(card.confirmedAtTimestamp, network);
+  return timeMs !== undefined && timeMs <= Date.now() ? timeMs : undefined;
+}
+
+/** A decimal network timestamp as Unix ms; undefined when missing, malformed or out of range. */
+function networkTimeMs(timestamp: string | undefined, network: SymbolNetwork): number | undefined {
   if (timestamp === undefined || !/^\d{1,20}$/.test(timestamp)) return undefined;
   const timeMs = getFacade(network)
     .network.toDatetime(new NetworkTimestamp(BigInt(timestamp)))
     .getTime();
-  return Number.isFinite(timeMs) && timeMs <= Date.now() ? timeMs : undefined;
+  return Number.isFinite(timeMs) ? timeMs : undefined;
 }
 
 /**
@@ -94,7 +184,7 @@ export type CardAttestations =
   /** Not an approved card with both keys, or no trusted attestors: nothing to say. */
   | { kind: 'none' }
   /**
-   * The card failed the strict check: its callsigns are not judged, since what the server decoded is
+   * The card failed the signature or strict check: its callsigns are not judged, since what the server decoded is
    * not what the card's bytes say (security-critic, TODO-064). They stay UNVERIFIED.
    */
   | { kind: 'strictFailed' }

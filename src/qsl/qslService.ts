@@ -785,7 +785,7 @@ export function extractConfirmedQslCard(
   messageHex: string;
   issuerPublicKey: string;
   approverPublicKey: string;
-} {
+} & Pick<QslCardView, 'issuerSignature' | 'approverSignature' | 'maxFee' | 'deadline'> {
   const notAQslCard = (reason: string) =>
     new NotAQslCardError(`Confirmed transaction ${aggregateTransactionHash} is not a symqsl QSL card (${reason})`);
   const transaction = confirmedTransactionJson.transaction as
@@ -793,6 +793,10 @@ export function extractConfirmedQslCard(
         type?: unknown;
         network?: unknown;
         signerPublicKey?: unknown;
+        signature?: unknown;
+        maxFee?: unknown;
+        deadline?: unknown;
+        cosignatures?: unknown;
         transactions?: { transaction?: ConfirmedEmbeddedTransfer }[];
       }
     | undefined;
@@ -860,6 +864,41 @@ export function extractConfirmedQslCard(
     messageHex: (dataTransfer.message as string).toUpperCase(),
     issuerPublicKey: issuer.toUpperCase(),
     approverPublicKey: approver.toUpperCase(),
+    ...signedFields(transaction, approver),
+  };
+}
+
+const SIGNATURE_PATTERN = /^[0-9a-fA-F]{128}$/;
+const UINT64_PATTERN = /^\d{1,20}$/;
+
+/**
+ * The parts of a confirmed card a reader needs to check its signatures (TODO-072). A malformed or
+ * missing one is left out rather than failing the lookup: the reader then cannot verify the card and
+ * says so. The approver's cosignature can be missing for real: a multisig account's cosigners sign
+ * in its place (symqsl's own `approve` never makes such a card).
+ */
+function signedFields(
+  transaction: { signature?: unknown; maxFee?: unknown; deadline?: unknown; cosignatures?: unknown },
+  approver: string,
+): Pick<QslCardView, 'issuerSignature' | 'approverSignature' | 'maxFee' | 'deadline'> {
+  const { signature, maxFee, deadline } = transaction;
+  const cosignatures = (Array.isArray(transaction.cosignatures) ? transaction.cosignatures : []) as ({
+    signerPublicKey?: unknown;
+    signature?: unknown;
+  } | null)[];
+  const approval = cosignatures.find(
+    (entry) =>
+      typeof entry?.signerPublicKey === 'string' && entry.signerPublicKey.toUpperCase() === approver.toUpperCase(),
+  )?.signature;
+  return {
+    ...(typeof signature === 'string' && SIGNATURE_PATTERN.test(signature)
+      ? { issuerSignature: signature.toUpperCase() }
+      : {}),
+    ...(typeof approval === 'string' && SIGNATURE_PATTERN.test(approval)
+      ? { approverSignature: approval.toUpperCase() }
+      : {}),
+    ...(typeof maxFee === 'string' && UINT64_PATTERN.test(maxFee) ? { maxFee } : {}),
+    ...(typeof deadline === 'string' && UINT64_PATTERN.test(deadline) ? { deadline } : {}),
   };
 }
 

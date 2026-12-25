@@ -63,6 +63,16 @@ export interface QslCardView {
   /** Public key (uppercase hex) of the account that cosigned (approved) the card, present only once
    * approved. `data.toCallsign` is likewise self-declared by the issuer. */
   approverPublicKey?: string;
+  /**
+   * What a reader needs, with the fields above, to rebuild the aggregate and check both signatures
+   * itself instead of trusting this report (TODO-072): the issuer's signature and the approver's
+   * cosignature (uppercase hex), and the signed fee limit and deadline (decimal). Present only once
+   * approved, and each only when the node's answer has it in that form.
+   */
+  issuerSignature?: string;
+  approverSignature?: string;
+  maxFee?: string;
+  deadline?: string;
 }
 
 /**
