@@ -1,3 +1,4 @@
+import { SEARCH_HEIGHT_PATTERN } from '../directory/attestation.js';
 import type { CosignatureJson } from '../symbol/restClient.js';
 
 /** Thrown for malformed request input; the app error handler maps this to HTTP 400. */
@@ -60,6 +61,15 @@ export function requireCosignature(value: unknown): CosignatureJson {
     signature: requireHexSignatureField(data.signature, 'cosignature.signature'),
     parentHash: requireHexKey(data.parentHash, 'cosignature.parentHash'),
   };
+}
+
+/** Validates an optional block height that bounds a node search; absent stays `undefined`. */
+export function optionalSearchHeight(value: unknown, fieldName: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !SEARCH_HEIGHT_PATTERN.test(value)) {
+    throw new ValidationError(`${fieldName} must be a block height of 1-15 digits`);
+  }
+  return value;
 }
 
 // A Symbol address in its usual text form: 39 base32 characters (e.g. "TB...") for both networks.

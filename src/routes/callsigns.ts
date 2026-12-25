@@ -19,7 +19,13 @@ import {
   lookupAttestations,
   relayDirectoryTransaction,
 } from '../directory/attestationService.js';
-import { requestBody, requireHexKey, requirePayloadObject, ValidationError } from './validation.js';
+import {
+  optionalSearchHeight,
+  requestBody,
+  requireHexKey,
+  requirePayloadObject,
+  ValidationError,
+} from './validation.js';
 import { CANONICAL_CALLSIGN_PATTERN } from '../directory/callsign.js';
 
 /**
@@ -106,8 +112,9 @@ export function createCallsignsRouter(deps: {
       if (!deps.lookupRateLimiter.checkAndConsume(clientKey(req))) throw new RateLimitError();
       const station = requireHexKey(req.query.station, 'station').toUpperCase();
       const attestor = requireHexKey(req.query.attestor, 'attestor').toUpperCase();
+      const toHeight = optionalSearchHeight(req.query.toHeight, 'toHeight');
       if (!deps.lookupGlobalRateLimiter.checkAndConsume(reserveKey(req))) throw new RateLimitError();
-      res.json(await attestations(station, attestor));
+      res.json(await attestations(station, attestor, toHeight));
     } catch (error) {
       next(error);
     }

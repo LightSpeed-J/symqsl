@@ -14,7 +14,13 @@ import {
   verifyTransactionSignature,
   type ParsedTransactionPayload,
 } from '../symbol/transactionPayload.js';
-import { attestationKey, decodeAttestationStrict, decodeRevocationStrict, looksLikeRevocation } from './attestation.js';
+import {
+  attestationKey,
+  decodeAttestationStrict,
+  decodeRevocationStrict,
+  looksLikeRevocation,
+  SEARCH_HEIGHT_PATTERN,
+} from './attestation.js';
 import { InvalidCallsignClaimError, type ClaimNetworkContext } from './directoryService.js';
 
 // The server side of third-party attestations (TODO-023, design study §3.4/§3.5/§4.9): checking the
@@ -304,16 +310,28 @@ function revocationEntry(json: Json): RevocationEntry | undefined {
  * address), each confirmed aggregate fetched (at most {@link MAX_ATTESTATIONS_PER_LOOKUP}), and one
  * page of the attestor's top-level transfers to the station. Best-effort and unverified: the CLI
  * rebuilds and checks every entry, and treats an incomplete revocation list as "not attested".
+ *
+ * `toHeight` (matching `SEARCH_HEIGHT_PATTERN`) leaves out everything confirmed after that height in
+ * the node's search itself: transfers sent later with a leaked attestor key then can't fill the page.
  */
 export async function lookupAttestations(
   stationPublicKey: string,
   attestorPublicKey: string,
+  toHeight?: string,
 ): Promise<AttestationLookupResult> {
+  // Rechecked here because a value out of range would silently empty the lists (see the pattern).
+  if (toHeight !== undefined && !SEARCH_HEIGHT_PATTERN.test(toHeight)) throw new Error('toHeight is out of range');
+  const heightFilter: Record<string, string> = toHeight === undefined ? {} : { toHeight };
   const network = await getNetworkIdentifier();
   const stationAddress = publicKeyToAddressHex(stationPublicKey, NETWORK_BYTES[network]);
   const [metadataPage, revocationPage] = await Promise.all([
     searchConfirmedTransactions(
-      { type: String(TRANSACTION_TYPE.accountMetadata), embedded: 'true', signerPublicKey: attestorPublicKey },
+      {
+        type: String(TRANSACTION_TYPE.accountMetadata),
+        embedded: 'true',
+        signerPublicKey: attestorPublicKey,
+        ...heightFilter,
+      },
       ATTESTATION_SEARCH_PAGE_SIZE,
     ),
     searchConfirmedTransactions(
@@ -321,6 +339,7 @@ export async function lookupAttestations(
         type: String(TRANSACTION_TYPE.transfer),
         signerPublicKey: attestorPublicKey,
         recipientAddress: addressHexToBase32(stationAddress),
+        ...heightFilter,
       },
       ATTESTATION_SEARCH_PAGE_SIZE,
     ),

@@ -103,6 +103,20 @@ describe('lookupAttestations (TODO-023)', () => {
     expect((await lookupAttestations(STATION, ATTESTOR)).revocationsTruncated).toBe(true);
   });
 
+  it('bounds both searches by toHeight, and only when one is given', async () => {
+    rest.searchConfirmedTransactions.mockResolvedValue({ data: [] });
+    const bounds = () =>
+      rest.searchConfirmedTransactions.mock.calls.map(([filter]) => (filter as Record<string, string>).toHeight);
+    await lookupAttestations(STATION, ATTESTOR, '200');
+    expect(bounds()).toEqual(['200', '200']);
+    rest.searchConfirmedTransactions.mockClear();
+    await lookupAttestations(STATION, ATTESTOR);
+    expect(bounds()).toEqual([undefined, undefined]);
+    rest.searchConfirmedTransactions.mockClear();
+    await expect(lookupAttestations(STATION, ATTESTOR, '9223372036854775808')).rejects.toThrow('out of range');
+    expect(rest.searchConfirmedTransactions).not.toHaveBeenCalled();
+  });
+
   it('marks the lists incomplete on a full page or a failed fetch', async () => {
     rest.searchConfirmedTransactions.mockImplementation((filter: Record<string, string>) =>
       Promise.resolve({

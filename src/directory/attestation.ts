@@ -16,6 +16,13 @@ const METHOD_PATTERN = /^[\x20-\x7e]{1,64}$/;
 /** How far a revocation may reach back before its confirmation (design study §3.4). */
 export const MAX_REVOCATION_BACKDATE_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * The heights a search for attestations and revocations may be bounded by (`toHeight`): 1 to 15
+ * decimal digits, no leading zero. The bound matters: the Symbol REST gateway answers a height of
+ * 2^63 or more with an empty list instead of an error, which would read as "no revocations".
+ */
+export const SEARCH_HEIGHT_PATTERN = /^[1-9]\d{0,14}$/;
+
 export interface Attestation {
   network: DirectoryNetwork;
   callsign: string;

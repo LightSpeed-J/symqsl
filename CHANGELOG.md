@@ -11,6 +11,7 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 ### Added
 
 - **CLI:** every command that talks to a server warns when `--server` (or `SYMQSL_SERVER_URL`) is plain `http://` to a host other than this machine, since anyone on the network path could read and change the server's answers. Use `https://` for a server on another machine. On mainnet such a server is refused. A server address that is not `http(s)://<host>` is refused, and the CLI no longer follows redirects from the server.
+- **Server, CLI:** `GET /callsigns/attestations` takes an optional `toHeight`, and the CLI passes the cutoff height set with `attestors add --cutoff-height`. Someone holding an attestor's leaked key can no longer make that attestor's earlier attestations of a station uncheckable by sending it 100 or more transfers after the cutoff. Needs both the CLI and the server updated; with an older server the result is as before.
 
 ### Changed
 

@@ -221,11 +221,14 @@ export interface AttestationLookupResult {
   revocationsTruncated: boolean;
 }
 
+/** `toHeight` asks the server to leave out what was confirmed after that height; older servers ignore it. */
 export function lookupAttestations(
   baseUrl: string,
   stationPublicKey: string,
   attestorPublicKey: string,
+  toHeight?: string,
 ): Promise<AttestationLookupResult> {
   const query = new URLSearchParams({ station: stationPublicKey, attestor: attestorPublicKey });
+  if (toHeight !== undefined) query.set('toHeight', toHeight);
   return apiRequest(baseUrl, `/callsigns/attestations?${query.toString()}`, undefined, SLOW_READ_TIMEOUT_MS);
 }

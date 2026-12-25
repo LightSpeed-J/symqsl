@@ -9,6 +9,8 @@ import {
   getNetworkTimeMs,
   getRecommendedFeeMultiplier,
 } from './networkInfo.js';
+import { addressHexToBase32 } from './address.js';
+import { searchConfirmedTransactions } from './restClient.js';
 import { getQslCard } from '../qsl/qslService.js';
 
 // `npm run test:live` only (vitest.live.config.ts, TODO-086): checks that the live testnet node
@@ -41,6 +43,33 @@ describe('live SYMBOL testnet node (TODO-086)', () => {
     const minimum = await getMinFeeMultiplier();
     expect(minimum).toBeGreaterThanOrEqual(0n);
     expect(await getRecommendedFeeMultiplier()).toBeGreaterThanOrEqual(minimum);
+  });
+
+  it("bounds GET /callsigns/attestations' two searches by toHeight, inclusively", async () => {
+    // The same filters as lookupAttestations, on whatever entry the node lists first. An exclusive
+    // bound, or an empty answer to a combined filter, would hide a revocation without any error.
+    interface Entry {
+      meta: { height: string; hash?: string; aggregateHash?: string };
+      transaction: { signerPublicKey: string; recipientAddress?: string };
+    }
+    const search = async (filter: Record<string, string>) =>
+      (await searchConfirmedTransactions(filter, 100)).data as Entry[];
+    const hashOf = (entry: Entry) => entry.meta.hash ?? entry.meta.aggregateHash;
+    for (const kind of [{ type: '16724' }, { type: '16708', embedded: 'true' }]) {
+      const [known] = await search({ ...kind, toHeight: '3892814' });
+      const { signerPublicKey, recipientAddress } = known.transaction;
+      const filter = {
+        ...kind,
+        signerPublicKey,
+        ...(recipientAddress === undefined ? {} : { recipientAddress: addressHexToBase32(recipientAddress) }),
+      };
+      const height = Number(known.meta.height);
+      expect(height).toBeLessThanOrEqual(3892814);
+      const upTo = await search({ ...filter, toHeight: String(height) });
+      expect(upTo.map(hashOf)).toContain(hashOf(known));
+      const before = await search({ ...filter, toHeight: String(height - 1) });
+      expect(before.map(hashOf)).not.toContain(hashOf(known));
+    }
   });
 
   it('reads a confirmed card as approved, with both accounts', async () => {

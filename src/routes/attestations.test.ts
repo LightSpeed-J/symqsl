@@ -162,7 +162,17 @@ describe('GET /callsigns/attestations (TODO-023)', () => {
     const baseUrl = await start({ lookupAttestations: lookup });
     const query = `station=${'4'.repeat(64)}&attestor=${'a'.repeat(64)}`;
     expect((await fetch(`${baseUrl}/callsigns/attestations?${query}`)).status).toBe(200);
-    expect(lookup).toHaveBeenCalledWith('4'.repeat(64), 'A'.repeat(64));
+    expect(lookup).toHaveBeenLastCalledWith('4'.repeat(64), 'A'.repeat(64), undefined);
+    expect((await fetch(`${baseUrl}/callsigns/attestations?${query}&toHeight=4007259`)).status).toBe(200);
+    expect(lookup).toHaveBeenLastCalledWith('4'.repeat(64), 'A'.repeat(64), '4007259');
+    lookup.mockClear();
+    // Out of range would come back from the node as an empty, complete-looking list.
+    for (const bad of ['0', '01', '', '-1', '1.5', 'x', '1000000000000000', '9223372036854775808']) {
+      const response = await fetch(`${baseUrl}/callsigns/attestations?${query}&toHeight=${bad}`);
+      expect(response.status, bad).toBe(400);
+    }
+    expect((await fetch(`${baseUrl}/callsigns/attestations?${query}&toHeight=1&toHeight=2`)).status).toBe(400);
+    expect(lookup).not.toHaveBeenCalled();
     expect((await fetch(`${baseUrl}/callsigns/attestations?station=x&attestor=y`)).status).toBe(400);
   });
 });

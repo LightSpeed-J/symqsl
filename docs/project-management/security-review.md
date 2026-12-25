@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.57.1 |
-| 最終更新日 | 2026-12-20 |
+| バージョン | 0.58.0 |
+| 最終更新日 | 2026-12-25 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -158,6 +158,7 @@
 | 2026-12-20 | TODO-086: new scheduled workflow live-testnet.yml, network guard for npm test, live tests | 1 | Pass (T1) | none | Low: test:live uses an exported SYMBOL_NODE_URL locally (read-only public GETs) |
 | 2026-12-20 | TODO-089／TODO-091の未コミット差分（サーバーアドレスの検査、ハッシュロック量の厳密換算） | 3 | T1（合格） | なし（R1 Medium: mainnetでの平文http→拒否に変更、R2 Medium: resubmitのネットワーク→修正） | Low: 承認依頼の文面にhttpのURLが入りうる（受け手のCLIが警告・mainnetで拒否するため受容） |
 | 2026-12-20 | TODO-098: Issueの仕分けのスクリプト（triage:export・triage:check）と手順の明確化（securityの分類・sensitive-dataのフラグの扱い、コメントID、表示名） | 3 | T1（合格） | なし | Low 1件: 文書のディレクトリの条件が実装より少ない（実装の方が厳しいため受容）。同じuidの競合は前提が既に書き換え可能なため対応不要 |
+| 2026-12-25 | TODO-023 (3)（`GET /callsigns/attestations`の`toHeight`。範囲外の高さにノードが空の一覧を返すことへの対処を含む） | 2 | T1合格 | 0→0 | 無し（Low 3件〔古いサーバーの説明、サーバーに伝わる情報の記載、実ノードのテストの条件〕は対応済み） |
 
 ## 9. 変更履歴
 
@@ -221,3 +222,4 @@
 | 0.56.0 | 2026-12-20 | npm ci --ignore-scripts in the live workflow; guard documented as not a security boundary |
 | 0.57.0 | 2026-12-20 | checkServerUrl追加、redirect: 'error'、リダイレクト先を勧めない文面 |
 | 0.57.1 | 2026-12-20 | §4: Issueの仕分けの範囲に書き出しと実行前の確認のスクリプト（scripts/triage.mjs・triageCore.mjs）を加えた（TODO-098）。updatedAtの欠落でOKにしない、内容のハッシュの比較、偽のディレクトリの拒否、失敗時の削除 |
+| 0.58.0 | 2026-12-25 | TODO-023 (3)のレビューを記録 |

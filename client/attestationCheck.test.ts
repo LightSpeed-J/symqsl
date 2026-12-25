@@ -140,6 +140,33 @@ describe('checkAttestations (TODO-023)', () => {
     expect(result.unknown).toEqual([]);
   });
 
+  it.each([
+    [undefined, undefined],
+    [200n, '200'],
+    [999_999_999_999_999n, '999999999999999'],
+    // Out of the search's range (2^63 and up would empty the node's answer): not sent.
+    [0n, undefined],
+    [1_000_000_000_000_000n, undefined],
+    [9_223_372_036_854_775_808n, undefined],
+  ])('bounds the search by a cutoff of %s as %s', async (cutoffHeight, toHeight) => {
+    api.lookupAttestations.mockResolvedValue(null);
+    await checkAttestations({
+      serverUrl: 'http://x',
+      facade,
+      network: 'testnet',
+      stationPublicKey: station.keyPair.publicKey.toString(),
+      callsign: 'QA1ABC',
+      at: { timeMs: Date.now() },
+      trusted: [{ ...trusted[0], ...(cutoffHeight === undefined ? {} : { cutoffHeight }) }],
+    });
+    expect(api.lookupAttestations).toHaveBeenCalledWith(
+      'http://x',
+      station.keyPair.publicKey.toString(),
+      trusted[0].publicKey,
+      toHeight,
+    );
+  });
+
   it('marks a truncated attestation list, or an answer that is not an object, as not fully checked', async () => {
     api.lookupAttestations.mockResolvedValue({
       attestations: [],

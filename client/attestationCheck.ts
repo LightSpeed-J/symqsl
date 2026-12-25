@@ -1,6 +1,6 @@
 import { PublicKey } from 'symbol-sdk';
 import type { SymbolFacade } from 'symbol-sdk/symbol';
-import { looksLikeRevocation } from '../src/directory/attestation.js';
+import { looksLikeRevocation, SEARCH_HEIGHT_PATTERN } from '../src/directory/attestation.js';
 import type { DirectoryNetwork } from '../src/directory/callsign.js';
 import { lookupAttestations } from './apiClient.js';
 import {
@@ -24,6 +24,16 @@ export interface AttestationCheck extends Judgment {
   unknown: TrustedAttestor[];
 }
 
+/**
+ * The attestor's cutoff as a bound for the server's search, so that transfers sent after it with a
+ * leaked key can't crowd out the revocations before it. Safety doesn't depend on it: everything after
+ * the cutoff is ignored below whatever the server returns, so a cutoff the search can't take is left out.
+ */
+function searchHeight(attestor: TrustedAttestor): string | undefined {
+  const height = attestor.cutoffHeight?.toString();
+  return height !== undefined && SEARCH_HEIGHT_PATTERN.test(height) ? height : undefined;
+}
+
 /** Judges whether `stationPublicKey` is attested as `callsign` at `at` by any trusted attestor. */
 export async function checkAttestations(params: {
   serverUrl: string;
@@ -41,7 +51,7 @@ export async function checkAttestations(params: {
   result.unknown.push(...params.trusted.slice(MAX_ATTESTORS_PER_CHECK));
   const stationKey = new PublicKey(station);
   const answers = await Promise.allSettled(
-    attestors.map((attestor) => lookupAttestations(serverUrl, station, attestor.publicKey)),
+    attestors.map((attestor) => lookupAttestations(serverUrl, station, attestor.publicKey, searchHeight(attestor))),
   );
   answers.forEach((answer, index) => {
     const attestor = attestors[index];

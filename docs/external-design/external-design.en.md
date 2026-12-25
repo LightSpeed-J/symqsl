@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.22.3 (2026-12-19) |
+| Translated from | [`external-design.md`](external-design.md) version 0.23.0 (2026-12-25) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -637,12 +637,14 @@ Subject to §1.1's authentication; the request signer is the attestor. The serve
 
 **Errors**: as in §3.14.
 
-### 3.16 GET /callsigns/attestations?station=&attestor= — list attestations and revocations
+### 3.16 GET /callsigns/attestations?station=&attestor=&toHeight= — list attestations and revocations
 
 Called by the CLI to find one attestor's attestations of and revocations to one station (TODO-023; by `create --to-callsign`, `approve`, `get` and `attest check`, only when the user trusts attestors via `attestors add`). `station` and `attestor` are public keys (64 hex digits). The server reads one page (100 entries) each of the node's confirmed transactions:
 
 - the attestor's embedded account metadata transactions written to the station's address; each aggregate is then fetched (at most 10) and only the fields needed to rebuild it are returned. The node's search can't filter by station, so this reads the attestor's newest 100 entries (for all stations): for an attestor of many stations, older attestations may not be seen (`attestationsTruncated` is then `true`, and the CLI shows that attestor as not checked);
 - the attestor's top-level transfers to the station's address whose message starts like a revocation (`0x00` followed by `{"type":"symqsl-revoke-v1"`) — revocation candidates; ordinary transfers such as XYM payments are left out. If a candidate is malformed, `revocationsTruncated` is `true`.
+
+`toHeight` (optional) is a positive integer of 1 to 15 digits (no leading zero); anything confirmed after that height is left out of both searches. The CLI passes the attestor's cutoff height when the user has set one (`attestors add --cutoff-height`), so transfers sent in bulk after the cutoff with a leaked attestor key can't fill the page and push out the revocations before it (TODO-023 (3)). The range is limited because a Symbol node answers a height of 2^63 or more with an empty list rather than an error, which would read as "no revocations". The CLI does not pass a cutoff height outside the range, and it always drops entries after the cutoff locally, whatever `toHeight` did. With an older server that doesn't know `toHeight`, entries after the cutoff are therefore still never counted, but such a flood still leaves the attestor "could not check", as before (the safe side). `toHeight` tells the server that the user has set a cutoff for that attestor, and its height.
 
 No authentication. It uses §3.11's budgets (the per-source `RATE_LIMIT_FREE_PER_MINUTE` and the server-wide `CALLSIGN_LOOKUP_PER_MINUTE`); one call costs up to 12 Symbol node requests.
 
@@ -665,7 +667,7 @@ No authentication. It uses §3.11's budgets (the per-source `RATE_LIMIT_FREE_PER
 
 `timestamp` is the network time of the confirming block. **The server chooses what is listed**, so the CLI rebuilds each entry in the one allowed shape, checks its hash, and uses it only if the attestor's signature and the station's cosignature (for a revocation, the attestor's signature) verify locally. Attestations can't be forged, but a server can hide attestations or revocations (design study §3.8; the first-stage residual risk accepted in decision D2). If the revocation list is incomplete (`revocationsTruncated`), the CLI treats nothing from that attestor as attested.
 
-**Errors**: `400` if a public key is malformed, `429` if a rate limit is exceeded.
+**Errors**: `400` if a public key or `toHeight` is malformed, `429` if a rate limit is exceeded.
 
 ## 4. Error responses
 
@@ -842,3 +844,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-12-08 | `external-design.md` 0.22.1 | Followed 0.22.1 (ch. 4: 4xx from the Symbol REST Gateway and 502 carry a fixed message without the node's error body; a node 401/407 becomes 502 (a node 5xx is returned as is); node answers over 4 MiB or not JSON, and redirects, give 502. TODO-090) |
 | 2026-12-13 | `external-design.md` 0.22.2 | Followed 0.22.2 (ch. 6, MCP (planned): the permission check now names `symbol-sdk` and the `symbol-crypto-wasm-node` it imports, which in the standalone package is the project's stand-in with no `.wasm` file. TODO-068 (6)) |
 | 2026-12-19 | `external-design.md` 0.22.3 | Followed 0.22.3 (example callsigns changed to forms no station can be assigned, ITU-unallocated Q prefix, e.g. QA1ABC; the metadata-key example recomputed. TODO-097) |
+| 2026-12-25 | `external-design.md` 0.23.0 | Followed 0.23.0 (§3.16: the optional `toHeight` of `GET /callsigns/attestations`. TODO-023 (3)) |
