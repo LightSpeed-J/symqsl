@@ -57,7 +57,12 @@ check it is the one you meant (on mainnet, `create` asks before signing with a k
 `--expect-account <address>` when there is no terminal). `create`
 and `claim` check the account can pay before sending anything. Do not type a key on the command line (for
 example `SENDER_PRIVATE_KEY=... npx ...`): it would be saved in your shell history. If you must use an environment
-variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`.
+variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Do not
+start an AI assistant or other tool that runs commands from a shell where a key is set: commands it runs can sign
+with the key without asking you (on mainnet the CLI refuses where it recognizes an assistant's
+shell without a terminal, but don't rely on that: a tool that runs commands on a pseudo-terminal is not stopped from
+signing within the default spending limits (and a tool the CLI does not recognize could also loosen those limits, and
+then much more can be lost), which is accepted for now so that people can work together with AI assistants).
 
 A card must be approved by the contacted station within about 47 hours, or it expires and the issuer's hash lock
 bond (usually 10 XYM) is forfeited. After sending, `create` prints a request ready to forward to the contacted station

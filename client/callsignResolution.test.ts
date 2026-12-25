@@ -173,7 +173,34 @@ describe('decideRecipient', () => {
   it('uses exactly one attested claim without asking, even among unattested ones (TODO-023)', () => {
     expect(
       decideRecipient({ ...base, claims: [claimA, claimB], attested: [claimB.publicKey], interactive: false }),
-    ).toEqual({ kind: 'attested', claim: claimB, unattestedOthers: 1 });
+    ).toEqual({ kind: 'attested', claim: claimB, unattestedOthers: 1, consent: 'none' });
+  });
+
+  it('asks before the first use of an attested key on mainnet (TODO-067)', () => {
+    const mainnet = { ...base, network: 'mainnet' as const, attested: [claimA.publicKey] };
+    expect(decideRecipient(mainnet)).toMatchObject({ kind: 'attested', consent: 'ask' });
+    // --accept-unverified is not a way round it.
+    for (const acceptUnverified of [false, true]) {
+      expect(refusal({ ...mainnet, interactive: false, acceptUnverified })).toMatch(/first use of an attested key/);
+    }
+    expect(decideRecipient({ ...mainnet, interactive: false, previousPublicKey: claimA.publicKey })).toMatchObject({
+      kind: 'attested',
+      consent: 'none',
+    });
+  });
+
+  it('asks before an explicit key replaces a different accepted one (TODO-067)', () => {
+    const changed = { ...base, previousPublicKey: claimB.publicKey, explicitPublicKey: claimA.publicKey };
+    expect(decideRecipient(changed)).toMatchObject({ remember: true, replaces: claimB.publicKey });
+    for (const acceptUnverified of [false, true]) {
+      expect(refusal({ ...changed, interactive: false, acceptUnverified })).toMatch(/would replace it/);
+    }
+    // Nothing is replaced when no claim backs the key, or when it is the accepted one.
+    const unbacked = decideRecipient({ ...changed, claims: [], interactive: false });
+    expect(unbacked).toMatchObject({ kind: 'explicit', remember: false });
+    expect(unbacked).not.toHaveProperty('replaces');
+    expect(unbacked.kind === 'explicit' && unbacked.warnings[1]).toMatch(/differs from the key you accepted/);
+    expect(decideRecipient({ ...changed, previousPublicKey: claimA.publicKey })).not.toHaveProperty('replaces');
   });
 
   it('refuses several attested claims, or one when the list or its checks were incomplete', () => {
@@ -187,6 +214,18 @@ describe('decideRecipient', () => {
     expect(refusal({ ...base, attested: [claimA.publicKey], previousPublicKey: claimB.publicKey })).toContain(
       'attested for a DIFFERENT key',
     );
+  });
+
+  it('on mainnet, records a first explicit key only after a person confirmed it (TODO-067)', () => {
+    const first = { ...base, network: 'mainnet' as const, explicitPublicKey: claimA.publicKey };
+    expect(decideRecipient(first)).toMatchObject({ kind: 'explicit', remember: true, firstOnMainnet: true });
+    const unattended = decideRecipient({ ...first, interactive: false });
+    expect(unattended).toMatchObject({ kind: 'explicit', remember: false });
+    expect(unattended.kind === 'explicit' && unattended.warnings[0]).toMatch(/not recorded as accepted/);
+    // Nothing to ask when nothing would be recorded, or the key is the accepted one.
+    for (const input of [{ claims: [] }, { previousPublicKey: claimA.publicKey }]) {
+      expect(decideRecipient({ ...first, ...input })).not.toHaveProperty('firstOnMainnet');
+    }
   });
 
   it('accepts a single claim as unverified, asking unless --accept-unverified was given', () => {

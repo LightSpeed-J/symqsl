@@ -104,6 +104,48 @@ export function spendingLimitsFromFlags(flags: Record<string, string>): Spending
   };
 }
 
+/** The limits looser than the defaults, as the options that set them; stricter ones don't count. */
+export function loosenedLimits(limits: SpendingLimits): string[] {
+  const defaults = DEFAULT_SPENDING_LIMITS;
+  return [
+    ...(limits.maxTotalFeeMicroXym > defaults.maxTotalFeeMicroXym ? ['--max-fee-xym'] : []),
+    ...(limits.maxHashLockMicroXym > defaults.maxHashLockMicroXym ? ['--max-hash-lock-xym'] : []),
+    ...(limits.maxHashLockDurationBlocks > defaults.maxHashLockDurationBlocks
+      ? ['--max-hash-lock-duration-blocks']
+      : []),
+    ...(limits.minHashLockDurationBlocks < defaults.minHashLockDurationBlocks
+      ? ['--min-hash-lock-duration-blocks']
+      : []),
+  ];
+}
+
+/**
+ * Why loosened limits can't be used, or `undefined` if they can. The limits are what stops a hostile
+ * server from asking for an enormous fee, so on mainnet a command line may loosen them only where a
+ * person then sees the amounts and agrees (TODO-067): a busy network and a lying server look alike.
+ * In an AI assistant's shell not even at a terminal, where the assistant could type the answer itself.
+ */
+export function loosenedLimitsError(input: {
+  limits: SpendingLimits;
+  network: SymbolNetwork;
+  interactive: boolean;
+  agentShell: boolean;
+}): string | undefined {
+  const loosened = loosenedLimits(input.limits);
+  if (loosened.length === 0 || input.network !== 'mainnet') return undefined;
+  if (input.agentShell) {
+    return (
+      `This looks like an AI assistant running the command: on mainnet, ${loosened.join(', ')} may loosen the default ` +
+      'spending limits only when you run it yourself in your own terminal; nothing was signed or sent'
+    );
+  }
+  if (input.interactive) return undefined;
+  return (
+    `On mainnet, ${loosened.join(', ')} may loosen the default spending limits only in an interactive terminal, ` +
+    'where a person confirms the amounts; nothing was signed or sent'
+  );
+}
+
 export interface CheckedNetworkParams {
   currencyMosaicId: bigint;
   feeMultiplier: bigint;

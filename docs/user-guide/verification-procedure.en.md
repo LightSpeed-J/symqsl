@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Document for end users (verification procedure) |
-| Translated from | [`verification-procedure.md`](verification-procedure.md) version 0.4.1 (2026-12-25) |
+| Translated from | [`verification-procedure.md`](verification-procedure.md) version 0.4.2 (2026-12-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`verification-procedure.md`](verification-procedure.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists; other links point to Japanese documents. Commands, options and displayed values are reproduced exactly as the tool uses them.
@@ -50,6 +50,8 @@ There are two ways to check. §3.1 (using the symqsl CLI) is easier and also jud
    ```bash
    npm run client -- attestors add <attestor's public key> --name <display name>
    ```
+
+   It asks you to confirm at the terminal: check that the public key is the one you got from the attestor itself, and answer "y".
 
 4. Check the card. If the network of the server's node, or the network the server reports for the card, differs from `--network` (testnet by default), `get` stops without showing anything.
 
@@ -137,7 +139,7 @@ What §3 establishes is that the two accounts signed. To check that those accoun
 
 **A callsign claim (`claim`) or the result of `lookup` is not evidence**: a claim is only what its maker says, and anyone can claim any callsign.
 
-The approving account (R) signed the QSO data, including the card's `toCallsign` (the bundled CLI shows the data and asks for confirmation before approving, although `--yes` skips the question; what other software showed when approving is unknown). So once you have established that R belongs to the station in `toCallsign`, that station has signed this QSO record.
+The approving account (R) signed the QSO data, including the card's `toCallsign` (the bundled CLI shows the data and asks for confirmation before approving, although `--yes` skips the question where standard input is not a terminal (cron, CI), and up to version 0.2.0 skipped it at a terminal too; what other software showed when approving is unknown). So once you have established that R belongs to the station in `toCallsign`, that station has signed this QSO record.
 
 ## 5. Limitations
 
@@ -158,3 +160,4 @@ The approving account (R) signed the QSO data, including the card's `toCallsign`
 | 2026-12-19 | `verification-procedure.md` 0.3.0 | Followed 0.3.0 (§3.1: the judgment through a server not on your own machine, and the note get shows; example callsigns changed to unassignable forms. TODO-072 (3), TODO-097) |
 | 2026-12-25 | `verification-procedure.md` 0.4.0 | Followed 0.4.0 (§2, §3.1: `get` checks both accounts' signatures itself, and what is still a report. §3.2: the example's callsigns corrected to the ones on the chain. TODO-072) |
 | 2026-12-25 | `verification-procedure.md` 0.4.1 | Followed 0.4.1 (§3.1: `get` exits with code 1 for a card that fails its checks. TODO-101) |
+| 2026-12-26 | `verification-procedure.md` 0.4.2 | Followed 0.4.2 (`attestors add` asks for confirmation; `--yes` skips the question only where there is no terminal. TODO-067) |

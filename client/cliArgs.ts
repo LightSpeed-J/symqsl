@@ -95,7 +95,17 @@ export const COMMANDS = {
   outbox: { operands: 0, flags: ['server', 'prune'] },
   'attest create': {
     operands: 0,
-    flags: ['server', 'key-env', 'station-public-key', 'callsign', 'valid-until', 'method', 'out', 'max-fee-xym'],
+    flags: [
+      'server',
+      'key-env',
+      'station-public-key',
+      'callsign',
+      'valid-until',
+      'method',
+      'out',
+      'max-fee-xym',
+      'yes',
+    ],
   },
   'attest cosign': { operands: 1, flags: ['server', 'key-env', 'yes'] },
   'attest revoke': {

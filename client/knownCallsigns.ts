@@ -1,5 +1,5 @@
 import type { DirectoryNetwork } from '../src/directory/callsign.js';
-import { readOwnerOnlyFile, recordFilePath, writeOwnerOnlyFile } from './ownerOnlyFile.js';
+import { readOwnerOnlyFile, recordFilePath, recordOverrideNote, writeOwnerOnlyFile } from './ownerOnlyFile.js';
 
 // The public keys this user has previously accepted for each callsign (trust on first use, design
 // study §3.6): a later resolution to a different key is refused (the user must check with the
@@ -19,6 +19,11 @@ const PUBLIC_KEY_PATTERN = /^[0-9A-F]{64}$/;
  */
 export function knownCallsignsPath(network: DirectoryNetwork): string {
   return recordFilePath('SYMQSL_KNOWN_CALLSIGNS_FILE', 'known-callsigns', network);
+}
+
+/** See `recordOverrideNote`. */
+export function knownCallsignsOverrideNote(network: DirectoryNetwork): string | undefined {
+  return recordOverrideNote('SYMQSL_KNOWN_CALLSIGNS_FILE', 'known-callsigns', network);
 }
 
 /**

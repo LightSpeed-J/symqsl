@@ -37,7 +37,7 @@ import { createQslAggregate } from './qslCard.js';
 import { loadOutbox, outboxPath, saveOutbox } from './outbox.js';
 import { defaultSubmissionFileName } from './submissionFile.js';
 import { applyFee, accountFromPrivateKey, buildQslAggregateBonded } from './transactionBuilder.js';
-import { trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
+import { loadTrustedAttestors, trustAttestor, trustedAttestorsPath } from './trustedAttestors.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 // The tsx loader by absolute URL: the CLI runs in a temporary directory, where a bare `tsx` would not resolve.
@@ -329,8 +329,16 @@ interface CliRun {
 /** The version the CLI names in its hints (`npx symqsl@<version>`), kept out of the snapshots. */
 const CLI_VERSION = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
 
+const OVERRIDE_NOTE = /^NOTE: using ".*" for your (?:trusted attestors|known callsigns) \(SYMQSL_\w+ is set\)\.$/;
+/** The notes on moved record files the last run printed (left out of its `stderr`). */
+let overrideNotes: string[] = [];
+
 /** Runs the real CLI with `args`; `placeholders` maps run-specific values to stable names. */
-async function runCli(args: string[], placeholders: Record<string, string> = {}): Promise<CliRun> {
+async function runCli(
+  args: string[],
+  placeholders: Record<string, string> = {},
+  extraEnv: Record<string, string> = {},
+): Promise<CliRun> {
   const child = spawn(process.execPath, ['--import', TSX_LOADER, join(REPO_ROOT, 'client', 'cli.ts'), ...args], {
     cwd: tmp,
     env: {
@@ -339,6 +347,7 @@ async function runCli(args: string[], placeholders: Record<string, string> = {})
       XDG_CONFIG_HOME: join(tmp, 'config'),
       SYMQSL_SERVER_URL: serverUrl,
       ...recordEnv(),
+      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -349,6 +358,12 @@ async function runCli(args: string[], placeholders: Record<string, string> = {})
   const code = await new Promise<number | null>((done) => child.on('close', done));
   // A CLI that never started (a loader or module error) must fail the test, not become its snapshot.
   expect(stderr).not.toMatch(/ERR_MODULE_NOT_FOUND|node:internal\//);
+  // These tests always move the record files (`recordEnv`), so every run says so; tested on its own.
+  overrideNotes = stderr.split('\n').filter((line) => OVERRIDE_NOTE.test(line));
+  stderr = stderr
+    .split('\n')
+    .filter((line) => !OVERRIDE_NOTE.test(line))
+    .join('\n');
   const stable = (text: string) => {
     let out = text
       .split(tmp)
@@ -802,5 +817,102 @@ describe('the server address (TODO-089)', () => {
       expect(run.code).toBe(1);
       expect(run.stderr).toMatch(/The server address ".*" (is not a URL|must be http\(s\):\/\/<host>\[:port\])/);
     }
+  });
+});
+
+describe('attestors without a terminal (TODO-067)', () => {
+  const trusted = () => withRecordEnv(() => loadTrustedAttestors(trustedAttestorsPath('testnet')));
+
+  it('changes nothing: only a person may add or remove a trusted attestor', async () => {
+    const add = await runCli(['attestors', 'add', publicKeyOf(attestor), '--name', 'Evil']);
+    expect(add.code).toBe(1);
+    expect(add.stderr).toContain('attestors add needs an interactive terminal');
+    expect(trusted()).toEqual([]);
+
+    trustClubA();
+    const remove = await runCli(['attestors', 'remove', publicKeyOf(attestor)]);
+    expect(remove.code).toBe(1);
+    expect(remove.stderr).toContain('attestors remove needs an interactive terminal');
+    expect(trusted()).toHaveLength(1);
+  });
+
+  it('says so when there is nothing to remove', async () => {
+    const run = await runCli(['attestors', 'remove', publicKeyOf(attestor)]);
+    expect(run).toMatchObject({ code: 0, stdout: '' });
+    expect(run.stderr).toContain('That attestor was not trusted.');
+  });
+});
+
+describe('approve without a terminal', () => {
+  it('sends the approval only with --yes', async () => {
+    const pending = pendingCard(approver);
+    route(`/qsl/${pending.hash}/pending`, pending.fields);
+    const key = { COSIGNER_PRIVATE_KEY: approver.keyPair.privateKey.toString() };
+    const sent = `POST /qsl/${pending.hash}/approve`;
+
+    const refused = await runCli(['approve', pending.hash], {}, key);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('approve needs an interactive terminal to confirm, or --yes');
+    expect(requests).not.toContain(sent);
+
+    await runCli(['approve', pending.hash, '--yes'], {}, key);
+    expect(requests).toContain(sent);
+  });
+});
+
+describe('signing on mainnet without a terminal (TODO-067)', () => {
+  const key = { SENDER_PRIVATE_KEY: issuer.keyPair.privateKey.toString() };
+  const claim = ['claim', 'QA2YYY', '--yes', '--network', 'mainnet'];
+
+  beforeEach(() => route('/network/params', { ...PARAMS, network: 'mainnet' }));
+
+  it('refuses in the shell of an AI assistant', async () => {
+    const run = await runCli(claim, {}, { ...key, CLAUDECODE: '1' });
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain('This looks like an AI assistant running the command');
+    expect(requests.filter((request) => request.startsWith('POST'))).toEqual([]);
+  });
+
+  it('refuses loosened spending limits before asking the server anything', async () => {
+    const run = await runCli([...claim, '--max-fee-xym', '5'], {}, key);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain(
+      '--max-fee-xym may loosen the default spending limits only in an interactive terminal',
+    );
+    expect(requests).toEqual([]);
+  });
+});
+
+describe('moved record files (TODO-067)', () => {
+  it('are named by the commands that judge attestations', async () => {
+    for (const args of [['get', CARD_ID], ['attest', 'check', 'QA2YYY'], ['attestors']]) {
+      await runCli(args);
+      expect(overrideNotes, args.join(' ')).toEqual([
+        `NOTE: using "${join(tmp, 'trusted-attestors.testnet')}" for your trusted attestors (SYMQSL_TRUSTED_ATTESTORS_FILE is set).`,
+      ]);
+    }
+    await runCli(['lookup', 'QA2YYY']);
+    expect(overrideNotes).toEqual([]);
+  });
+
+  it('are named by create --to-callsign, which also uses the accepted keys', async () => {
+    writeFileSync(join(tmp, 'card.json'), JSON.stringify(CARD));
+    route('/callsigns/QA2YYY', { callsign: 'QA2YYY', scopedMetadataKey: '0', claims: [], truncated: false });
+    const run = await runCli(
+      ['create', '--qsl-data', 'card.json', '--to-callsign', 'QA2YYY'],
+      {},
+      { SENDER_PRIVATE_KEY: issuer.keyPair.privateKey.toString() },
+    );
+    expect(run.stderr).toContain('No account claims QA2YYY');
+    expect(overrideNotes.join('\n')).toMatch(/known callsigns \(SYMQSL_KNOWN[^]*trusted attestors \(SYMQSL_TRUSTED/);
+  });
+});
+
+describe('the guarded ways to a key and to the limits (TODO-067)', () => {
+  it('are the only ones cli.ts uses', () => {
+    const source = readFileSync(join(REPO_ROOT, 'client', 'cli.ts'), 'utf8');
+    // One call each: inside readSigningKey (AI shells) and signingLimits (loosened limits on mainnet).
+    expect(source.match(/\breadPrivateKey\(/g)).toHaveLength(1);
+    expect(source.match(/\bspendingLimitsFromFlags\(/g)).toHaveLength(1);
   });
 });

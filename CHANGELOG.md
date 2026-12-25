@@ -8,6 +8,20 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
+### Security
+
+These make it harder for a command line somebody else wrote, for example one an AI assistant suggests, to act for you at your terminal without you noticing. **They do not protect a private key that is set in the environment:** where standard input is not a terminal, which is the usual case in an AI assistant's own shell, `approve`, `claim` and `attest` still sign with it when given `--yes`, and `create` signs without `--yes` (on mainnet, the CLI now refuses where it recognizes an assistant's shell without a terminal; see below). Do not start an AI assistant from a shell where a key is set. They also do not stop a program that writes symqsl's files directly or imitates a terminal.
+
+- **CLI:** `attestors add` and `attestors remove` ask you to confirm and need an interactive terminal; no option skips the question. **Scripts that ran them without a terminal stop working.** `add` also warns when it removes or raises a cutoff height, and when the name is already used for another key.
+- **CLI:** at a terminal, `approve`, `claim`, `attest cosign` and `attest revoke` always ask, even with `--yes`. **This includes a script you start from a terminal.** `--yes` works as before where standard input is not a terminal (cron, CI, a pipe).
+- **CLI:** `attest create` now shows the attestation and asks before writing it. **Where standard input is not a terminal it needs `--yes`.**
+- **CLI:** `create` asks before a `--recipient-public-key` given with `--to-callsign` replaces a different key you accepted for that callsign, and refuses without a terminal. Before, the key was replaced without a warning if any account claimed the callsign with it. On mainnet it also asks before recording a first key given this way; without a terminal it sends the card but does not record the key.
+- **CLI:** on mainnet, `create --to-callsign` asks before the first use of a key attested by an attestor you trust, and refuses without a terminal.
+- **CLI:** on mainnet, spending limits looser than the defaults (`--max-fee-xym` and the other limit options) are accepted only at an interactive terminal, and `create` then shows the amounts and asks. **Unattended mainnet runs that loosen a limit stop working**; the defaults and stricter limits work as before. Before, a command line together with a hostile server could get a fee close to the account's whole balance signed without a question.
+- **CLI:** on mainnet, commands that sign refuse to run in the shell of an AI assistant (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, or a tool that sets `AI_AGENT`) unless it is an interactive terminal. This only recognizes environment variables those tools set, so it is a safety net, not a guarantee. In such a shell the spending limits cannot be loosened on mainnet, with or without a terminal. **Otherwise an assistant that runs commands on a pseudo-terminal is not stopped, and `create` can then sign without a question, within the default limits (10 XYM locked and up to 1 XYM in fees per card); a tool the CLI does not recognize could also loosen those limits, and then much more can be lost.** This risk is accepted for now so that people can keep working together with AI assistants; a fundamental solution is still to be found.
+- **CLI:** when an environment variable moves your list of trusted attestors or accepted callsign keys (`SYMQSL_TRUSTED_ATTESTORS_FILE`, `SYMQSL_KNOWN_CALLSIGNS_FILE`, `XDG_CONFIG_HOME`, `HOME`), the commands that use the list say which file they use.
+- **CLI:** what was typed or pasted before a question appears no longer answers it, and a command that must ask stops when standard error is redirected, since the question could not be seen.
+
 ## [0.2.0] - 2026-12-25
 
 Update the server together with the CLI: with a 0.1.0 server, `get` cannot check an approved card's signatures (see below). The server is not on npm: update its checkout or Docker image, or ask its operator to. A 0.1.0 CLI keeps working with a 0.2.0 server.

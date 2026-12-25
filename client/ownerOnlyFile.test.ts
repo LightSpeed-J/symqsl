@@ -1,10 +1,35 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { readOwnerOnlyFile, recordFilePath, writeOwnerOnlyFile } from './ownerOnlyFile.js';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readOwnerOnlyFile, recordFilePath, recordOverrideNote, writeOwnerOnlyFile } from './ownerOnlyFile.js';
 
 const posix = process.platform !== 'win32';
+
+describe('recordOverrideNote (TODO-067)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const note = () => recordOverrideNote('SYMQSL_X_FILE', 'known-callsigns', 'mainnet');
+
+  it('says when the environment moved the file, and by which variable', () => {
+    vi.stubEnv('SYMQSL_X_FILE', '');
+    vi.stubEnv('XDG_CONFIG_HOME', '');
+    expect(note()).toBeUndefined();
+    // Moving the home folder itself is the same trick (Windows takes it from USERPROFILE).
+    if (posix) {
+      vi.stubEnv('HOME', '/elsewhere');
+      expect(note()).toMatch(/elsewhere.* \(HOME is set\)/);
+      vi.unstubAllEnvs();
+      vi.stubEnv('SYMQSL_X_FILE', '');
+    }
+    vi.stubEnv('XDG_CONFIG_HOME', join(userInfo().homedir, '.config'));
+    expect(note()).toBeUndefined();
+    vi.stubEnv('XDG_CONFIG_HOME', '/elsewhere');
+    expect(note()).toMatch(/elsewhere.* for your known callsigns \(XDG_CONFIG_HOME is set\)/);
+    vi.stubEnv('SYMQSL_X_FILE', '/other');
+    expect(note()).toMatch(/other\.mainnet.* \(SYMQSL_X_FILE is set\)/);
+  });
+});
 
 describe('ownerOnlyFile', () => {
   it('writes atomically and owner-only, creating the folder owner-only', () => {

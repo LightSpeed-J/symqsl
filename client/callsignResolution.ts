@@ -12,8 +12,8 @@ import type { CallsignLookupResult } from './apiClient.js';
 // docs/architecture/design-study-log-matching-and-directory.md §3.6). The server's answer is
 // untrusted: every entry is re-checked here, and a self-claim — anyone can claim any callsign — is
 // never more than "unverified", so using one needs the user's explicit consent (`--accept-unverified`
-// or an interactive yes). Third-party attestations, which can make a mapping verified, are a later
-// stage; until then the resolution is always unverified.
+// or an interactive yes). An attestation by an attestor the user trusts makes a mapping attested
+// (TODO-023); `attestationCheck.ts` decides that, and the result is passed in here.
 
 export interface CheckedClaim {
   /** The claiming account's address, in its usual base32 form. */
@@ -76,11 +76,22 @@ export function resolveFromClaims(claims: CheckedClaim[], truncated: boolean): R
 }
 
 export type RecipientDecision =
-  /** `remember`: the explicit key is among the claims, so it becomes the accepted key once sent. */
-  | { kind: 'explicit'; publicKey: string; warnings: string[]; remember: boolean }
+  /**
+   * `remember`: the explicit key is among the claims, so it becomes the accepted key once sent.
+   * `replaces`: the different key accepted before, which that would overwrite; ask first (TODO-067).
+   * `firstOnMainnet`: it would become the first accepted key on mainnet; ask first too.
+   */
+  | {
+      kind: 'explicit';
+      publicKey: string;
+      warnings: string[];
+      remember: boolean;
+      replaces?: string;
+      firstOnMainnet?: true;
+    }
   | { kind: 'unverified'; claim: CheckedClaim; seenBefore: boolean; consent: 'flag' | 'ask' }
-  /** Attested by an attestor the user trusts (TODO-023): used without asking. */
-  | { kind: 'attested'; claim: CheckedClaim; unattestedOthers: number }
+  /** Attested by an attestor the user trusts (TODO-023): used without asking, except a first use on mainnet. */
+  | { kind: 'attested'; claim: CheckedClaim; unattestedOthers: number; consent: 'none' | 'ask' }
   | { kind: 'refuse'; message: string };
 
 function describeClaims(claims: CheckedClaim[]): string {
@@ -125,7 +136,8 @@ export function toCallsignMismatch(toCallsign: string, cardToCallsign: string): 
 /**
  * The decision part of `create --to-callsign` (design study §3.6 without attestations), kept pure so
  * every consent gate is testable. `cardToCallsign` must reduce to `toCallsign` (decision D3). An
- * explicit `--recipient-public-key` always wins (with a warning if no claim matches it). Otherwise a
+ * explicit `--recipient-public-key` always wins (with a warning if no claim matches it), but is asked
+ * about before it is recorded over a different key, or as the first one on mainnet. Otherwise a
  * key is usable only as `unverified`, needing `--accept-unverified` or an interactive yes — and
  * never when it differs from the key accepted before for this callsign (trust on first use): a
  * changed key is exactly what a hostile server would show, so it needs the new key passed
@@ -160,9 +172,45 @@ export function decideRecipient(input: {
     const warnings = backed
       ? []
       : [`WARNING: --recipient-public-key is not among the keys claiming ${callsign}; using it as given.`];
+    const previous = input.previousPublicKey;
+    const differs = previous !== undefined && previous !== explicit;
+    if (differs && !backed) {
+      warnings.push(`WARNING: it also differs from the key you accepted for ${callsign} before (${previous}).`);
+    }
+    if (differs && backed) {
+      // A claim proves nothing (anyone can make one), so a command line somebody else wrote could
+      // otherwise replace the key the user checked, for this card and every later one (TODO-067).
+      if (!input.interactive) {
+        return {
+          kind: 'refuse',
+          message:
+            `--recipient-public-key differs from the key you accepted for ${callsign} before (${previous}) and would ` +
+            'replace it. Check the new key with the station itself, then confirm it in an interactive terminal.',
+        };
+      }
+      return { kind: 'explicit', publicKey: input.explicitPublicKey, warnings, remember: true, replaces: previous };
+    }
+    if (backed && previous === undefined && input.network === 'mainnet') {
+      // Recorded unasked, a key chosen by somebody else would pass as "the key you accepted" from
+      // then on, and the station's real one would be refused as different (TODO-067).
+      if (input.interactive) {
+        return {
+          kind: 'explicit',
+          publicKey: input.explicitPublicKey,
+          warnings,
+          remember: true,
+          firstOnMainnet: true,
+        };
+      }
+      warnings.push(
+        `NOTE: the key is used for this card but not recorded as accepted for ${callsign}: on mainnet that needs a ` +
+          'confirmation in an interactive terminal.',
+      );
+      return { kind: 'explicit', publicKey: input.explicitPublicKey, warnings, remember: false };
+    }
     return { kind: 'explicit', publicKey: input.explicitPublicKey, warnings, remember: backed };
   }
-  // Design study §3.6: exactly one attested claim is used without asking; several are never
+  // Design study §3.6: exactly one attested claim is used (without asking, but see below); several are never
   // chosen automatically; an incomplete list can't prove there is only one.
   const attested = input.claims.filter((claim) => input.attested?.includes(claim.publicKey) === true);
   if (attested.length > 1) {
@@ -196,7 +244,24 @@ export function decideRecipient(input: {
           'together with --to-callsign; it is recorded as the new key once the card is sent.',
       };
     }
-    return { kind: 'attested', claim, unattestedOthers: input.claims.length - 1 };
+    // On mainnet a wrong key forfeits real XYM, and on a first use nothing backs the attestation up:
+    // a leaked attestor key or a hidden revocation would go unnoticed (TODO-067).
+    const firstOnMainnet = input.network === 'mainnet' && input.previousPublicKey === undefined;
+    if (firstOnMainnet && !input.interactive) {
+      return {
+        kind: 'refuse',
+        message:
+          `On mainnet, the first use of an attested key needs an interactive confirmation (${callsign}, ` +
+          `${claim.address}). Confirm it at a terminal, or check the key with the station and pass it with ` +
+          '--recipient-public-key.',
+      };
+    }
+    return {
+      kind: 'attested',
+      claim,
+      unattestedOthers: input.claims.length - 1,
+      consent: firstOnMainnet ? 'ask' : 'none',
+    };
   }
   const resolution = resolveFromClaims(input.claims, input.truncated);
   if (resolution.kind === 'none') {

@@ -80,7 +80,7 @@ npm run client -- create \
 
 # 発行局: 相手局がコールサインを申告していれば（下記のclaim）、コールサインで宛先を指定できる。
 # 引いた公開鍵は相手局自身の「未検証」の申告にすぎないため、表示して確認を求め、同意した場合
-# （または--accept-unverified）だけ使う（自分が信用する証明者の証明があれば確認なしに使う。下記のattest）。
+# （または--accept-unverified）だけ使う（自分が信用する証明者の証明があれば確認なしに使う。メインネットでの初回は確認を求める。下記のattest）。
 # 複数のアカウントが申告している場合は選ばない
 npm run client -- create --qsl-data qsl-data.json --to-callsign QA1ABC
 
@@ -118,7 +118,7 @@ npm run client -- lookup QA1ABC
 npm run client -- attest create --station-public-key <局の公開鍵> --callsign QA1ABC \
   --valid-until 2027-12-31T23:59:59Z --method license-document   # 証明者
 npm run client -- attest cosign symqsl-attestation-QA1ABC-XXXXXXXX.json      # 局
-npm run client -- attestors add <証明者の公開鍵> --name "Example Club"        # 利用者
+npm run client -- attestors add <証明者の公開鍵> --name "Example Club"        # 利用者（確認を求める）
 npm run client -- attest check QA1ABC
 
 # 任意: 自分の公開鍵をアカウントレジストリに登録（現時点ではfreeティアのみだが、
@@ -130,7 +130,7 @@ npm run client -- register
 
 リポジトリを複製してCLIを使う場合は、上の`npm ci`の代わりに`npm ci --ignore-scripts`で足ります。開発用ツールのインストールスクリプトを実行せずに済みます（Node.js 22と26で確認）。
 
-署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていれば、尋ねずにその鍵を使い、そのことを表示します（`create`・`resubmit`・`register`・`claim`・`attest create|cosign|revoke`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）。`create`・`approve`・`claim`・`resubmit`・`register`・`attest create|cosign|revoke`は署名に使うアカウントのアドレスも表示するので、意図したアカウントか確かめてください（以前の作業で設定したままの環境変数が残っていると、別のアカウントで署名されます。メインネットでは、`create`が環境変数の鍵で署名してよいかを尋ねます。端末が無い場合は`--expect-account <アドレス>`が必要です）。`create`と`claim`は、送る前にアカウントの残高が費用に足りるかを確かめます。また、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`（または環境変数`SYMQSL_SERVER_URL`）で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
+署名を伴うコマンドは、秘密鍵を対話式のマスク入力プロンプトで尋ねます（上記の例のとおり）。環境変数が設定されていれば、尋ねずにその鍵を使い、そのことを表示します（`create`・`resubmit`・`register`・`claim`・`attest create|cosign|revoke`は`SENDER_PRIVATE_KEY`、`approve`は`COSIGNER_PRIVATE_KEY`。`--key-env`で別名にも変更可）。`create`・`approve`・`claim`・`resubmit`・`register`・`attest create|cosign|revoke`は署名に使うアカウントのアドレスも表示するので、意図したアカウントか確かめてください（以前の作業で設定したままの環境変数が残っていると、別のアカウントで署名されます。メインネットでは、`create`が環境変数の鍵で署名してよいかを尋ねます。端末が無い場合は`--expect-account <アドレス>`が必要です）。`create`と`claim`は、送る前にアカウントの残高が費用に足りるかを確かめます。また、`SENDER_PRIVATE_KEY=... npm run client -- create`のようにコマンド行に秘密鍵を書かないでください（シェル履歴に残ります）。環境変数を使う場合は、画面に表示せずに設定します（`read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`）。鍵を設定したシェルから、生成AIなどのコマンドを実行するツールを起動しないでください。ツールの実行したコマンドが、確認なしにその鍵で署名できます（メインネットでは、AIのシェルと見分けられ、端末が無い場合の署名を拒みますが、これだけに頼らないでください。擬似端末でコマンドを実行するツールによる、既定の支出の上限の範囲での署名は止められません。見分けられないツールは上限も緩められるため、損失はさらに大きくなりえます。AIとの共存を優先し、現時点ではこの危険を許容しています）。コマンドライン引数にも秘密鍵を渡さないでください。既定の接続先は`http://localhost:3000`で、`--server`（または環境変数`SYMQSL_SERVER_URL`）で変更できます。`--from-callsign`は、ADIFファイルに`STATION_CALLSIGN`（自局コールサイン）が含まれない場合のみ必要です。
 
 `create`・`resubmit`・`approve`・`claim`・`attest cosign`・`attest revoke`は、SYMBOLトランザクションへの署名（`resubmit`は署名済みの内容を送り直すだけ）に加えて、HTTPリクエスト自体にも同じ鍵で署名します（RFC 9421サブセット）。サーバーが`AUTH_MODE=required`で動作している場合はこの署名が必須になります（既定の`AUTH_MODE=observation`では省略しても動作します）。
 
@@ -145,11 +145,11 @@ npm run client -- register
 - **交信相手局**: IDを知らされたら、すぐに`approve <ID>`で承認する。`pending`は、少なくとも毎日、1日も欠かさず確かめる（期限は約47時間）。
 - **交信相手局**: 内容が違うカードや覚えのないカードは承認せず、発行局に「承認しない」と伝える（承認しなくても費用はかからない）。作り直しを頼んだ後は、元のカードを承認せず、新しいIDのカードだけを承認する（元のカードは期限まで`pending`に残る）。
 
-`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`を受け付けるのは`approve`・`claim`・`attest`だけで、`create`は受け付けません）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
+`approve`は、署名する前に承認対象を取得し、それが自局宛てのQSLカードそのもので、他の取引（自局の資金を動かすもの等）が埋め込まれていないことを、手元でハッシュを計算し直して確かめます。確かめられた場合だけ、発行局のアカウントとQSO内容を表示して確認を求めます（端末では、そこから起動したスクリプトの中でも、必ず確認を求めます。cronやCIのように標準入力が端末でない場合は、`--yes`で確認を省略できますが、検証そのものは省略されません。`--yes`を受け付けるのは`approve`・`claim`・`attest`だけで、`create`は受け付けません）。表示される`fromCallsign`は発行局の自己申告で、symqslは検証していません。
 
 `create`は、自局の公開鍵宛てのカードと、符号化した記録がネットワークのメッセージの上限（1024バイト。`comment`は日本語で300文字程度）を超えるカードを拒否します。どちらも、XYMを預けた後にノードに拒否されるためです。また、送信の前に署名済みの内容（署名だけで、秘密鍵は含みません）を`symqsl-submission-<ID>.json`に保存します（`--submission-file`で変更可。既存のファイルは上書きしません）。このファイルは、サーバーが受け付けた後も削除しません。別のサーバーまたはブロックエクスプローラーでカードが承認済みと確認できるか、承認期限が過ぎるまで残してください（サーバーが承認済みと答えたカードについては、既定の名前のファイルがあるフォルダーで実行した`get`が、そのことを別のサーバーまたはブロックエクスプローラーで確かめた後なら削除してよい旨を表示します。悪意のあるサーバーは、承認済みと偽って答えることができるためです）。ハッシュロックを預けた後に送信が失敗した場合や、`get`でカードが見つからない場合は、`npm run client -- resubmit <ファイル>`で、新たなXYMを預けずに作成を完了できます（承認期限の1時間前まで）。
 
-`create`は、サーバーから受け取った手数料乗数・ハッシュロック量・ハッシュロック期間を無条件には使いません。上限（既定: 手数料合計1 XYM、ハッシュロック10 XYM、期間5760ブロック）を超える場合や、期間が下限（既定1440ブロック＝約12時間）を下回る場合は、何も送信せずにエラーで終了します。信頼できるサーバーに限り、`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できます。
+`create`は、サーバーから受け取った手数料乗数・ハッシュロック量・ハッシュロック期間を無条件には使いません。上限（既定: 手数料合計1 XYM、ハッシュロック10 XYM、期間5760ブロック）を超える場合や、期間が下限（既定1440ブロック＝約12時間）を下回る場合は、何も送信せずにエラーで終了します。信頼できるサーバーに限り、`--max-fee-xym`・`--max-hash-lock-xym`・`--max-hash-lock-duration-blocks`・`--min-hash-lock-duration-blocks`で変更できます。メインネットでは、上限を緩められるのは端末で実行した場合だけで（AIのシェルと見分けられれば、端末でも拒みます）、`create`は金額を表示して確認を求めます。
 
 ## ドキュメント
 

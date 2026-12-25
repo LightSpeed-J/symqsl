@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.70.0 |
-| 最終更新日 | 2026-12-25 |
+| バージョン | 0.71.0 |
+| 最終更新日 | 2026-12-26 |
 | 対象システム | symqsl |
 
 ## 1. 目的
@@ -183,6 +183,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-25 | TODO-099: npm release criteria (technical guide §2.4 ja/en, decision log 2026-12-25, CLAUDE.md, SECURITY.md) | 3 | Pass (T1) | 0/0 | none |
 | 2026-12-25 | TODO-072: get checks an approved card's signatures itself (client/qslCard.ts, client/commands/get.ts, client/cli.ts, src/qsl/qslService.ts, external design §3.5/§6, verification procedure) | 2 | Pass (T1) | 0/0 | none |
 | 2026-12-25 | 0.2.0の公開の準備（TODO-101: 版・CHANGELOG・`get`の終了コード・README。TODO-102: ビルドの修正、`release:compare`、技術者向けの文書§2.4） | 3 | T1合格 | 0/0 | 無し（ラウンド1〜3のMedium 2件・Low 9件はすべて解消） |
+| 2026-12-26 | TODO-067: 注入されたコマンドへのCLIの対策（対話での確認の必須化、`attest create`の確認、支出の上限の緩和とAIのシェルからの署名の制限、記録ファイルの場所の表示）と関連文書 | 5 | T1合格 | 0/0 | 無し（ラウンド1〜5のMedium 7件・Low 12件はすべて解消。端末での質問の自動テストが無いことは内部設計書§9に手での確認の手順を記載）。ラウンド4・5は、ユーザー判断による仕様の変更の確認 |
 
 ## 9. 変更履歴
 
@@ -259,3 +260,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.68.0 | 2026-12-25 | TODO-099（npmに新しい版を公開する基準）のQA記録を追加 |
 | 0.69.0 | 2026-12-25 | TODO-072（`get`による承認済みのカードの署名の検証）のQA記録を追加 |
 | 0.70.0 | 2026-12-25 | 0.2.0の公開の準備（TODO-101・102）のQA記録を追加 |
+| 0.71.0 | 2026-12-26 | TODO-067のQAの結果を記録 |

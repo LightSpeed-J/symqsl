@@ -282,6 +282,7 @@ const EXPECTED_FILES = [
   'README.md',
   'THIRD_PARTY_NOTICES.md',
   'client/adif.js',
+  'client/agentShell.js',
   'client/apiClient.js',
   'client/approvalNotice.js',
   'client/attestationBuilder.js',

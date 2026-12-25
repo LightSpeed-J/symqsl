@@ -10,9 +10,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DirectoryNetwork } from '../src/directory/callsign.js';
+import { quoted } from './displaySafe.js';
 
 // The CLI's small local record files (accepted callsign keys, sent cards): read only when nobody
 // else could have written or swapped them, written atomically and owner-only. Shared so every
@@ -33,6 +34,32 @@ export function recordFilePath(overrideEnv: string, baseName: string, network: D
   const xdg = process.env.XDG_CONFIG_HOME;
   const base = xdg !== undefined && xdg !== '' ? xdg : join(homedir(), '.config');
   return join(base, 'symqsl', `${baseName}-${network}.json`);
+}
+
+/** The account's own home folder, whatever `$HOME` says; `$HOME`'s if the account has no entry. */
+function accountHome(): string {
+  try {
+    return userInfo().homedir;
+  } catch {
+    return homedir(); // e.g. a container running as a user ID that has no account
+  }
+}
+
+/**
+ * A note when the environment moves a record file away from its usual place, or `undefined`: a
+ * variable put in front of a command could otherwise hide the keys the user accepted, or bring in
+ * other attestors, without a sign of it (TODO-067).
+ */
+export function recordOverrideNote(
+  overrideEnv: string,
+  baseName: string,
+  network: DirectoryNetwork,
+): string | undefined {
+  const path = recordFilePath(overrideEnv, baseName, network);
+  if (path === join(accountHome(), '.config', 'symqsl', `${baseName}-${network}.json`)) return undefined;
+  const home = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const variable = process.env[overrideEnv] ? overrideEnv : process.env.XDG_CONFIG_HOME ? 'XDG_CONFIG_HOME' : home;
+  return `NOTE: using ${quoted(path)} for your ${baseName.replace('-', ' ')} (${variable} is set).`;
 }
 
 function writableByOthers(stats: { uid: number; mode: number }): boolean {

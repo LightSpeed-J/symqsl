@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 技術者向けの文書（導入・運用ガイド） |
-| バージョン | 0.32.0 |
-| 最終更新日 | 2026-12-25 |
+| バージョン | 0.32.1 |
+| 最終更新日 | 2026-12-26 |
 | 対象システム | symqsl |
 
 本文書は、symqslを導入・デプロイ・運用する技術者向けの文書です。システム構成・外部仕様の理解を前提に、事前準備からデプロイ、日常の運用までを説明します。システム構成の詳細は[アーキテクチャ設計書](../architecture/architecture.md)、API仕様は[外部設計書](../external-design/external-design.md)を参照してください。
@@ -197,7 +197,7 @@ QSLカードの作成・承認は秘密鍵の署名を伴うため、`curl`やWe
 | `POST /qsl`が`503`を返す | ハッシュロックの確定待ちをしているリクエストの数が、`MAX_CONCURRENT_QSL_CREATIONS`（全体）、`MAX_CONCURRENT_QSL_CREATIONS_PER_SIGNER`（署名者ごと）または`MAX_CONCURRENT_QSL_CREATIONS_PER_IP`（接続元ごと）に達している | `Retry-After`ヘッダーの秒数（30秒）だけ待って再試行する。正常な利用で頻発する場合は上限を引き上げる |
 | 署名付きのリクエストが`503`（`"Server busy; retry later"`）を返し、ログに`[auth] the replay cache is full`と出る | リプレイ防止のために覚えておく組の数が`NONCE_CACHE_MAX_ENTRIES`に達した（`AUTH_MODE=required`のとき） | 組が期限切れになれば受け付ける（`Retry-After`の秒数以上待つ）。システムの時計が戻っていないか確かめる。多数の接続元から続く場合は、接続元を確かめ、必要なら上限を引き上げる |
 | `POST /qsl`が`409`を返す（CLIでは`"This QSL card is already being submitted"`） | 同じ申請（`hashLockTransactionHash`が同じもの）が処理中のときに、再送した | 最初のリクエストの結果を待つ。その後、`GET /qsl/:hash`で状態を確認する |
-| CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの`HASH_LOCK_DURATION_BLOCKS`等の設定が既定の範囲外になっている場合と、サーバーの乗っ取りや偽サーバーへの接続の場合がある | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する |
+| CLIの`create`が`"... above the ... limit"`または`"... below the ... minimum"`で終了する | サーバーが返した手数料乗数・ハッシュロック量・期間が、CLIの上限を超えている、または期間が下限を下回っている。サーバーの`HASH_LOCK_DURATION_BLOCKS`等の設定が既定の範囲外になっている場合と、サーバーの乗っ取りや偽サーバーへの接続の場合がある | 接続先（`--server`）が正しいかを確認する。正しく、かつネットワークの混雑等で手数料が上がっているだけの場合に限り、`--max-fee-xym`等で上限を変更する（メインネットでは、人が自分の端末で実行した場合だけ緩められ、AIのシェルと見分けられれば拒否される） |
 | CLIの`create`が`"QSL card data would be refused by the contacted station's client: ..."`で終了する | QSLカードのデータが、承認できるQSLカードの制約（[外部設計書 2章](../external-design/external-design.md#2-データ定義-qslcarddata)。未知の項目、文字列でない項目、`comment`以外の非ASCII文字）を満たさない | メッセージに示された項目を直す（例: 数値を文字列にする、全角文字を半角にする、余分な項目を削除する） |
 | CLIの`create`が`"QSL card data would be flagged as unacceptable to verifiers: qsoDateTimeUtc ..."`で終了する、またはADIFの読み込みが`"QSO_DATE must be YYYYMMDD"`・`"TIME_ON must be HHMM or HHMMSS"`で終了する | 交信日時が、存在するUTCの日時（`YYYY-MM-DDTHH:MM[:SS[.小数]]Z`）でない（例: 日本時間の`+09:00`付き、`T`の代わりに空白、2月30日）。`get`はこのようなカードを受け付けないものと警告するため、署名の前に止める。何も送信していない | 日本時間から9時間を引いてUTCにし、`2026-09-12T10:00:00Z`の形で書く。ADIFでは`QSO_DATE`を8桁、`TIME_ON`を4桁か6桁にする |
 | CLIの`approve`が`"Refusing to approve ..."`で終了する | 承認対象が、自局宛てのQSLカードそのものではない（他のトランザクションが埋め込まれている、宛先が別の局、取得した値が改ざんされている等）。または承認対象のメッセージが、厳密な復号の条件（[外部設計書 3.4節](../external-design/external-design.md#34-post-qslhashapprove--qslカードの承認)。不正なUTF-8、必須項目の欠落、未知の項目、`comment`以外の非ASCII文字、正規形でない等）を満たさない | 承認しない。意図せず受け取った承認依頼であれば、送り主を確認する。ハッシュの指定誤りがないかも確認する |
@@ -281,3 +281,4 @@ localhost以外へ公開する場合は、リバースプロキシ等でTLS（HT
 | 0.30.1 | 2026-12-20 | §2.3: `HASH_LOCK_AMOUNT_XYM`を厳密な整数（マイクロXYM）に換算すること、JSONの数値で正確に表せない値は起動時にエラーにすること（TODO-091） |
 | 0.31.0 | 2026-12-25 | §2.4: npmに新しい版を公開する基準（4つの区分と時期の目標、共通の原則）を追加（TODO-099） |
 | 0.32.0 | 2026-12-25 | §2.4: 公開版・手元で作り直したものとの比較（`release:compare`）を手順に加え、ビルドが`npm ci`の控えを消すことを追記（TODO-102） |
+| 0.32.1 | 2026-12-26 | §4.3: メインネットでは、CLIの上限を端末でだけ緩められ、AIのシェルと見分けられれば拒否されることを追記（TODO-067） |

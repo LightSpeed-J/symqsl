@@ -7,6 +7,8 @@ import {
   assertTotalFeeWithinLimit,
   checkNetworkParams,
   formatXym,
+  loosenedLimits,
+  loosenedLimitsError,
   parseXymAmount,
   spendingLimitsFromFlags,
 } from './spendingLimits.js';
@@ -21,6 +23,49 @@ const TYPICAL_PARAMS: NetworkParams = {
   blockGenerationTargetSeconds: 30,
   network: 'testnet',
 };
+
+describe('loosened limits (TODO-067)', () => {
+  const loose = spendingLimitsFromFlags({
+    'max-fee-xym': '1.000001',
+    'max-hash-lock-xym': '11',
+    'max-hash-lock-duration-blocks': '5761',
+    'min-hash-lock-duration-blocks': '1439',
+  });
+  const strict = spendingLimitsFromFlags({
+    'max-fee-xym': '0.5',
+    'max-hash-lock-xym': '10',
+    'max-hash-lock-duration-blocks': '5000',
+    'min-hash-lock-duration-blocks': '2000',
+  });
+
+  it('counts only limits looser than the defaults', () => {
+    expect(loosenedLimits(loose)).toEqual([
+      '--max-fee-xym',
+      '--max-hash-lock-xym',
+      '--max-hash-lock-duration-blocks',
+      '--min-hash-lock-duration-blocks',
+    ]);
+    expect(loosenedLimits(strict)).toEqual([]);
+    expect(loosenedLimits(DEFAULT_SPENDING_LIMITS)).toEqual([]);
+  });
+
+  it('refuses them on mainnet without a terminal, and nowhere else', () => {
+    const mainnet = { network: 'mainnet' as const, interactive: false, agentShell: false };
+    expect(loosenedLimitsError({ ...mainnet, limits: loose })).toMatch(
+      /--max-fee-xym.* only in an interactive terminal/,
+    );
+    expect(loosenedLimitsError({ ...mainnet, limits: strict })).toBeUndefined();
+    expect(loosenedLimitsError({ ...mainnet, limits: loose, interactive: true })).toBeUndefined();
+    expect(loosenedLimitsError({ ...mainnet, limits: loose, network: 'testnet' })).toBeUndefined();
+  });
+
+  it("refuses them in an AI assistant's shell even at a terminal, but not the default limits", () => {
+    const agent = { network: 'mainnet' as const, interactive: true, agentShell: true };
+    expect(loosenedLimitsError({ ...agent, limits: loose })).toMatch(/AI assistant.*--max-fee-xym.*your own terminal/);
+    expect(loosenedLimitsError({ ...agent, limits: DEFAULT_SPENDING_LIMITS })).toBeUndefined();
+    expect(loosenedLimitsError({ ...agent, limits: loose, network: 'testnet' })).toBeUndefined();
+  });
+});
 
 describe('parseXymAmount / formatXym', () => {
   it('parses decimal XYM exactly into micro-XYM', () => {
