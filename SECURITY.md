@@ -28,7 +28,9 @@ yourself rather than following links on a package page, which anyone can copy wo
    one of ours: do not run it, and please report it.
 3. Open `https://github.com/LightSpeed-J/symqsl/tags`: the tag `cli-v<version>` must exist and point to the same commit
    as the Provenance section's source commit, and [CHANGELOG.md](CHANGELOG.md) must have a section for that version. Any
-   security fix it mentions should match a published advisory (Security tab → Advisories).
+   security fix it mentions should match a published advisory (Security tab → Advisories). The advisory is published right
+   after the version, so it may appear shortly later: wait for it before relying on that entry.
+   If none has appeared after a day, do not run that version, and please report it.
 
 Provenance shows where and how a version was built, not that the maintainer meant to publish it (nor that the build's
 own development dependencies were uncompromised): the project has a single maintainer, and someone who took over that

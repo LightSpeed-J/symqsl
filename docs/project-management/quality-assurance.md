@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.67.0 |
+| バージョン | 0.68.0 |
 | 最終更新日 | 2026-12-25 |
 | 対象システム | symqsl |
 
@@ -180,6 +180,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-20 | npm run todo -- priority の追加（scripts/todo.mjs・todoEdit.mjs・テスト、todo/README.md・CLAUDE.md・commit-pushスキルの一覧）と、TODO-072の優先度の変更・TODO-076の追記 | 2 | T1（合格） | なし | Low 1件（in演算子が継承されたキーも受け入れる。既存の書き方と同じで、todoProblemsが書き込みを止めるため受容） |
 | 2026-12-20 | TODO-098: Issueの仕分けの書き出しと実行前の確認のスクリプト（scripts/triage.mjs・triageCore.mjs・テスト）、issue-triage.md 0.2.0・CLAUDE.mdの写し・issue-triager.md・security-review.md§4 | 3 | T1（合格） | なし（R1 Medium 3件: 失敗した書き出しのディレクトリが残る、TODO-098の行が古い方針、スクリプトが§4の範囲外 → 修正） | Low 1件: 文書が確認するディレクトリの条件のうち「一時ディレクトリの下・リポジトリの外」を書いていない（§3と「triage:exportが作ったもの」で足りるため受容） |
 | 2026-12-25 | TODO-023 (3)（`GET /callsigns/attestations`の`toHeight`: `src/directory/`・`src/routes/`・`client/attestationCheck.ts`・`client/apiClient.ts`とテスト、外部設計書〔日英〕・内部設計書・`CHANGELOG.md`） | 2 | T1合格 | 0→0 | 無し（Medium 1件〔古いサーバーでの動作の説明の誤り〕とLow 3件は対応済み） |
+| 2026-12-25 | TODO-099: npm release criteria (technical guide §2.4 ja/en, decision log 2026-12-25, CLAUDE.md, SECURITY.md) | 3 | Pass (T1) | 0/0 | none |
 
 ## 9. 変更履歴
 
@@ -253,3 +254,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.65.0 | 2026-12-20 | 中止の行の拒否・テスト3件・コマンドの一覧を追加 |
 | 0.66.0 | 2026-12-20 | 内容のSHA-256での比較、ディレクトリの条件、§4への追加、文書の書き方 |
 | 0.67.0 | 2026-12-25 | TODO-023 (3)のレビューを記録 |
+| 0.68.0 | 2026-12-25 | TODO-099（npmに新しい版を公開する基準）のQA記録を追加 |
