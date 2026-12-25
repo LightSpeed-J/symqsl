@@ -34,7 +34,7 @@ npm run dev
 - `npm run verify` — typecheck・lint・format:check・check:versioning・test・buildを順に実行し、失敗したものだけを表示する
 - `npm run check:versioning` — 文書と`todo/`の版・変更履歴の記録の検査（文書の版は`npm run doc:bump`で上げる。`npm run hooks:install`でこの検査を実行するpre-commitフックを入れる）
 
-上記のtypecheck・lint・format:check・test・check:versioning・buildは、`main`へのpushおよびすべてのPull Requestで[GitHub Actions](.github/workflows/ci.yml)により自動実行されます。
+上記のtypecheck・lint・format:check・test・check:versioning・buildは、`main`へのpushおよびすべてのPull Requestで[GitHub Actions](.github/workflows/ci.yml)により自動実行されます。対応する最も古いNode.jsでのテスト、`npm audit`、Dockerイメージの組み立ても行います。
 
 ## QSLカードの承認を頼まれたら
 

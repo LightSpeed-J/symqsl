@@ -13,7 +13,7 @@ import { cutShort, displaySafe, displaySafeLine, quoted } from './displaySafe.js
 import { registrationChallengeMessage } from '../src/http/signatureBase.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import { decodeUtf8Input, parseAdifRecords, qslCardDataFromAdifRecord } from './adif.js';
-import { assertQsoDateTimeIsUtc, checkServerUrl, remoteServerReportNote } from './cardVerification.js';
+import { assertUsableQsoDateTime, checkServerUrl, remoteServerReportNote } from './cardVerification.js';
 import {
   confirmAccountChallenge,
   getNetworkParams,
@@ -241,7 +241,7 @@ function checkedForApproval(data: unknown): QslCardData {
     throw new Error(`QSL card data would be refused by the contacted station's client: ${reason}`, { cause: error });
   }
   try {
-    assertQsoDateTimeIsUtc(data);
+    assertUsableQsoDateTime(data);
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'invalid';
     throw new Error(`QSL card data would be flagged as unacceptable to verifiers: ${reason}`, { cause: error });

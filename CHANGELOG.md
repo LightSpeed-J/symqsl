@@ -22,6 +22,12 @@ These make it harder for a command line somebody else wrote, for example one an 
 - **CLI:** when an environment variable moves your list of trusted attestors or accepted callsign keys (`SYMQSL_TRUSTED_ATTESTORS_FILE`, `SYMQSL_KNOWN_CALLSIGNS_FILE`, `XDG_CONFIG_HOME`, `HOME`), the commands that use the list say which file they use.
 - **CLI:** what was typed or pasted before a question appears no longer answers it, and a command that must ask stops when standard error is redirected, since the question could not be seen.
 
+### Changed
+
+- **CLI:** `create` refuses a QSO time more than 5 minutes ahead of your computer's clock before anything is signed, since verifiers would not accept the card. A common cause is local time written with a `Z` without converting it to UTC.
+- **Server:** a refused request (4xx, or 503 when the server is busy) is logged as one line (method, path, status, reason) instead of a stack trace, so a flood of bad requests swells the log far less. Other failures (5xx) are logged in full as before.
+- **Docker image:** the base image is pinned to a digest.
+
 ## [0.2.0] - 2026-12-25
 
 Update the server together with the CLI: with a 0.1.0 server, `get` cannot check an approved card's signatures (see below). The server is not on npm: update its checkout or Docker image, or ask its operator to. A 0.1.0 CLI keeps working with a 0.2.0 server.

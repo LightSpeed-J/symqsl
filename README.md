@@ -36,7 +36,7 @@ The default configuration connects to the SYMBOL **testnet**. Test XYM can be ob
 - `npm run verify` — runs typecheck, lint, format:check, check:versioning, test and build in turn, printing only failures
 - `npm run check:versioning` — checks how documents and `todo/` record versions and history (`npm run doc:bump` raises a document's version; `npm run hooks:install` installs a pre-commit hook that runs it)
 
-The typecheck, lint, format:check, test, check:versioning and build steps above run automatically via [GitHub Actions](.github/workflows/ci.yml) on every push to `main` and on every pull request.
+The typecheck, lint, format:check, test, check:versioning and build steps above run automatically via [GitHub Actions](.github/workflows/ci.yml) on every push to `main` and on every pull request, together with the tests on the oldest supported Node.js, `npm audit` and a Docker build.
 
 ## Asked to approve a card?
 

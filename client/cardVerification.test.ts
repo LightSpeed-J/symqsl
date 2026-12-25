@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeQslMessage } from '../src/qsl/message.js';
 import type { QslCardData } from '../src/qsl/types.js';
 import {
-  assertQsoDateTimeIsUtc,
+  assertUsableQsoDateTime,
   cardVerificationNotes,
   checkServerUrl,
   plainHttpServerWarning,
@@ -111,10 +111,16 @@ describe('cardVerificationNotes (TODO-064 (2)–(4))', () => {
   });
 });
 
-describe('assertQsoDateTimeIsUtc (create refuses before signing, QA 2026-11-27)', () => {
+describe('assertUsableQsoDateTime (create refuses before signing, QA 2026-11-27)', () => {
+  it('refuses a QSO still to come, allowing for clocks that differ by a few minutes', () => {
+    expect(() => assertUsableQsoDateTime(DATA, QSO - 5 * 60_000)).not.toThrow();
+    expect(() => assertUsableQsoDateTime(DATA, QSO - 5 * 60_000 - 1)).toThrow(/in the future.*UTC/);
+    expect(() => assertUsableQsoDateTime(DATA, QSO + 365 * DAY)).not.toThrow();
+  });
+
   it('accepts a UTC date and time that exists, with or without seconds or a fraction', () => {
     for (const qsoDateTimeUtc of ['2027-01-01T10:00:00Z', '2027-01-01T10:00Z', '2027-01-01T10:00:00.5Z']) {
-      expect(() => assertQsoDateTimeIsUtc({ ...DATA, qsoDateTimeUtc })).not.toThrow();
+      expect(() => assertUsableQsoDateTime({ ...DATA, qsoDateTimeUtc }, QSO)).not.toThrow();
     }
   });
 
@@ -126,7 +132,7 @@ describe('assertQsoDateTimeIsUtc (create refuses before signing, QA 2026-11-27)'
       '2027-02-30T10:00:00Z',
       'yesterday',
     ]) {
-      expect(() => assertQsoDateTimeIsUtc({ ...DATA, qsoDateTimeUtc })).toThrow(/not a UTC date and time/);
+      expect(() => assertUsableQsoDateTime({ ...DATA, qsoDateTimeUtc }, QSO)).toThrow(/not a UTC date and time/);
       expect(cardVerificationNotes({ ...DATA, qsoDateTimeUtc }, QSO)).toEqual([
         expect.stringContaining('not a UTC date and time'),
       ]);

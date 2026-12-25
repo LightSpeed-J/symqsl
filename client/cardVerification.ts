@@ -59,16 +59,26 @@ export function utcInstantMs(text: string): number | undefined {
   return exists ? Date.parse(text) : undefined;
 }
 
+/** How far ahead of this computer's clock a QSO may be: clocks differ by minutes, not by hours. */
+const MAX_QSO_AHEAD_MS = 5 * 60 * 1000;
+
 /**
  * Refuses, before anything is signed, a card whose `qsoDateTimeUtc` is not a UTC date and time that
- * exists: `get` warns verifiers not to accept such a card, so it would lock a bond for a record no
- * one can use (QA, 2026-11-27).
+ * exists, or is still to come: `get` warns verifiers not to accept such a card, so it would lock a
+ * bond for a record no one can use (QA, 2026-11-27; TODO-073 (7)).
  */
-export function assertQsoDateTimeIsUtc(data: QslCardData): void {
-  if (utcInstantMs(data.qsoDateTimeUtc) === undefined) {
+export function assertUsableQsoDateTime(data: QslCardData, nowMs = Date.now()): void {
+  const qsoMs = utcInstantMs(data.qsoDateTimeUtc);
+  if (qsoMs === undefined) {
     throw new Error(
       `qsoDateTimeUtc ${quoted(data.qsoDateTimeUtc)} is not a UTC date and time that exists ` +
         '(use YYYY-MM-DDTHH:MM:SSZ, e.g. 2026-09-12T10:00:00Z; convert local time to UTC first)',
+    );
+  }
+  if (qsoMs > nowMs + MAX_QSO_AHEAD_MS) {
+    throw new Error(
+      `qsoDateTimeUtc ${quoted(data.qsoDateTimeUtc)} is in the future (this computer's clock says ` +
+        `${new Date(nowMs).toISOString()}): convert local time to UTC first, and check the date and the clock`,
     );
   }
 }

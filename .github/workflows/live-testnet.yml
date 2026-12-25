@@ -25,6 +25,6 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      # No dependency needs an install script (none has hasInstallScript in package-lock.json).
+      # No dependency needs its install script: esbuild runs without it, and fsevents is for macOS only.
       - run: npm ci --ignore-scripts
       - run: npm run test:live

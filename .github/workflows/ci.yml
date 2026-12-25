@@ -22,7 +22,8 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - run: npm ci
+      # No dependency needs its install script: esbuild runs without it, and fsevents is for macOS only.
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run typecheck:client
       - run: npm run lint
@@ -50,3 +51,43 @@ jobs:
           # Usage hints name this exact version (TODO-097).
           npx --no-install symqsl 2>&1 | grep -qF "npx symqsl@$VERSION create"
           test "$(npx --no-install symqsl --version)" = "symqsl $VERSION"
+
+  # The lowest Node.js that package.json's `engines` allows (TODO-073 (2)). A job of its own, not a
+  # matrix: the branch ruleset requires the check named `check`, and a matrix would rename it.
+  minimum-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.13.0
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build
+
+  # Known vulnerabilities (TODO-073 (1)). Not a required check: a new advisory can turn it red
+  # without any change here. What the server runs must have none; everything else, the libraries
+  # bundled into the CLI included, none of high or critical severity (TODO-046 tracks the rest).
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: npm audit --omit=dev
+      - run: npm audit --audit-level=high
+
+  # Dependabot's base-image PRs change only the Dockerfile, which no other job uses. Not required.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t symqsl .

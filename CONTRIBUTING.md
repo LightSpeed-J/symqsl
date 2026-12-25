@@ -22,7 +22,7 @@ Most of this project's development so far has happened through Claude Code pair-
 
 ## Development setup (to run, study or fork the code)
 
-You need Node.js 22.13 or later (`engines` in `package.json`; the server's account registry uses `node:sqlite`, available without a flag from 22.13). CI runs on Node.js 26.
+You need Node.js 22.13 or later (`engines` in `package.json`; the server's account registry uses `node:sqlite`, available without a flag from 22.13). CI runs every check on Node.js 26, and the tests and the build on 22.13.0 too.
 
 ```bash
 npm ci

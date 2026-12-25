@@ -7,6 +7,7 @@ import { RateLimitError, ReplayCacheFullError, ReplayShareExceededError } from '
 import { createRequireSignedRequest, type AuthMode } from './auth/middleware.js';
 import { NonceCache } from './auth/nonceCache.js';
 import { FixedWindowRateLimiter } from './auth/rateLimiter.js';
+import { ServiceUnavailableError } from './routes/httpErrors.js';
 import './auth/requestContext.js'; // side effect: Express.Request augmentation (rawBody, auth)
 import { config } from './config.js';
 import { getNetworkParams, type relayQslCard, type SubmissionContext } from './qsl/qslService.js';
@@ -84,6 +85,19 @@ export interface CreateAppOverrides {
  */
 function serverWideBudget(limit: number): FairShareRateLimiter {
   return new FairShareRateLimiter(limit);
+}
+
+/**
+ * One printable line for a request that gets a 4xx or a 503. The path tells what was asked for; for
+ * an answer of the Symbol node, `detail` (its request and the start of its answer) is only ever
+ * logged here (TODO-090). Both, and a message that quotes the request, are outside text.
+ */
+function refusalLogLine(req: express.Request, status: number, error: unknown): string {
+  const printable = (text: string, max: number) => text.slice(0, max).replace(/[^\x20-\x7e]/g, '?');
+  const path = req.originalUrl.split('?', 1)[0] ?? '';
+  let reason = error instanceof Error ? `${error.name}: ${error.message}` : 'Unknown error';
+  if (error instanceof SymbolRestError && error.detail !== undefined) reason += ` (${error.detail})`;
+  return `${req.method} ${printable(path, 100)} answered ${status}: ${printable(reason, 600)}`;
 }
 
 export function createApp(overrides: CreateAppOverrides = {}) {
@@ -238,10 +252,7 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     app.use(express.static(fileURLToPath(new URL('../web', import.meta.url))));
   }
 
-  const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
-    // Replay-cache refusals are expected under attack and would flood the log with stack traces;
-    // the auth middleware logs them as a warning at most once a minute instead.
-    if (!(error instanceof ReplayCacheFullError || error instanceof ReplayShareExceededError)) console.error(error);
+  const handleError: ErrorRequestHandler = (error, req, res, _next) => {
     let status = 502;
     const errorStatus = (error as { status?: unknown }).status;
     if (error instanceof SymbolRestError) status = error.status;
@@ -252,6 +263,13 @@ export function createApp(overrides: CreateAppOverrides = {}) {
     // InvalidCallsignClaimError, carry 400 the same way.)
     else if (typeof errorStatus === 'number' && ((errorStatus >= 400 && errorStatus < 500) || errorStatus === 503)) {
       status = errorStatus;
+    }
+    // Replay-cache refusals are expected under attack; the auth middleware logs them at most once a
+    // minute instead. Other refused requests (4xx, and 503 when busy) get one line: anyone can cause them at will, and a
+    // stack trace each would flood the log (TODO-073 (4)).
+    if (!(error instanceof ReplayCacheFullError || error instanceof ReplayShareExceededError)) {
+      if (status < 500 || error instanceof ServiceUnavailableError) console.warn(refusalLogLine(req, status, error));
+      else console.error(error);
     }
     res.status(status).json({ error: error instanceof Error ? error.message : 'Unknown error' });
   };

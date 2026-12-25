@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAppOverrides } from './app.js';
 import { createApp } from './app.js';
+import { getTransactionStatus, SymbolRestError } from './symbol/restClient.js';
 import { computeContentDigestHeader } from './http/contentDigest.js';
 import { buildSignatureBase, formatSignatureInputValue } from './http/signatureBase.js';
 import { getFacade } from '../client/facade.js';
@@ -18,7 +19,7 @@ import {
 // test reaches the node (TODO-086).
 vi.mock('./symbol/restClient.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./symbol/restClient.js')>()),
-  getTransactionStatus: () => Promise.resolve({ group: 'partial' }),
+  getTransactionStatus: vi.fn(() => Promise.resolve({ group: 'partial' })),
 }));
 
 /** The authority the test servers answer to and the test signatures name (TODO-029). */
@@ -695,5 +696,63 @@ describe('createApp read-only web UI (TODO-031)', () => {
     expect(health.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(health.headers.get('x-content-type-options')).toBe('nosniff');
     expect(health.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});
+
+describe('error log', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('writes one printable line, without a stack trace, for a request it refuses (TODO-073)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { server, baseUrl } = await startServer();
+    try {
+      const response = await fetch(`${baseUrl}/callsigns/claims`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        // V8 quotes this body, ESC and newline included, in its error message.
+        body: '"\u001b[31m\nxx"',
+      });
+      expect(response.status).toBe(400);
+    } finally {
+      server.close();
+    }
+    const lines = warn.mock.calls.filter(([line]) => String(line).startsWith('POST /callsigns/claims answered 400: '));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toHaveLength(1);
+    expect(lines[0]?.[0]).toMatch(/^[\x20-\x7e]{1,760}$/);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('keeps what the Symbol node answered, in one line, when its 4xx is passed on (TODO-090)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(getTransactionStatus).mockRejectedValueOnce(
+      new SymbolRestError(429, 'the Symbol node answered HTTP 429', 'GET /transactionStatus/AA: slow\ndown', 429),
+    );
+    const { server, baseUrl } = await startServer();
+    const path = `/qsl/${'A'.repeat(64)}`;
+    try {
+      expect((await fetch(`${baseUrl}${path}?secret=1`)).status).toBe(429);
+    } finally {
+      server.close();
+    }
+    expect(warn).toHaveBeenCalledWith(
+      `GET ${path} answered 429: SymbolRestError: the Symbol node answered HTTP 429 ` +
+        '(GET /transactionStatus/AA: slow?down)',
+    );
+  });
+
+  it('still logs the whole error when the server itself fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new Error('something broke');
+    vi.mocked(getTransactionStatus).mockRejectedValueOnce(failure);
+    const { server, baseUrl } = await startServer();
+    try {
+      const response = await fetch(`${baseUrl}/qsl/${'A'.repeat(64)}`);
+      expect(response.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      server.close();
+    }
+    expect(error).toHaveBeenCalledWith(failure);
   });
 });

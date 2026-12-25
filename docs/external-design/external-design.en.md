@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.25.0 (2026-12-26) |
+| Translated from | [`external-design.md`](external-design.md) version 0.25.1 (2026-12-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -67,7 +67,7 @@ The QSL card record itself. It is the input the CLI client embeds in a transacti
 |---|---|---|---|
 | `fromCallsign` | string | yes | Callsign of the issuing (own) station |
 | `toCallsign` | string | yes | Callsign of the contacted station |
-| `qsoDateTimeUtc` | string (UTC date and time based on RFC 3339, seconds optional) | yes | Date/time of the QSO (UTC), in the form `YYYY-MM-DDTHH:MM[:SS[.fraction]]Z`, naming a date and time that exists (e.g. `"2026-09-12T10:00:00Z"`). The CLI's `create` refuses, without signing, a card in any other form or with a date and time that does not exist (30 February, 24:00, etc.), and `get` warns about such an approved card. The server and the strict rules for approval (§3.4) do not check this form |
+| `qsoDateTimeUtc` | string (UTC date and time based on RFC 3339, seconds optional) | yes | Date/time of the QSO (UTC), in the form `YYYY-MM-DDTHH:MM[:SS[.fraction]]Z`, naming a date and time that exists (e.g. `"2026-09-12T10:00:00Z"`). The CLI's `create` refuses, without signing, a card in any other form or with a date and time that does not exist (30 February, 24:00, etc.), or that is more than 5 minutes ahead of the local clock, and `get` warns about such an approved card. The server and the strict rules for approval (§3.4) do not check this form |
 | `band` | string | yes | Band (e.g. `"7MHz"`) |
 | `mode` | string | yes | Mode (e.g. `"CW"`, `"SSB"`, `"FT8"`) |
 | `rstSent` | string | yes | Report sent to the contacted station (e.g. `"599"`) |
@@ -860,3 +860,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-12-25 | `external-design.md` 0.23.0 | Followed 0.23.0 (§3.16: the optional `toHeight` of `GET /callsigns/attestations`. TODO-023 (3)) |
 | 2026-12-25 | `external-design.md` 0.24.0 | Followed 0.24.0 (§3.5: `issuerSignature`, `approverSignature`, `maxFee` and `deadline`, and how a reader checks the card with them. §6.2, §6.4: `get_qsl_card`'s `verifiedByClient` and verdict lines to match. TODO-072) |
 | 2026-12-26 | `external-design.md` 0.25.0 | Followed 0.25.0 (`create --to-callsign` asks before an explicit key replaces a recorded one, before the first use of an attested key on mainnet, and before recording a first explicit key on mainnet (without a terminal it is sent but not recorded); on mainnet the limits can be loosened only at an interactive terminal, and not in a recognized AI assistant's shell. TODO-067) |
+| 2026-12-26 | `external-design.md` 0.25.1 | Followed 0.25.1 (`create` refuses a QSO time more than 5 minutes ahead of the local clock. TODO-073) |

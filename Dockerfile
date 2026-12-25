@@ -1,5 +1,5 @@
-# syntax=docker/dockerfile:1
-FROM node:26-slim AS build
+# Pinned to a digest (TODO-073 (5)); Dependabot proposes newer ones. Keep both FROM lines the same.
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # No install scripts: the build needs only tsc (security-critic, G6 review 2026-11-15).
@@ -8,7 +8,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:26-slim AS runtime
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # Listen on every interface inside the container (the server's own default is 127.0.0.1, TODO-061);

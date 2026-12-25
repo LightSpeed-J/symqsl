@@ -1,0 +1,47 @@
+# Weekly update PRs (TODO-073, TODO-079). Every one is reviewed before it is merged, or by the exception
+# for urgent security fixes: docs/project-management/security-review.md §7.1. Security updates come
+# on their own, outside this schedule and without the cooldown.
+version: 2
+updates:
+  # A symbol-sdk PR is only a notice: the check `build:cli` refuses it until packaging/cli/package.json
+  # and the reviewed license inventory follow (technical guide §2.4). Make that update by hand, then
+  # close the PR. Never edit the inventory just to turn a check green.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # New releases wait a week: a hijacked one is usually found and removed within days.
+    cooldown:
+      default-days: 7
+    groups:
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+        # These decide what the published CLI contains (its signing library, and the compiler): always
+        # a PR of their own.
+        exclude-patterns: [symbol-sdk, typescript]
+    ignore:
+      # Pinned to ~6.0: typescript-eslint does not support 7 yet (internal design §11, TODO-014).
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  # The actions are pinned to commit SHAs.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+
+  # The base image is pinned to a digest, so its security fixes arrive only through these PRs.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # A new Node.js major moves together with ci.yml and release-cli.yml, by hand.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
