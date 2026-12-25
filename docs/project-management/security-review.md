@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.61.0 |
+| バージョン | 0.62.0 |
 | 最終更新日 | 2026-12-26 |
 | 対象システム | symqsl |
 
@@ -163,6 +163,7 @@
 | 2026-12-25 | TODO-072: get checks an approved card's signatures itself (client/qslCard.ts, client/commands/get.ts, client/cli.ts, src/qsl/qslService.ts, external design §3.5/§6, verification procedure) | 3 | Pass (T1) | 0/0 | none open; accepted residual risk: confirmation, its time and height, and hidden revocations are the server's report (internal design §6.9) |
 | 2026-12-25 | 0.2.0の公開前のレビュー（G6。cli-v0.1.0からの変更の全体、パッケージの中身、TODO-067の再評価、`release:compare`とビルドの修正〔TODO-102〕） | 3 | 合格（T1） | 0/0 | ラウンド1〜3のLow 8件は解消。TODO-067はユーザー判断でMediumとし0.2.0の後に行う。ほかの未解決の指摘（Medium 3件・Low）は、ユーザー判断で0.2.0の後に整理する（TODO-103） |
 | 2026-12-26 | TODO-067: 注入されたコマンドへのCLIの対策（対話での確認の必須化、`attest create`の確認、支出の上限の緩和とAIのシェルからの署名の制限、記録ファイルの場所の表示）と関連文書 | 5 | 合格（T1） | 0/0 | ラウンド1〜5のMedium・Lowは、次の1件を除き解消。擬似端末でコマンドを実行するAIのツールからの、メインネットでの署名（Medium）は、AIとの共存を優先するユーザー判断で受容（R13、根本的な解決はTODO-104）。テストネットは対象外（ユーザー判断） |
+| 2026-12-26 | TODO-105: AIの指示を検証する部品の計画書・調査資料（instruction-gate/）、TODO-103の整理、決定ログ、CLAUDE.md | 2 | 合格（T1） | 3→0 | 無し（High 3件・Medium 6件・Low 4件はすべて反映。仕組みの詳細は、再開後の段階0・2で定める） |
 
 ## 9. 変更履歴
 
@@ -231,3 +232,4 @@
 | 0.60.0 | 2026-12-25 | TODO-072（`get`による承認済みのカードの署名の検証）の実施記録を追加 |
 | 0.60.1 | 2026-12-25 | §4: 公開の承認の前の比較のスクリプトを範囲に加えた（TODO-102）。0.2.0の公開前のセキュリティレビュー（TODO-101・102）の実施記録を追加 |
 | 0.61.0 | 2026-12-26 | TODO-067のレビューの結果を記録 |
+| 0.62.0 | 2026-12-26 | TODO-105の計画書のレビューの結果を記録 |
