@@ -8,17 +8,33 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+Update the server together with the CLI: with a 0.1.0 server, `get` cannot check an approved card's signatures (see below). The server is not on npm: update its checkout or Docker image, or ask its operator to. A 0.1.0 CLI keeps working with a 0.2.0 server.
+
 ### Added
 
-- **CLI:** every command that talks to a server warns when `--server` (or `SYMQSL_SERVER_URL`) is plain `http://` to a host other than this machine, since anyone on the network path could read and change the server's answers. Use `https://` for a server on another machine. On mainnet such a server is refused. A server address that is not `http(s)://<host>` is refused, and the CLI no longer follows redirects from the server.
+- **CLI:** every command that talks to a server warns when `--server` (or `SYMQSL_SERVER_URL`) is plain `http://` to a host other than this machine, since anyone on the network path could read and change the server's answers. Use `https://` for a server on another machine.
 - **Server, CLI:** `GET /callsigns/attestations` takes an optional `toHeight`, and the CLI passes the cutoff height set with `attestors add --cutoff-height`. Someone holding an attestor's leaked key can no longer make that attestor's earlier attestations of a station uncheckable by sending it 100 or more transfers after the cutoff. Needs both the CLI and the server updated; with an older server the result is as before.
-- **Server, CLI:** `get` now checks an approved card itself: it rebuilds the card from the server's answer, matches it to the ID you gave, and checks both accounts' signatures, so a hostile server can no longer show a card neither station signed. It also ignores a confirmation time that the signed deadline rules out. An answer with an unknown card state is refused, and fields a card does not have are no longer shown. That the card was confirmed, and when, is still the server's report. For this, `GET /qsl/:hash` returns `issuerSignature`, `approverSignature`, `maxFee` and `deadline` for an approved card. With a server before 0.2.0, which does not return them, `get` warns, does not judge attestations, and refuses `--format adif`: update the server.
 
 ### Changed
 
+- **CLI:** on mainnet, a plain `http://` server on another machine is refused. On every network, a server address that is not `http(s)://<host>` is refused, and the CLI no longer follows redirects from the server.
 - **Server:** the hash lock amount a submission must lock is converted from `HASH_LOCK_AMOUNT_XYM`'s decimal digits exactly, not with floating point (which could be off by 1 micro-XYM for very large values with 6 decimal places), and a value that `GET /network/params` cannot send exactly as a JSON number now stops the server at startup.
 - **Docker image:** it now sets `AUTH_MODE=required`, since it listens on every interface; it does not start without `PUBLIC_AUTHORITY` (e.g. `-e PUBLIC_AUTHORITY=localhost:3000` when only the host machine uses it). To try it without signatures, pass `-e AUTH_MODE=observation` explicitly. An `AUTH_MODE` line in an env file passed with `--env-file` still overrides it, so `.env.example` no longer sets one: if your `.env` was made from an earlier `.env.example`, remove its `AUTH_MODE=observation` line. The server's own default stays `observation`.
 - **Server:** an empty `AUTH_MODE` (e.g. `-e AUTH_MODE=`) now stops the server at startup instead of meaning `observation`.
+
+### Security
+
+- **CLI, server** ([GHSA-7xww-524g-9c44](https://github.com/LightSpeed-J/symqsl/security/advisories/GHSA-7xww-524g-9c44))**:** with 0.1.0, a hostile symqsl server could make `get` show a card that neither station signed as approved, and as ATTESTED if you trust an attestor (0.1.0 listed this as a known limitation: `get` relied on the server's report). `get` now rebuilds the card from the server's answer, matches it to the ID you gave, and checks both accounts' signatures. That the card was confirmed, and when, is still the server's report. Details of the change:
+  - `GET /qsl/:hash` returns `issuerSignature`, `approverSignature`, `maxFee` and `deadline` for an approved card. With a server before 0.2.0, which does not return them, a card cannot be checked: update the server.
+  - For a card that fails the check, or whose message fails the strict check, `get` prints a warning, does not judge attestations, refuses `--format adif`, and now exits with code 1.
+  - A card made by other software with its two transfers in the other order, or approved by a multisig account, also fails, since `get` cannot check it: check such a card with a node (verification procedure §3.2, `docs/user-guide/verification-procedure.en.md`).
+  - A confirmation time that the signed deadline rules out is not used, an answer with an unknown card state is refused, and fields a card does not have are no longer shown.
+
+### Known limitations
+
+The limitations listed under 0.1.0 still apply, except that `get` now checks an approved card's signatures and public keys itself. That the card was confirmed, when, and the lists of attestations and revocations are still the server's report: award managers should follow the verification procedure (`docs/user-guide/verification-procedure.en.md`).
 
 ## [0.1.0] - 2026-12-20
 
@@ -52,5 +68,6 @@ The first public version of the repository, and the first functional release of 
 
 See `todo/TODO.md` for all open work and `docs/project-management/project-charter.md` for the tracked risks.
 
-[Unreleased]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.1.0...HEAD
+[Unreleased]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.2.0...HEAD
+[0.2.0]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.1.0...cli-v0.2.0
 [0.1.0]: https://github.com/LightSpeed-J/symqsl/releases/tag/cli-v0.1.0
