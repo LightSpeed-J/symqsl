@@ -15,7 +15,7 @@
     {
       "path": "node_modules/@types/node",
       "name": "@types/node",
-      "version": "26.5.1",
+      "version": "26.6.12",
       "declared": "MIT",
       "license": "MIT",
       "notice": {

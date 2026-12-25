@@ -3,9 +3,10 @@
 # on their own, outside this schedule and without the cooldown.
 version: 2
 updates:
-  # A symbol-sdk PR is only a notice: the check `build:cli` refuses it until packaging/cli/package.json
-  # and the reviewed license inventory follow (technical guide §2.4). Make that update by hand, then
-  # close the PR. Never edit the inventory just to turn a check green.
+  # A symbol-sdk or @types/node PR is only a notice: the check `build:cli` refuses it until the
+  # reviewed license inventory (and for symbol-sdk packaging/cli/package.json) follows (technical
+  # guide §2.4). Make that update by hand, then close the PR. Never edit the inventory just to turn a
+  # check green.
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -18,13 +19,16 @@ updates:
       development:
         dependency-type: development
         update-types: [minor, patch]
-        # These decide what the published CLI contains (its signing library, and the compiler): always
-        # a PR of their own.
-        exclude-patterns: [symbol-sdk, typescript]
+        # These decide what the published CLI contains (its signing library, that library's dependency
+        # @types/node, and the compiler): always a PR of their own.
+        exclude-patterns: [symbol-sdk, '@types/node', typescript]
     ignore:
       # Pinned to ~6.0: typescript-eslint does not support 7 yet (internal design §11, TODO-014).
       - dependency-name: typescript
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # Follows the Node.js major that CI uses, by hand.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   # The actions are pinned to commit SHAs.
   - package-ecosystem: github-actions

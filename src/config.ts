@@ -14,7 +14,9 @@ import {
 
 // Tests must not depend on a developer's local .env (e.g. AUTH_MODE=required turned 11 route tests
 // into 401s, TODO-056): under vitest only the real environment and the defaults below apply.
-if (process.env.VITEST === undefined) dotenv.config();
+// The options are explicit because dotenv 18 also takes them from DOTENV_* variables: `.env` in the
+// working directory, never winning over the real environment (the Docker image's AUTH_MODE=required).
+if (process.env.VITEST === undefined) dotenv.config({ path: '.env', override: false, encoding: 'utf8', fast: false });
 
 const envOr = <T>(name: string, fallback: T): string | T => envValueOr(process.env, name, fallback);
 const positiveIntegerEnv = (name: string, fallback: number) =>

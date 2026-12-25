@@ -135,7 +135,7 @@ export function isLoopbackHost(host: string): boolean {
   const value = host.trim().toLowerCase();
   if (value === 'localhost' || value === '::1' || /^(?:0{1,4}:){7}0{0,3}1$/.test(value)) return true;
   const ipv4 = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
-  return ipv4 !== null && ipv4[1] === '127' && ipv4.slice(2).every((part) => Number(part) <= 255);
+  return ipv4?.[1] === '127' && ipv4.slice(2).every((part) => Number(part) <= 255);
 }
 
 /**
