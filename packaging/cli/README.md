@@ -66,6 +66,12 @@ locally: `outbox` lists them with their state and next check time (`outbox --pru
 them; states are what the server reports, so check doubtful ones through another server or a block explorer), and
 `create --ics <file>` writes the check times as calendar events.
 
+`get` checks on your machine that both accounts signed an approved card. If it can't, or the message fails its strict
+check, it prints a `WARNING` and exits with code 1: do not accept that card. That the card was confirmed, and when, is
+the server's report. How to check a card fully, including directly with a node, is in the project's
+[verification procedure](https://github.com/LightSpeed-J/symqsl/blob/main/docs/user-guide/verification-procedure.en.md)
+(the CLI's messages refer to its sections, such as §3.2).
+
 Every command signs for the SYMBOL testnet unless `--network mainnet` is given (mainnet is experimental and spends
 real XYM). See the [project README](https://github.com/LightSpeed-J/symqsl#readme) for the full description, spending
 limits and safety notes.

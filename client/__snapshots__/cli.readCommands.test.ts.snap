@@ -513,7 +513,7 @@ exports[`get > shows an approved card that passes the signature and strict check
 
 exports[`get > warns about a card whose message fails the strict check, and never judges its callsigns 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "stderr": "WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
 Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 Attestations were not checked: the card failed the strict check. WARNING: the message fails the strict rules (QSL message has an unknown field "extra"). symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
@@ -570,7 +570,7 @@ WARNING: COMMENT is left out: ADIF (.adi) fields can only hold printable ASCII. 
 
 exports[`get > warns when the server's decoded data does not re-encode to the message bytes 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "stderr": "WARNING: the server's decoded data differs from the raw message. symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).
 Checked on this machine: both accounts signed the card with this ID and exactly the message in messageHex. NOT checked: that it was confirmed, and when; that is the server's report.
 Attestations were not checked: the card failed the strict check. WARNING: the server's decoded data differs from the raw message. symqsl's approve would not have shown this card as it is; do not accept it without checking the message bytes yourself (verification procedure §3.2).

@@ -441,6 +441,7 @@ describe('get', () => {
     trustClubA();
     const card = make();
     const json = await getCard(card);
+    expect(json.code).toBe(1); // the JSON still shows the server's "approved"
     expect(json.stderr).toContain(`WARNING: `);
     expect(json.stderr).toContain(reason);
     expect(json.stderr).toContain('Nothing shows that both accounts signed this card');

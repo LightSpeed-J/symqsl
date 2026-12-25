@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（品質保証プロセス） |
-| バージョン | 0.69.0 |
+| バージョン | 0.70.0 |
 | 最終更新日 | 2026-12-25 |
 | 対象システム | symqsl |
 
@@ -182,6 +182,7 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 2026-12-25 | TODO-023 (3)（`GET /callsigns/attestations`の`toHeight`: `src/directory/`・`src/routes/`・`client/attestationCheck.ts`・`client/apiClient.ts`とテスト、外部設計書〔日英〕・内部設計書・`CHANGELOG.md`） | 2 | T1合格 | 0→0 | 無し（Medium 1件〔古いサーバーでの動作の説明の誤り〕とLow 3件は対応済み） |
 | 2026-12-25 | TODO-099: npm release criteria (technical guide §2.4 ja/en, decision log 2026-12-25, CLAUDE.md, SECURITY.md) | 3 | Pass (T1) | 0/0 | none |
 | 2026-12-25 | TODO-072: get checks an approved card's signatures itself (client/qslCard.ts, client/commands/get.ts, client/cli.ts, src/qsl/qslService.ts, external design §3.5/§6, verification procedure) | 2 | Pass (T1) | 0/0 | none |
+| 2026-12-25 | 0.2.0の公開の準備（TODO-101: 版・CHANGELOG・`get`の終了コード・README。TODO-102: ビルドの修正、`release:compare`、技術者向けの文書§2.4） | 3 | T1合格 | 0/0 | 無し（ラウンド1〜3のMedium 2件・Low 9件はすべて解消） |
 
 ## 9. 変更履歴
 
@@ -257,3 +258,4 @@ T2〜T4のいずれで打ち切った場合も、メインエージェントは*
 | 0.67.0 | 2026-12-25 | TODO-023 (3)のレビューを記録 |
 | 0.68.0 | 2026-12-25 | TODO-099（npmに新しい版を公開する基準）のQA記録を追加 |
 | 0.69.0 | 2026-12-25 | TODO-072（`get`による承認済みのカードの署名の検証）のQA記録を追加 |
+| 0.70.0 | 2026-12-25 | 0.2.0の公開の準備（TODO-101・102）のQA記録を追加 |

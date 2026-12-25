@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | プロジェクト管理文書（セキュリティレビュープロセス） |
-| バージョン | 0.60.0 |
+| バージョン | 0.60.1 |
 | 最終更新日 | 2026-12-25 |
 | 対象システム | symqsl |
 
@@ -36,7 +36,7 @@
 - 生成AIに向けた面（読み取りのコマンドの処理`client/commands/`と、予定のMCPのモード`client/mcp/`・起動の振り分け〔TODO-066〕）
 - サーバーのネットワーク越しの入力の検証（`src/routes/`に加え、実際の検証を行う`src/qsl/qslService.ts`・`src/directory/`・`src/symbol/transactionPayload.ts`、検証の基準となるノードの値を読む`src/symbol/restClient.ts`・`networkInfo.ts`・`chainReads.ts`、要求の署名の検証と流量の制限の`src/auth/`、`src/app.ts`）
 - 閲覧用のWebページ（`web/`）
-- CI・リリースのワークフロー（`.github/workflows/`）と、配布物の組み立て（`scripts/build-cli-package.mjs`・`packaging/cli/package.json`・`Dockerfile`）。公開のジョブ（OIDCの資格を持つ）では、インストールとリポジトリのスクリプトを実行せず、ハッシュは`env`で渡し、`run:`の中に`${{ }}`を書かない
+- CI・リリースのワークフロー（`.github/workflows/`）と、配布物の組み立て（`scripts/build-cli-package.mjs`・`packaging/cli/package.json`・`Dockerfile`）と、公開の承認の前の比較（`scripts/compare-cli-package.mjs`・`scripts/packageCompare.mjs`、TODO-102）。公開のジョブ（OIDCの資格を持つ）では、インストールとリポジトリのスクリプトを実行せず、ハッシュは`env`で渡し、`run:`の中に`${{ }}`を書かない
 - 依存パッケージの追加・更新（サプライチェーンリスクの観点のみ）
 - ハッシュロック（資金）に関わる設計判断
 - Issueの仕分け（[Issue仕分けプロセス](issue-triage.md)、`.claude/agents/issue-triager.md`、`CLAUDE.md`の「Issue triage」、書き出しと実行前の確認のスクリプト`scripts/triage.mjs`・`scripts/triageCore.mjs`とそのテスト）。Issueは攻撃者が制御しうる文章であり、Bash・`gh`の書き込み権限・`git push`を持つメインエージェントに届かないようにする手順そのものが守りであるため
@@ -161,6 +161,7 @@
 | 2026-12-25 | TODO-023 (3)（`GET /callsigns/attestations`の`toHeight`。範囲外の高さにノードが空の一覧を返すことへの対処を含む） | 2 | T1合格 | 0→0 | 無し（Low 3件〔古いサーバーの説明、サーバーに伝わる情報の記載、実ノードのテストの条件〕は対応済み） |
 | 2026-12-25 | TODO-099: npm release criteria (technical guide §2.4 ja/en, decision log 2026-12-25, CLAUDE.md, SECURITY.md) | 3 | Pass (T1) | 0/0 | none |
 | 2026-12-25 | TODO-072: get checks an approved card's signatures itself (client/qslCard.ts, client/commands/get.ts, client/cli.ts, src/qsl/qslService.ts, external design §3.5/§6, verification procedure) | 3 | Pass (T1) | 0/0 | none open; accepted residual risk: confirmation, its time and height, and hidden revocations are the server's report (internal design §6.9) |
+| 2026-12-25 | 0.2.0の公開前のレビュー（G6。cli-v0.1.0からの変更の全体、パッケージの中身、TODO-067の再評価、`release:compare`とビルドの修正〔TODO-102〕） | 3 | 合格（T1） | 0/0 | ラウンド1〜3のLow 8件は解消。TODO-067はユーザー判断でMediumとし0.2.0の後に行う。ほかの未解決の指摘（Medium 3件・Low）は、ユーザー判断で0.2.0の後に整理する（TODO-103） |
 
 ## 9. 変更履歴
 
@@ -227,3 +228,4 @@
 | 0.58.0 | 2026-12-25 | TODO-023 (3)のレビューを記録 |
 | 0.59.0 | 2026-12-25 | TODO-099（npmに新しい版を公開する基準）の実施記録を追加 |
 | 0.60.0 | 2026-12-25 | TODO-072（`get`による承認済みのカードの署名の検証）の実施記録を追加 |
+| 0.60.1 | 2026-12-25 | §4: 公開の承認の前の比較のスクリプトを範囲に加えた（TODO-102）。0.2.0の公開前のセキュリティレビュー（TODO-101・102）の実施記録を追加 |

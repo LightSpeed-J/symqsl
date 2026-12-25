@@ -194,6 +194,11 @@ for (const entry of inventory.packages.filter((candidate) => candidate.replacedB
   delete shrinkwrapFile.packages[entry.path].integrity;
 }
 writeFileSync(`${pkg}/npm-shrinkwrap.json`, JSON.stringify(shrinkwrapFile, null, 2) + '\n');
+// `npm ci` leaves a record of the tree it installed. While npm takes it as current (no directory
+// changed more than 10 ms after it was written), `npm pack` picks each dependency's files from that record,
+// which lacks `files` lists, not from its package.json: the contents then depended on how fast the
+// changes above ran (TODO-102).
+rmSync(`${pkg}/node_modules/.package-lock.json`, { force: true });
 const notices = [
   '# Third-party notices',
   '',

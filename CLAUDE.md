@@ -32,6 +32,7 @@ npm run lint:fix          # eslint . --fix
 npm run format            # prettier --write . (source code only, not docs/*.md)
 npm run format:check      # prettier --check .
 npm run check:versioning  # versions/history of docs, translations, todo/ (see "Versions and history")
+npm run release:compare -- [--identical] [<before> [<after>]]   # diff the built CLI package against npm's latest, or a staged tarball (technical guide §2.4)
 npm run doc:bump -- <file> <patch|minor|major> "<summary>"   # raise a document's version
 npm run hooks:install     # once per clone, on main: pre-commit hook (copied into .git/) runs check:versioning
 npm run verify            # CI's checks in turn (version check against HEAD), printing only failures (-- --cli adds build:cli)

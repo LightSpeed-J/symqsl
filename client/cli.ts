@@ -1117,7 +1117,11 @@ async function runGet(positional: string[], flags: Record<string, string>): Prom
         `${savedSubmission} is no longer needed and may be deleted.`,
     );
   }
-  if (strictProblem !== undefined) report(failedStrictWarning(strictProblem));
+  if (strictProblem !== undefined) {
+    report(failedStrictWarning(strictProblem));
+    // The JSON still says "approved" (the server's word): a script must not take it for a checked card.
+    process.exitCode = 1;
+  }
   for (const note of verifierNotes) report(note);
   if (strict !== undefined && strictProblem?.about !== 'signatures') {
     report(
@@ -1530,7 +1534,9 @@ async function main(): Promise<void> {
           '\nPrivate keys are never passed as arguments: set them via the environment variable named by\n' +
           '--key-env (default SENDER_PRIVATE_KEY / COSIGNER_PRIVATE_KEY), or leave it unset to be prompted.\n' +
           '\n--adif-file must contain exactly one QSO record; --from-callsign fills in STATION_CALLSIGN\n' +
-          'when the ADIF record omits it. --format adif on `get` only works once the card is approved.\n' +
+          'when the ADIF record omits it. --format adif on `get` only works once the card is approved and\n' +
+          "passes get's checks of its signatures and message (needs a server from 0.2.0). An approved card\n" +
+          'that fails them is shown with a WARNING, and `get` exits with code 1.\n' +
           '\n`create` and `claim` first check the account can pay (as the server reports its balance).\n' +
           'On mainnet, `create` with a key from the environment asks you to confirm the signing account, or\n' +
           'needs --expect-account <that address> where there is no terminal to ask on.\n' +
