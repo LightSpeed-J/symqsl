@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Requirements specification (also serves as a functional overview for third parties) |
-| Translated from | [`requirements.md`](requirements.md) version 0.14.1 (2026-12-26) |
+| Translated from | [`requirements.md`](requirements.md) version 0.15.0 (2026-12-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`requirements.md`](requirements.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists ([external design](../external-design/external-design.en.md)); other links point to Japanese documents.
@@ -29,7 +29,7 @@ Because both stations in a contact each sign electronically, the record is store
 | Record, acknowledgement | In FR-6 (not yet implemented), a contact record each station writes with its own signature alone, and the transaction the other station writes to agree with it |
 | Self-claim, attestation, attestor | In FR-7 (implemented), a station's claim of its callsign written to its own account, and an attestation of the correspondence between a callsign and a public key that a third party (the attestor) writes with the station's consent |
 | Base callsign | The callsign without affixes such as `/P` or `DL/`. Used for directory claims and attestations and for log matching (the extraction rule is decision D3 of the design study) |
-| Key-confirmed, callsign-confirmed | The two levels of confirmation in FR-6. The former means the holders of two keys agreed on the content of the same record; the latter means, in addition, that the sender's key at the time the record was confirmed, and the other station's key at the time the acknowledgement was confirmed, were each attested for their callsign by an attestor the user trusts |
+| Key-confirmed, callsign-confirmed | The two levels of confirmation in FR-6. The former means the holders of two keys agreed on the same contact (both callsigns, time, band and mode); the latter means, in addition, that the sender's key at the time the record was confirmed, and the other station's key at the time the acknowledgement was confirmed, were each attested for their callsign by an attestor the user trusts |
 
 ## 3. Functional requirements
 
@@ -67,15 +67,18 @@ Because both stations in a contact each sign electronically, the record is store
 
 ### 3.6 Recording logs and confirming by matching (FR-6, not yet implemented)
 
-These requirements come from the decision of 2026-11-14 ([decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ), [design study](../architecture/design-study-log-matching-and-directory.md) chapter 4, TODO-048). The current QSL cards (FR-1 to FR-4) remain, and this is added as a method alongside them.
+These requirements come from the decision of 2026-11-14 ([decision log of the project charter](../project-management/project-charter.md#5-意思決定ログ), [design study](../architecture/design-study-log-matching-and-directory.md) chapter 4, TODO-048). The detailed design is in [a separate document](../architecture/design-study-log-records.md) (in Japanese); its decisions E1 to E7 (2026-12-26) are reflected here. The current QSL cards (FR-1 to FR-4) remain, and this is added as a method alongside them.
 
-- Each station can record several contact records (ADIF) on the blockchain with its own signature alone. No hash lock is needed, and there is no deadline for the other station's confirmation.
-- The other station can match the records against its own log (ADIF) and acknowledge the matching records in one batch. Records match when both callsigns (base callsigns, without affixes), the band, and the mode (including submode) are the same and the contact times differ by no more than the tolerance (15 minutes by default, changeable by the user); the actual time difference is shown for each record. At most one record is acknowledged for each entry in the log.
-- Records whose sender's key is not attested, by an attestor the user trusts, for that record's `fromCallsign` are not acknowledged in a batch unless the user explicitly asks for it and has reviewed the list of the rows concerned (to prevent acknowledging records that impersonate another station). Records found by a search on the recipient alone are always confirmed one at a time.
+- Each station can record several contact records (ADIF) on the blockchain with its own signature alone. No hash lock is needed, and there is no deadline for the other station's confirmation. The recording station pays the fee of its records, and the confirming station that of its acknowledgements. A late acknowledgement does not lower the level of confirmation; the times at which the record and the acknowledgement were confirmed on the chain are shown (whether to set a deadline is up to those who receive the confirmation, such as award managers; decision of 2026-12-26).
+- The other station can match the records against its own log (ADIF) and acknowledge the matching records in one batch, or choose to confirm them one at a time. Records match when both callsigns (base callsigns, without affixes), the band and the mode are the same and the contact times differ by no more than the tolerance (15 minutes by default, changeable by the user, at most 60 minutes); submodes are compared only when both sides have one. The actual time difference is shown for each record. Each entry in the log has at most one valid acknowledgement, except when the same contact is redone (below).
+- Only these records can be acknowledged in a batch: those whose sender's key is attested, by an attestor the user trusts, for that record's `fromCallsign`, both when the record was confirmed on the chain and now, and, when the user explicitly asks for it, those whose key matches the one recorded locally. Others are confirmed station by station, showing the address, when the user asks for it (to prevent acknowledging records that impersonate another station, however the record was found). A record whose key differs from the one recorded locally is never acknowledged.
 - Matching uses base callsigns; anything whose base callsign cannot be extracted is never matched automatically.
-- A record is identified by [the aggregate's hash, position]. Anyone can reference its state (unconfirmed / key-confirmed / callsign-confirmed), as determined by the client. A record with no acknowledgement remains "unconfirmed" indefinitely.
+- A record is identified by [the aggregate's hash, position]. Anyone can reference its state (unconfirmed / key-confirmed / callsign-confirmed / revoked / undeterminable), as determined by the client. A record with no acknowledgement remains "unconfirmed" indefinitely.
 - Before acknowledging, and before showing a record as "confirmed", the client verifies the signed transactions locally.
-- Confirmation is shown at two levels: "key-confirmed" (the holders of two keys agreed on the same content) and "callsign-confirmed" (in addition, each key was attested, at the time, for its callsign by an attestor the user trusts). Only callsign-confirmed records are exported to ADIF as received.
+- Confirmation is shown at two levels: "key-confirmed" (the holders of two keys agreed on the same contact) and "callsign-confirmed" (in addition, each key was attested, at the time, for its callsign by an attestor the user trusts). An acknowledgement agrees to both callsigns, the time, the band and the mode (submode); the signal reports and optional fields are shown as the sender's own statement. Only callsign-confirmed records are exported to ADIF as received.
+- If a key is attested after a record or an acknowledgement was made, the past ones do not become callsign-confirmed automatically. The user can redo the record and the acknowledgement by asking for it.
+- When recording, the comment and the grid locator are included only if the user asks for it.
+- On mainnet, records, acknowledgements and revocations are signed only after a confirmation at a terminal.
 - A mistaken acknowledgement can be revoked (the revocation is final). However, in the first stage, a revocation of an acknowledgement that the server or node hides cannot be detected (see the last item of FR-7).
 
 ### 3.7 Callsign-to-public-key directory (FR-7, implemented)
@@ -132,3 +135,4 @@ A requirement from the decision of 2026-11-25 ([design study](../architecture/de
 | 2026-11-22 | `requirements.md` 0.13.1 | First English translation (TODO-044). The Japanese change history (§7 of the original) is not translated |
 | 2026-11-25 | `requirements.md` 0.14.0 | Added operation from generative AI (FR-8, TODO-066), with the matching changes to NFR-4 and §6 |
 | 2026-12-26 | `requirements.md` 0.14.1 | Followed 0.14.1 (FR-8: `create` at a terminal on mainnet now has the prompt that shows the content. TODO-107) |
+| 2026-12-26 | `requirements.md` 0.15.0 | Followed 0.15.0 (FR-6: the confirming station pays the fee of its acknowledgements, there is no deadline, and the decisions E1 to E7 of the detailed design. TODO-048) |
