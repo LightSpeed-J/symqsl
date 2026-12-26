@@ -60,7 +60,7 @@ export function utcInstantMs(text: string): number | undefined {
 }
 
 /** How far ahead of this computer's clock a QSO may be: clocks differ by minutes, not by hours. */
-const MAX_QSO_AHEAD_MS = 5 * 60 * 1000;
+export const MAX_QSO_AHEAD_MS = 5 * 60 * 1000;
 
 /**
  * Refuses, before anything is signed, a card whose `qsoDateTimeUtc` is not a UTC date and time that

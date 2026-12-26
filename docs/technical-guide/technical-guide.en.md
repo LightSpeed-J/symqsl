@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Document for engineers (installation and operation guide) |
-| Translated from | [`technical-guide.md`](technical-guide.md) version 0.32.3 (2026-12-26) |
+| Translated from | [`technical-guide.md`](technical-guide.md) version 0.32.4 (2026-12-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`technical-guide.md`](technical-guide.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists (the [README](../../README.md), the [API spec](../external-design/external-design.en.md), the [user guide](../user-guide/user-guide.en.md)); other links point to Japanese documents. Commands, environment variables, options and messages are reproduced exactly as the software uses them.
@@ -101,7 +101,7 @@ If the node given in `SYMBOL_NODE_URL` can't be reached, switch to another publi
 
 ### 2.4 Building and publishing the standalone CLI package (TODO-047)
 
-The CLI client can be distributed separately from the server, as the npm package `symqsl` (`packaging/cli/package.json`). It contains `client/` and the six `src/` files it uses (`src/qsl/{message,types}.ts`, `src/http/{signatureBase,contentDigest}.ts`, `src/directory/{callsign,attestation}.ts`) compiled to JavaScript, plus its full set of runtime dependencies. It contains no development tools.
+The CLI client can be distributed separately from the server, as the npm package `symqsl` (`packaging/cli/package.json`). It contains `client/` and the eight `src/` files it uses (`src/qsl/{message,types}.ts`, `src/http/{signatureBase,contentDigest}.ts`, `src/directory/{callsign,attestation}.ts`, `src/log/{adifValues,message}.ts`) compiled to JavaScript, plus its full set of runtime dependencies. It contains no development tools.
 
 ```bash
 npm ci
@@ -141,7 +141,7 @@ CI installs the built package into an empty project with `--ignore-scripts`, `--
 | **C. Publish in batches** | Any other change to the CLI that is neither A nor B (new features, small improvements, other defects and Low findings, dependency updates) | Once a month, look at the unpublished changes and decide whether to publish |
 | **D. Don't publish** | Changes only to the server, Docker, documents or development tools | Goes into the next version |
 
-When more than one applies, take the higher class. "The published version" means the latest version on npm, with or without an `npm deprecate` warning, and every earlier version that carries none (the placeholders aside). A warning put on before the fix changes neither the class nor the target. Class D applies only when the contents of the npm package do not change (the six `src/` files listed above are part of the CLI). The targets are internal, not a promise to users (as [SECURITY.md](../../SECURITY.md) says, no response time is promised). When a target and a review conflict, the review comes first. In every class:
+When more than one applies, take the higher class. "The published version" means the latest version on npm, with or without an `npm deprecate` warning, and every earlier version that carries none (the placeholders aside). A warning put on before the fix changes neither the class nor the target. Class D applies only when the contents of the npm package do not change (the eight `src/` files listed above are part of the CLI). The targets are internal, not a promise to users (as [SECURITY.md](../../SECURITY.md) says, no response time is promised). When a target and a review conflict, the review comes first. In every class:
 
 - **Urgency skips nothing**: even class A gets the review its change class requires, the checks, and the approvals in steps 2 to 5 above. Keep unrelated changes out of an urgent fix as far as possible (versions are published from `main`, so unpublished changes already on `main` go out with it). A fix proposed in a report or an advisory (a patch, code or a dependency version) is an outside change that has not been reviewed, even when copied in by hand, and the weakness itself is confirmed independently.
 - **When not to publish**: while the npm package, or what builds and publishes it (the workflow, the build scripts, the account settings), has an unresolved Critical or High finding, while outside changes that have not been reviewed are in the tree ([security review process](../project-management/security-review.md) §7.1), or while CI is failing. The only exception is when the latest version on npm has that unresolved Critical or High finding too, and the new version fixes a class A or B problem and neither adds nor worsens a Critical or High one; the user decides. Reviewing outside changes and CI have no exception.
@@ -257,3 +257,4 @@ Server–client authentication (self-signed requests based on a subset of RFC 94
 | 2026-12-26 | `technical-guide.md` 0.32.1 | Followed 0.32.1 (§4.3: on mainnet the CLI's limits can be loosened only at an interactive terminal, and not in a recognized AI assistant's shell. TODO-067) |
 | 2026-12-26 | `technical-guide.md` 0.32.2 | Followed 0.32.2 (the base image is pinned to a digest, 4xx are logged as one line, and future QSO times are refused. TODO-073) |
 | 2026-12-26 | `technical-guide.md` 0.32.3 | Followed 0.32.3 (§2.4 step 5: `npm stage view` does not show dependencies, scripts and `bin`, so they are checked right after approving; before approving, the status must be `staged`; the published tarball's hash is checked too, a mismatch is handled as a suspected takeover, and an advisory is published only after these checks) |
+| 2026-12-26 | `technical-guide.md` 0.32.4 | Followed 0.32.4 (§2.4: the CLI package now holds eight shared `src/` files. TODO-048) |

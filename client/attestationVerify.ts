@@ -99,7 +99,7 @@ const CLOCK_SLACK_MS = 10 * 60 * 1000;
  * future. The signed deadline bounds what a hostile server can claim — e.g. a revocation reported as
  * confirmed far in the future, to push its effect past "now" (security-critic, TODO-023).
  */
-function confirmedUnixMs(facade: SymbolFacade, networkTimestamp: string, deadline: string): bigint | undefined {
+export function confirmedUnixMs(facade: SymbolFacade, networkTimestamp: string, deadline: string): bigint | undefined {
   const timestamp = BigInt(networkTimestamp);
   const signedDeadline = BigInt(deadline);
   if (timestamp > signedDeadline || timestamp + MAX_LIFETIME_MS < signedDeadline) return undefined;

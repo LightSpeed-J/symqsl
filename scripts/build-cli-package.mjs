@@ -307,6 +307,9 @@ const EXPECTED_FILES = [
   'client/httpSignature.js',
   'client/keyInput.js',
   'client/knownCallsigns.js',
+  'client/logAggregate.js',
+  'client/logJudgment.js',
+  'client/logNormalize.js',
   'client/outbox.js',
   'client/ownerOnlyFile.js',
   'client/pollUntil.js',
@@ -324,6 +327,8 @@ const EXPECTED_FILES = [
   'src/directory/callsign.js',
   'src/http/contentDigest.js',
   'src/http/signatureBase.js',
+  'src/log/adifValues.js',
+  'src/log/message.js',
   'src/qsl/message.js',
   'src/qsl/types.js',
 ];

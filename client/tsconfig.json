@@ -20,6 +20,8 @@
     "../src/http/signatureBase.ts",
     "../src/http/contentDigest.ts",
     "../src/directory/callsign.ts",
-    "../src/directory/attestation.ts"
+    "../src/directory/attestation.ts",
+    "../src/log/adifValues.ts",
+    "../src/log/message.ts"
   ]
 }

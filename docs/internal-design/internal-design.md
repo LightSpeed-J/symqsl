@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 文書種別 | 内部設計書 |
-| バージョン | 0.39.0 |
+| バージョン | 0.40.0 |
 | 最終更新日 | 2026-12-26 |
 | 対象システム | symqsl |
 
@@ -39,6 +39,9 @@ src/
     directoryService.ts  自己申告の検証・中継と、コールサインの自己申告の一覧（§6.8参照）
     attestation.ts       証明・取り消しの値の符号化と厳格な復号、証明のキー（client/も利用、純粋関数、§6.10）
     attestationService.ts 証明・取り消しの検証・中継と、証明と取り消しの一覧（§6.10）
+  log/
+    adifValues.ts        ADIFの仕様（3.1.6）のバンド・モード・サブモードの列挙値と、モードの正規化（client/も利用、純粋関数、§6.12）
+    message.ts           交信記録・確認応答・その取り消しのメッセージの符号化と厳格な復号（client/も利用、純粋関数、§6.12）
   symbol/
     restClient.ts          Symbol REST Gatewayへのfetchラッパー（部分トランザクション・アカウントメタデータ・アカウント情報の取得を含む）
     networkInfo.ts          通貨モザイクID・ジェネレーションハッシュシード・メッセージの最大長・ネットワーク識別子・期限関連の設定値のキャッシュ取得、推奨・最低手数料乗数とネットワーク時刻の都度取得
@@ -73,6 +76,9 @@ client/
   attestationJudgment.ts  証明済みかの判断（純粋関数。§6.10）
   cardVerification.ts     getが承認済みのカードに行う、検証する側のための確認（純粋関数。TODO-064）。`--server`がループバック以外のときの、なおサーバーの報告にすぎないもの（確定・時刻・証明の一覧）の注意（`remoteServerReportNote`、TODO-072）。`--server`がループバック以外への平文の`http://`のときに、サーバーと通信するすべてのコマンドが最初に表示する警告（`plainHttpServerWarning`。`cli.ts`の`serverUrlFrom`が`checkServerUrl`を通して表示する。`checkServerUrl`は、`http(s)://<ホスト>`の形でないアドレスと、メインネットでの手元以外への平文の`http://`を拒否する。`apiClient.ts`はリダイレクトに従わない〔`redirect: 'error'`〕。TODO-089）
   attestationCheck.ts     証明と取り消しの照会と判断
+  logAggregate.ts         交信記録・確認応答・取り消しのアグリゲートの唯一の形（createLogAggregate）と、分割、確定したものの検証。署名を行わない（TODO-048。§6.12）
+  logJudgment.ts          交信記録の状態の判定（純粋関数。TODO-048。§6.12）
+  logNormalize.ts         自局のADIFから正規形の交信記録への変換（純粋関数。TODO-048。§6.12）
   trustedAttestors.ts     信用する証明者の手元の記録
   calendar.ts             確かめる日時の予定のファイル（.ics）の作成（純粋関数。TODO-060 (4)）
   ownerOnlyFile.ts        手元の記録のファイルの安全な読み書き（knownCallsigns.ts・outbox.tsが共有）
@@ -91,7 +97,7 @@ client/
   submissionFile.ts        `create`が保存し`resubmit`が読む、署名済みの申請のファイル形式（`symqsl-submission-v1`）の書き出しと検証（TODO-036）
   cli.ts                  エントリポイント（create/resubmit/approve/pending/get/register/claim/lookup/outbox/attest/attestorsサブコマンド。`--network`でネットワークを選択。`--version`は`client/`の1つ上の`package.json`の版を表示する。TODO-069）
   cliArgs.ts              cli.tsの引数の解析（コマンドごとの既知のオプションだけを受け付け、重複、値の代わりのオプション、ハイフン1つやダッシュで始まる引数、余分な引数を拒否する。TODO-087）
-  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/{callsign,attestation}.ts`を含めてrootDirを repo root にする）
+  tsconfig.json           型検査専用（`../src/qsl/{message,types}.ts`・`../src/http/{signatureBase,contentDigest}.ts`・`../src/directory/{callsign,attestation}.ts`・`../src/log/{adifValues,message}.ts`を含めてrootDirを repo root にする）
   tsconfig.build.json     単独パッケージ用のビルド設定（`tsconfig.json`を継承し、テストを除いて`../dist-cli/package`へ出力する）
   webDisplay.test.ts      web/display.js の表示用関数が CLI の displaySafe と一致することの検証
   version.test.ts         リポジトリと単独パッケージの版の一致と、`--version`の表示の検証（TODO-069）
@@ -120,7 +126,7 @@ scripts/
   upstream-status.mjs    `npm run upstream:status`。上流待ちのTODOが確かめる、上流のissueの状態とパッケージの版（本文は表示しない）
 ```
 
-依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`・`directory/attestation.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
+依存の向き: `routes` → `qsl` → `symbol`（サーバー側）。`routes`は認証ミドルウェア（`auth/middleware.ts`）を経由し、`app.ts`がそれを組み立てる。`client/`は`qsl/message.ts`・`qsl/types.ts`・`http/signatureBase.ts`・`http/contentDigest.ts`・`directory/callsign.ts`・`directory/attestation.ts`・`log/adifValues.ts`・`log/message.ts`のみをサーバー側から借用し、それ以外はサーバーから独立している。`qsl`層は`symbol`層の関数シグネチャにのみ依存し、`symbol-sdk`の型を直接扱わない（`qslService.ts`が唯一の橋渡し）。`auth`層は`symbol-sdk`に依存しない（Ed25519検証はNode組み込みの`node:crypto`で行う。§7参照）。`symbol/transactionPayload.ts`も同じ理由で`symbol-sdk`を使わず、署名検証には`auth/ed25519.ts`を再利用する（`symbol`層から`auth`層への唯一の依存）。
 
 ## 2. データモデル
 
@@ -182,7 +188,7 @@ CLIクライアント限定の機能（要求仕様書FR-5、TODO-009/TODO-010�
   - `COMMENT`または`NOTES`→`comment`。
   - `FREQ`→`frequencyMhz`（`FREQ`はADIF上、送信局・受信局の区別を持たない項目）。
   - `MY_DXCC`・`MY_CQ_ZONE`・`MY_ITU_ZONE`→`dxccEntity`・`cqZone`・`ituZone`（いずれも任意項目）。`MY_GRIDSQUARE`と同様、ADIFの`MY_`接頭辞付き項目（自局側）を使う——接頭辞無しの`DXCC`・`CQZ`・`ITUZ`は`CALL`と対になる**相手局側**の項目であり、取り違えると実際のDXペディション局が自局のADIFをエクスポートした際に相手局側のエンティティ・ゾーンが自局のものとして記録されてしまう（2026-09-22、`qa-critic`のCritical指摘で発覚・是正）。DXペディション運用でDXCC/ゾーン別の賞への申請時にコールサインからの自動判定では曖昧になりうる（特別記念局・抹消エンティティ・係争地域等）ため、コールサインからの導出は行わず、ADIF側の値をそのまま透過する。通常のQSOでは省略してよい
-- `qslCardDataToAdifRecord(data)` — 上記の逆変換。`qsoDateTimeUtc`の秒は省略可（`create`・`get`が受け付ける形）で、秒が無ければ`TIME_ON`はHHMMの4桁、あればHHMMSSの6桁（小数は捨てる。2026-11-27のQA）。ADIF仕様上ヘッダーは省略可（ファイル先頭が`<`ならヘッダー無しと解釈される）なので、単一レコードのエクスポートにヘッダーは付与しない。`BAND`だけは`adifBandFor`でADIFのBand列挙値に変換する（TODO-055。`"7MHz"`のような値は規格外で、ロギングソフトが取り込みを拒むかバンドを失うため。TODO-002の実証で発見）。規則: (1) `band`がADIFのバンド名（大文字小文字を問わない）ならそれ。(2) `band`が単位付きの周波数（`kHz`・`MHz`・`GHz`）なら、ADIF 3.1.4のバンドの下限・上限に入るバンド、無ければ慣用の呼び方の表（`"10MHz"`→`30m`、`"18MHz"`→`17m`、`"24MHz"`→`12m`、`"5MHz"`→`60m`、`"1200MHz"`→`23cm`、`"5600MHz"`→`6cm`、`"135kHz"`→`2190m`）。(3) それでも決まらなければ`frequencyMhz`がバンドの範囲に入るバンド。(4) 決まらなければ`BAND`を出力せず、`get --format adif`が警告する。バンド名の中の空白は無視する（`"70 cm"`）。慣用の呼び方の表には、`"500kHz"`→`560m`、`"220MHz"`→`1.25m`、`"900MHz"`→`33cm`も含む。読み取りの経路はチェーン上のデータを緩く復号するため、文字列でない`band`・`frequencyMhz`は「決まらない」として扱う。`band`と`frequencyMhz`のバンドが食い違う場合も、`get`が警告する（`adifBandForFrequency`）。値が表示可能なASCII文字（0x20〜0x7E、ADIFのString）だけでない項目は出力しない（日本語の`comment`は.adiの形式では書けず〔`COMMENT_INTL`は.adiでは使えない〕、symqslのCLIを通らずに作られたカードの制御文字を端末に出さないため。qa-critic・security-criticの指摘、2026-11-15）。値が文字列でない項目（他のクライアントが作ったカードの数値・配列・オブジェクト。読み取りの経路は緩く復号するため、ありうる）も、文字列に変換せずに同じく出力しない（以前はここで異常終了した。qa-critic、G4のレビューのラウンド2）。出力しない項目の名前は`adifFieldsLeftOut`が返し、`get --format adif`が標準エラー出力に警告する（全項目は`--format adif`無しのJSONで見られる）。
+- `qslCardDataToAdifRecord(data)` — 上記の逆変換。`qsoDateTimeUtc`の秒は省略可（`create`・`get`が受け付ける形）で、秒が無ければ`TIME_ON`はHHMMの4桁、あればHHMMSSの6桁（小数は捨てる。2026-11-27のQA）。ADIF仕様上ヘッダーは省略可（ファイル先頭が`<`ならヘッダー無しと解釈される）なので、単一レコードのエクスポートにヘッダーは付与しない。`BAND`だけは`adifBandFor`でADIFのBand列挙値に変換する（TODO-055。`"7MHz"`のような値は規格外で、ロギングソフトが取り込みを拒むかバンドを失うため。TODO-002の実証で発見）。規則: (1) `band`がADIFのバンド名（大文字小文字を問わない）ならそれ。(2) `band`が単位付きの周波数（`kHz`・`MHz`・`GHz`）なら、ADIF 3.1.6のバンドの下限・上限に入るバンド、無ければ慣用の呼び方の表（`"10MHz"`→`30m`、`"18MHz"`→`17m`、`"24MHz"`→`12m`、`"5MHz"`→`60m`、`"1200MHz"`→`23cm`、`"5600MHz"`→`6cm`、`"135kHz"`→`2190m`）。(3) それでも決まらなければ`frequencyMhz`がバンドの範囲に入るバンド。(4) 決まらなければ`BAND`を出力せず、`get --format adif`が警告する。バンド名の中の空白は無視する（`"70 cm"`）。慣用の呼び方の表には、`"500kHz"`→`560m`、`"220MHz"`→`1.25m`、`"900MHz"`→`33cm`も含む。読み取りの経路はチェーン上のデータを緩く復号するため、文字列でない`band`・`frequencyMhz`は「決まらない」として扱う。`band`と`frequencyMhz`のバンドが食い違う場合も、`get`が警告する（`adifBandForFrequency`）。値が表示可能なASCII文字（0x20〜0x7E、ADIFのString）だけでない項目は出力しない（日本語の`comment`は.adiの形式では書けず〔`COMMENT_INTL`は.adiでは使えない〕、symqslのCLIを通らずに作られたカードの制御文字を端末に出さないため。qa-critic・security-criticの指摘、2026-11-15）。値が文字列でない項目（他のクライアントが作ったカードの数値・配列・オブジェクト。読み取りの経路は緩く復号するため、ありうる）も、文字列に変換せずに同じく出力しない（以前はここで異常終了した。qa-critic、G4のレビューのラウンド2）。出力しない項目の名前は`adifFieldsLeftOut`が返し、`get --format adif`が標準エラー出力に警告する（全項目は`--format adif`無しのJSONで見られる）。
 
 `client/cli.ts`は`create`コマンドで`--qsl-data`の代替として`--adif-file`（＋任意の`--from-callsign`）を受け付け、パース結果が1件でない場合はエラーにする。どちらのファイルも`decodeUtf8Input`（`client/adif.ts`）で読み、UTF-8として不正なバイト列があれば、置換文字に置き換えずに拒否する（先頭のBOMは除く）。ロギングソフトはADIFをShift_JISで書き出すことがあり、寛容に読むと、文字化けした`COMMENT`が署名されて恒久的な記録になり、バイト数のずれで後続の項目も壊れうるためである（qa-critic、G4のレビュー、2026-11-15、High）。エラーのメッセージは、UTF-8への変換（ロギングソフトの出力の設定や`iconv -f SHIFT_JIS -t UTF-8`）を案内する（現行のQSLカードの動作。複数件の記録と照合による確認は、要求仕様書FR-6〔未実装、[TODO-048](../../todo/TODO.md)〕で扱う）。`get`コマンドは`--format adif`で承認済みカードをADIF出力する（未承認の場合はエラー）。
 
@@ -313,6 +319,23 @@ CLIの`pending`コマンドは、公開鍵からアドレスを導出してこ�
 - **Ed25519の実装**: 子プロセスの環境変数は許可したものだけだが、`facade.ts`と`signatureCheck.ts`が`ed25519Backend.ts`を読み込むため、子プロセスでも`symbol-sdk`のJavaScriptの実装と`signatureCheck.ts`の拒否が効き、CLIと同じ検証になる（TODO-080）。
 - **権限**: 子プロセスは、Node.jsの権限モデル（`--permission`）の下で、読み取りをパッケージのディレクトリとテストネット用の手元の記録のファイルのあるフォルダー（`ownerOnlyFile.ts`がフォルダーの権限も確かめるため）に限り、書き込みと子プロセスの起動を禁じて動かす（`symbol-sdk`と、それが読み込む`symbol-crypto-wasm-node`〔単独パッケージでは`packaging/cli/stub/`の代わりのパッケージで、`.wasm`を含まない〕が読み込めることを確かめる）。権限モデルはネットワークの通信を制限せず、回避の脆弱性もあったため、できる限りの補助である。
 - **配布**: `@modelcontextprotocol/server`・`@modelcontextprotocol/core`・`zod`（4.6.6以降）を、リポジトリのルートでは開発用の依存、`packaging/cli/package.json`では版を固定した依存と`bundleDependencies`に加える。`scripts/build-cli-package.mjs`では、直接の依存の版の一致の検査をすべての直接の依存に広げ、同梱物の一覧（`packaging/cli/third-party/inventory.json`、TODO-068）にMCPのSDKとその依存を加え、`files`とファイル一覧の検査に`client/commands/`・`client/mcp/`・入口のモジュールの出力と`THIRD_PARTY_NOTICES.md`を加え、MCPの2つのパッケージのLICENSEがあることと新たな`NOTICE`のファイルが無いことを確かめる。`@modelcontextprotocol/server`に取り込まれた第三者のコードは、ソースマップから取り出した一覧をリポジトリの一覧と照合し、脆弱性を確かめ、`THIRD_PARTY_NOTICES`に含める（TODO-068）。
+
+### 6.12 交信記録と確認応答（`src/log/`・`client/log*.ts`、TODO-048、実装中）
+
+設計と判断の理由は[設計検討書](../architecture/design-study-log-records.md)にある。段階1（形式・組み立てと検証・判定の純粋関数）だけを実装した。サーバーのエンドポイントとCLIのコマンドはまだ無く、利用者からは使えない。
+
+- **メッセージ（`src/log/message.ts`）**: `encodeLogMessage`は、項目を決まった順に書き、正規形でない値を拒否する。`decodeLogMessageStrict`は、先頭の項目`type`で種類を見分け、復号した値をもう一度符号化して同じバイト列になるものだけを受け入れる（未知・重複の項目、順序や空白の違いはここで落ちる）。例外の文言に送り手の文字列を入れない。`claimedLogMessageKind`は、普通の送金等と、検証が必要な項目を見分けるためのもので、正しさは表さない。メッセージは最大1,024バイト。
+- **ADIFの列挙値（`src/log/adifValues.ts`）**: ADIF 3.1.6の仕様書から写した。`PSK125R`等、仕様書のモードの表だけにあるサブモードも含む。読み込み専用のモードは、すべてサブモードの名前でもあるため、`normalizeAdifMode`がサブモードとして直す。バンドの表は`client/adif.ts`と共有する。
+- **組み立てと検証（`client/logAggregate.ts`）**: `createLogAggregate`が許される唯一の形を作り、`verifyConfirmedLogAggregate`は同じ関数で組み立て直して、求めたハッシュとの一致、署名、確定の時刻と署名された期限の関係（`confirmedUnixMs`）を確かめる。`packLogEntries`は、件数（25）と大きさ（9,500バイト）のどちらかに達したら次のアグリゲートに分ける。
+- **判定（`client/logJudgment.ts`）**: `judgeLogRecord`は、設計検討書4.2節の表を上から順に調べる。証明の有無は`AttestedAt`として受け取り、「証明が無い」と「確かめられない」を分ける。どちらかの局に証明が無いと分かっていれば、証明済みの組にはなりえないため、もう一方を確かめられなくても「不完全」とはしない。検索の範囲を決める処理（設計検討書4.2節）は、照会とともに段階5で実装する。同じハッシュの重複は1つにまとめる。高さ・時刻の報告が矛盾していれば（設計検討書4.2節）、`contradictoryReports`を付けて「判定できない」とする。
+- **正規化（`client/logNormalize.ts`）**: `readLogFile`は、記録を作るときと照合のときに共通で使う。直せない行は番号と理由を返して飛ばす。コメントとロケーターは、求められたときだけ含める。
+- **これから使う側が守ること**（段階1のセキュリティレビュー、2026-12-26）:
+  - サーバー（段階2）: `claimedLogMessageKind`は選別にすぎない。ペイロードのバイト列・署名・`keyid`は、サーバー全体の枠を使う前に確かめる。
+  - ADIFを読むコマンド: 解析の前にファイルの大きさを制限し、`decodeUtf8Input`で読む。ファイルの`STATION_CALLSIGN`は`--my-callsign`より優先されるため、自局のものでないコールサインの行は、署名の前に示すか拒否する。
+  - 表示: 復号したコメントにも制御文字が入りうるため、`quoted`等を通す。RSTは自由な文字列のまま公開される。
+  - 確認応答の`messageHash`は、検証を通ったアグリゲートのバイト列からだけ求める。
+  - 判定（段階5）: 項目のアグリゲートを1つでも取得できない、ページの上限に達した、カーソルが繰り返した、取得したものが検索の項目とハッシュ・位置・署名者・宛先・高さ・時刻のどれかで食い違う場合は、`responsesComplete`を偽にする。`AttestedAt`は、証明する証明者が1人も見つからず、かつ証明か取り消しの一覧が不完全な証明者がいれば`unknown`を返す（`not-attested`にすると、取り消しが無効と扱われうる）。`judgeAttestation`は一覧が不完全でも空の結果を返し、証明の一覧の不完全さは受け取らないため、証明者ごとに呼び、呼ぶ側で不完全さを覚えておく。
+  - 結果の使い方: `unattestedRevocation`の付いた記録は、受領済みとして書き出さない（設計検討書5.7節）。`final`は、サーバーの報告する確定の高さによるもので、証明が覆りうるかは含まない。
 
 ## 7. HTTPリクエスト署名の検証（`src/auth/`、TODO-028）
 
@@ -509,3 +532,4 @@ TypeScriptエコシステムの事実上の標準に合わせ、以下を導入�
 | 0.38.0 | 2026-12-26 | `--yes`は端末の無い場合だけ確認を省く。`attestors add`・`remove`、記録した鍵を置き換える明示の鍵、メインネットで初めて使う証明済みの鍵、メインネットで初めて記録する明示の鍵に、対話での確認を必須にした。`attest create`も確認する。先に入力された文字を捨て、標準エラー出力が端末でなければ止まる。メインネットで、端末の無い場合に上限を緩めることと、AIのシェルからの署名を拒み、AIのシェルでは端末があっても上限を緩めさせない（`agentShell.ts`）。環境変数で変わった記録ファイルの場所を表示する（TODO-067） |
 | 0.38.1 | 2026-12-26 | CIのジョブ（最低の版のNode.js、`npm audit`、Dockerイメージの組み立て）とDependabot、未来の交信日時の拒否、4xxのログを1行にしたことを反映（TODO-073・TODO-079） |
 | 0.39.0 | 2026-12-26 | メインネットの端末での`create`が、送る前にカードの全体を示して必ず確認を求める（`signingAccount.ts`、§6.8・§9。署名するアカウントと緩めた上限の確認は、この確認にまとめた。TODO-107） |
+| 0.40.0 | 2026-12-26 | §1・§6.12: 交信記録と確認応答の段階1（メッセージの形式、ADIF 3.1.6の列挙値、アグリゲートの組み立てと検証、状態の判定、ADIFの正規化）を追加（TODO-048） |
