@@ -8,25 +8,34 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+Some scripts need changes: **read the whole Security section before you update a script or an unattended job**; the changes that stop one are in bold. The API between the CLI and the server has not changed, so the CLI and the server can be updated separately from 0.2.0.
+
 ### Security
 
-These make it harder for a command line somebody else wrote, for example one an AI assistant suggests, to act for you at your terminal without you noticing. **They do not protect a private key that is set in the environment:** where standard input is not a terminal, which is the usual case in an AI assistant's own shell, `approve`, `claim` and `attest` still sign with it when given `--yes`, and `create` signs without `--yes` (on mainnet, the CLI now refuses where it recognizes an assistant's shell without a terminal; see below). Do not start an AI assistant from a shell where a key is set. They also do not stop a program that writes symqsl's files directly or imitates a terminal.
+[GHSA-vwjv-q79c-365p](https://github.com/LightSpeed-J/symqsl/security/advisories/GHSA-vwjv-q79c-365p) (CLI 0.1.0 and 0.2.0). These make it harder for a command line somebody else wrote, for example one an AI assistant suggests, to act for you at your terminal without you noticing. **They do not protect a private key that is set in the environment:** where standard input is not a terminal, which is the usual case in an AI assistant's own shell, `approve`, `claim` and `attest` still sign with it when given `--yes`, and `create` signs without `--yes` (on mainnet, the CLI now refuses where it recognizes an assistant's shell without a terminal; see below). Do not start an AI assistant from a shell where a key is set. They also do not stop a program that writes symqsl's files directly or imitates a terminal.
 
 - **CLI:** `attestors add` and `attestors remove` ask you to confirm and need an interactive terminal; no option skips the question. **Scripts that ran them without a terminal stop working.** `add` also warns when it removes or raises a cutoff height, and when the name is already used for another key.
 - **CLI:** at a terminal, `approve`, `claim`, `attest cosign` and `attest revoke` always ask, even with `--yes`. **This includes a script you start from a terminal.** `--yes` works as before where standard input is not a terminal (cron, CI, a pipe).
 - **CLI:** `attest create` now shows the attestation and asks before writing it. **Where standard input is not a terminal it needs `--yes`.**
-- **CLI:** `create` asks before a `--recipient-public-key` given with `--to-callsign` replaces a different key you accepted for that callsign, and refuses without a terminal. Before, the key was replaced without a warning if any account claimed the callsign with it. On mainnet it also asks before recording a first key given this way; without a terminal it sends the card but does not record the key.
-- **CLI:** on mainnet, `create --to-callsign` asks before the first use of a key attested by an attestor you trust, and refuses without a terminal.
+- **CLI:** `create` asks before a `--recipient-public-key` given with `--to-callsign` replaces a different key you accepted for that callsign, **and refuses without a terminal**. Before, the key was replaced without a warning if any account claimed the callsign with it. On mainnet it also asks before recording a first key given this way; without a terminal it sends the card but does not record the key.
+- **CLI:** on mainnet, `create --to-callsign` asks before the first use of a key attested by an attestor you trust, **and refuses without a terminal**.
 - **CLI:** on mainnet, spending limits looser than the defaults (`--max-fee-xym` and the other limit options) are accepted only at an interactive terminal, and `create` then shows the amounts and asks. **Unattended mainnet runs that loosen a limit stop working**; the defaults and stricter limits work as before. Before, a command line together with a hostile server could get a fee close to the account's whole balance signed without a question.
-- **CLI:** on mainnet, commands that sign refuse to run in the shell of an AI assistant (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, or a tool that sets `AI_AGENT`) unless it is an interactive terminal. This only recognizes environment variables those tools set, so it is a safety net, not a guarantee. In such a shell the spending limits cannot be loosened on mainnet, with or without a terminal. **Otherwise an assistant that runs commands on a pseudo-terminal is not stopped, and `create` can then sign without a question, within the default limits (10 XYM locked and up to 1 XYM in fees per card); a tool the CLI does not recognize could also loosen those limits, and then much more can be lost.** This risk is accepted for now so that people can keep working together with AI assistants; a fundamental solution is still to be found.
+- **CLI:** **on mainnet, commands that sign refuse to run in the shell of an AI assistant** (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, or a tool that sets `AI_AGENT`) unless it is an interactive terminal. This only recognizes environment variables those tools set, so it is a safety net, not a guarantee. In such a shell the spending limits cannot be loosened on mainnet, with or without a terminal. **Otherwise an assistant that runs commands on a pseudo-terminal is not stopped, and `create` can then sign without a question, within the default limits (10 XYM locked and up to 1 XYM in fees per card); a tool the CLI does not recognize could also loosen those limits, and then much more can be lost.** This risk is accepted for now so that people can keep working together with AI assistants; a fundamental solution is still to be found.
 - **CLI:** when an environment variable moves your list of trusted attestors or accepted callsign keys (`SYMQSL_TRUSTED_ATTESTORS_FILE`, `SYMQSL_KNOWN_CALLSIGNS_FILE`, `XDG_CONFIG_HOME`, `HOME`), the commands that use the list say which file they use.
-- **CLI:** what was typed or pasted before a question appears no longer answers it, and a command that must ask stops when standard error is redirected, since the question could not be seen.
+- **CLI:** what was typed or pasted before a question appears no longer answers it, and **a command that must ask stops when standard error is redirected** (for example `2>log`), since the question could not be seen.
 
 ### Changed
 
 - **CLI:** `create` refuses a QSO time more than 5 minutes ahead of your computer's clock before anything is signed, since verifiers would not accept the card. A common cause is local time written with a `Z` without converting it to UTC.
 - **Server:** a refused request (4xx, or 503 when the server is busy) is logged as one line (method, path, status, reason) instead of a stack trace, so a flood of bad requests swells the log far less. Other failures (5xx) are logged in full as before.
+- **Server:** its dependencies express (5.3.0) and dotenv (18.0.10) are updated. How `.env` is read has not changed.
 - **Docker image:** the base image is pinned to a digest.
+
+### Known limitations
+
+The limitations listed under 0.2.0, and through it 0.1.0, still apply. New here: the protection against an AI assistant that signs on its own has gaps, described under Security above. At a terminal too, `create` with only `--recipient-public-key` signs without a final question, within the spending limits (on mainnet it asks first if the key comes from the environment): check the recipient key and the server before you type your key.
 
 ## [0.2.0] - 2026-12-25
 
@@ -88,6 +97,7 @@ The first public version of the repository, and the first functional release of 
 
 See `todo/TODO.md` for all open work and `docs/project-management/project-charter.md` for the tracked risks.
 
-[Unreleased]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.2.0...HEAD
+[Unreleased]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.3.0...HEAD
+[0.3.0]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.2.0...cli-v0.3.0
 [0.2.0]: https://github.com/LightSpeed-J/symqsl/compare/cli-v0.1.0...cli-v0.2.0
 [0.1.0]: https://github.com/LightSpeed-J/symqsl/releases/tag/cli-v0.1.0

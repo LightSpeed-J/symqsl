@@ -1,6 +1,6 @@
 {
   "name": "symqsl",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CLI for symqsl: create, approve and look up two-party-signed QSL cards on the SYMBOL blockchain. Keys never leave your machine.",
   "keywords": [
     "amateur-radio",

@@ -37,7 +37,7 @@ own development dependencies were uncompromised): the project has a single maint
 maintainer's GitHub and npm accounts could publish a version with valid provenance (the npm account alone is enough for
 a version without provenance, which step 2 tells apart). So run the exact version you checked
 (`symqsl@x.y.z`; never a range such as `@^0.1.0` or a tag such as `@latest`, which resolve to whatever is newest). Only
-the latest version receives security fixes (see below): when a release or advisory announces a fix, check the new
+the latest version receives security fixes (see above): when a release or advisory announces a fix, check the new
 version in the same way and switch to it by name.
 
 If the project goes quiet (no commits, releases or answers to reports for months), assume that security fixes have
