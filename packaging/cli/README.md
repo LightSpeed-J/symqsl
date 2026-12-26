@@ -50,19 +50,22 @@ Run `npx symqsl@<version>` with no command for the full list (including `resubmi
 between versions are listed in the project's
 [CHANGELOG.md](https://github.com/LightSpeed-J/symqsl/blob/main/CHANGELOG.md).
 
-Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`, `attest create|cosign|revoke`) ask for the private key with a masked
-prompt. If the environment variable they read (`SENDER_PRIVATE_KEY`, or `COSIGNER_PRIVATE_KEY` for `approve`) is set,
-they use that key without asking and say so, and every one of them shows the address of the account that will sign:
-check it is the one you meant (on mainnet, `create` asks before signing with a key from the environment, or needs
-`--expect-account <address>` when there is no terminal). `create`
-and `claim` check the account can pay before sending anything. Do not type a key on the command line (for
-example `SENDER_PRIVATE_KEY=... npx ...`): it would be saved in your shell history. If you must use an environment
-variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Do not
-start an AI assistant or other tool that runs commands from a shell where a key is set: commands it runs can sign
-with the key without asking you (on mainnet the CLI refuses where it recognizes an assistant's
-shell without a terminal, but don't rely on that: a tool that runs commands on a pseudo-terminal is not stopped from
-signing within the default spending limits (and a tool the CLI does not recognize could also loosen those limits, and
-then much more can be lost), which is accepted for now so that people can work together with AI assistants).
+Commands that sign (`create`, `resubmit`, `approve`, `claim`, `register`, `attest create|cosign|revoke`) ask for the
+private key with a masked prompt. If the environment variable they read (`SENDER_PRIVATE_KEY`, or
+`COSIGNER_PRIVATE_KEY` for `approve`) is set, they use that key without asking and say so, and every one of them shows
+the address of the account that will sign: check it is the one you meant. On mainnet, `create` shows both accounts,
+the server, the cost and the QSO and asks before sending the card; no option skips the question. Where standard input
+is not a terminal (cron, CI, a pipe or a redirection such as `< /dev/null`), the card is shown and sent without a
+question; a key from the environment then needs `--expect-account <address>`. So do not run a command line somebody
+else wrote that redirects its input while a key is set. `resubmit` never asks: it sends the saved card as it is, so
+check its `--server`. `create` and `claim` check the account can pay before sending anything. Do not type a key on the
+command line (for example `SENDER_PRIVATE_KEY=... npx ...`): it would be saved in your shell history. If you must use
+an environment variable, set it without echo, e.g. `read -rs SENDER_PRIVATE_KEY && export SENDER_PRIVATE_KEY`. Do not
+start an AI assistant or other tool that runs commands from a shell where a key is set: commands it runs can sign with
+the key without asking you (on mainnet the CLI refuses where it recognizes an assistant's shell without a terminal,
+but don't rely on that: a tool that runs commands on a pseudo-terminal is not stopped from signing within the default
+spending limits (and a tool the CLI does not recognize could also loosen those limits, and then much more can be
+lost), which is accepted for now so that people can work together with AI assistants).
 
 A card must be approved by the contacted station within about 47 hours, or it expires and the issuer's hash lock
 bond (usually 10 XYM) is forfeited. After sending, `create` prints a request ready to forward to the contacted station

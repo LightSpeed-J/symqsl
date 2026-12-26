@@ -883,6 +883,55 @@ describe('signing on mainnet without a terminal (TODO-067)', () => {
   });
 });
 
+describe('create on mainnet without a terminal (TODO-107)', () => {
+  const key = { SENDER_PRIVATE_KEY: issuer.keyPair.privateKey.toString() };
+  const recipient = approver.keyPair.publicKey.toString();
+  const create = ['create', '--qsl-data', 'card.json', '--recipient-public-key', recipient, '--network', 'mainnet'];
+  const sender = getFacade('mainnet').network.publicKeyToAddress(issuer.keyPair.publicKey) as Address;
+
+  beforeEach(() => {
+    writeFileSync(join(tmp, 'card.json'), JSON.stringify(CARD));
+    route('/network/params', { ...PARAMS, network: 'mainnet' });
+    route(`/balances/${sender.toString()}`, {
+      address: Buffer.from(sender.bytes).toString('hex').toUpperCase(),
+      currencyMosaicId: '0',
+      amount: '1000000000',
+    });
+  });
+
+  it('shows the whole card and sends it without a question when the account is named', async () => {
+    const run = await runCli([...create, '--expect-account', sender.toString()], {}, key);
+    for (const part of [
+      'About to issue a QSL card on MAINNET',
+      sender.toString(),
+      recipient,
+      'Server: <SERVER>',
+      '10 XYM locked',
+      `"toCallsign": "${CARD.toCallsign}"`,
+    ]) {
+      expect(run.stderr).toContain(part);
+    }
+    expect(run.stderr).not.toContain('[y/N]');
+    expect(requests).toContain('POST /qsl');
+  });
+
+  it('refuses loosened spending limits even then, before asking the server anything', async () => {
+    const run = await runCli([...create, '--expect-account', sender.toString(), '--max-fee-xym', '5'], {}, key);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain(
+      '--max-fee-xym may loosen the default spending limits only in an interactive terminal',
+    );
+    expect(requests).toEqual([]);
+  });
+
+  it('sends nothing when it is not', async () => {
+    const run = await runCli(create, {}, key);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain('run again with --expect-account');
+    expect(requests.filter((request) => request.startsWith('POST'))).toEqual([]);
+  });
+});
+
 describe('moved record files (TODO-067)', () => {
   it('are named by the commands that judge attestations', async () => {
     for (const args of [['get', CARD_ID], ['attest', 'check', 'QA2YYY'], ['attestors']]) {

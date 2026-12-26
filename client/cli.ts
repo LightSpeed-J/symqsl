@@ -53,7 +53,7 @@ import {
   type SavedSubmission,
 } from './submissionFile.js';
 import { keyComesFromEnvironment, readPrivateKey } from './keyInput.js';
-import { mainnetAccountDecision } from './signingAccount.js';
+import { createNeedsConsent, describeCardToIssue, mainnetAccountDecision } from './signingAccount.js';
 import { agentSigningError, isAgentShell } from './agentShell.js';
 import { consentPlan, hiddenQuestionError, isYes, personNeededError } from './consent.js';
 import {
@@ -454,9 +454,9 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
   const facade = getFacade(network);
   const sender = accountFromPrivateKey(facade, senderPrivateKey);
   report(`Issuing from account ${accountAddress(facade, sender.keyPair.publicKey)}.`);
-  // On mainnet a key left in the environment from earlier work would lock real XYM without a word
-  // (create asks nothing when the recipient is given as a key), so the account is confirmed first —
-  // by a person at the terminal, or beforehand with --expect-account (TODO-058 (3)).
+  // On mainnet a key left in the environment from earlier work would lock real XYM without a word,
+  // so without a terminal the account must be named with --expect-account (TODO-058 (3)); at a
+  // terminal the question before sending shows it.
   const accountDecision = mainnetAccountDecision({
     network,
     keyFromEnvironment,
@@ -465,9 +465,6 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     signingAccount: accountAddress(facade, sender.keyPair.publicKey),
   });
   if (accountDecision.kind === 'refuse') throw new Error(accountDecision.message);
-  if (accountDecision.kind === 'ask' && !(await confirm('Sign with this account on mainnet (real XYM)? [y/N] '))) {
-    throw new Error('Cancelled; nothing was signed or sent');
-  }
   const recipient = await resolveRecipientPublicKey(flags, serverUrl, network, qslData);
   const recipientPublicKey = recipient.publicKey;
 
@@ -513,20 +510,31 @@ async function runCreate(flags: Record<string, string>): Promise<void> {
     params.hashLockMicroXym + aggregate.fee + hashLock.fee,
     'the hash lock plus fees',
   );
-  const loosened = loosenedLimits(limits);
-  if (network === 'mainnet' && loosened.length > 0) {
-    report(
-      `You loosened the default spending limits (${loosened.join(', ')}). This card costs up to ` +
-        `${formatXym(aggregate.fee + hashLock.fee)} in fees and locks ${formatXym(params.hashLockMicroXym)} for ` +
-        `${params.hashLockDurationBlocks} blocks; the locked amount is lost if the card is not approved before ` +
-        `${networkTimestampToIso(facade, aggregate.deadline)}. The server asked for these amounts.`,
+  const approvalDeadlineUtc = networkTimestampToIso(facade, aggregate.deadline);
+  if (network === 'mainnet') {
+    // The last thing before anything is saved or sent, so it shows exactly what was built (TODO-107).
+    console.error(
+      describeCardToIssue({
+        senderAddress: accountAddress(facade, sender.keyPair.publicKey),
+        recipientAddress: accountAddress(facade, new PublicKey(recipientPublicKey)),
+        recipientPublicKey,
+        serverUrl,
+        feeMicroXym: aggregate.fee + hashLock.fee,
+        lockMicroXym: params.hashLockMicroXym,
+        lockDurationBlocks: params.hashLockDurationBlocks,
+        approvalDeadlineUtc,
+        loosened: loosenedLimits(limits),
+        qslData,
+      }),
     );
-    if (!(await confirm('Spend this on mainnet (real XYM)? [y/N] '))) {
-      throw new Error('Cancelled; nothing was sent');
-    }
+  }
+  if (
+    createNeedsConsent({ network, interactive: process.stdin.isTTY === true }) &&
+    !(await confirm('Issue this card? [y/N] '))
+  ) {
+    throw new Error('Cancelled; nothing was saved or sent');
   }
 
-  const approvalDeadlineUtc = networkTimestampToIso(facade, aggregate.deadline);
   const saved: SavedSubmission = {
     format: 'symqsl-submission-v1',
     network,
@@ -1724,8 +1732,10 @@ async function main(): Promise<void> {
           "passes get's checks of its signatures and message (needs a server from 0.2.0). An approved card\n" +
           'that fails them is shown with a WARNING, and `get` exits with code 1.\n' +
           '\n`create` and `claim` first check the account can pay (as the server reports its balance).\n' +
-          'On mainnet, `create` with a key from the environment asks you to confirm the signing account, or\n' +
-          'needs --expect-account <that address> where there is no terminal to ask on.\n' +
+          'On mainnet, `create` shows the whole card (accounts, server, cost, QSO) and asks before sending it;\n' +
+          'no option skips the question. Where standard input is not a terminal, the card is shown and SENT\n' +
+          'without a question; a key from the environment then needs --expect-account <its address>.\n' +
+          '`resubmit` never asks: it sends the saved card as it is, so check its --server.\n' +
           '\n`create` refuses to submit if the server-supplied parameters would exceed its spending limits\n' +
           '(defaults: 1 XYM total fees, 10 XYM hash lock, lock duration 1440-5760 blocks); relax them with\n' +
           'the --max-*/--min-* flags only for a server you trust. On mainnet, relaxing them needs a terminal,\n' +

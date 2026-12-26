@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | Requirements specification (also serves as a functional overview for third parties) |
-| Translated from | [`requirements.md`](requirements.md) version 0.14.0 (2026-11-25) |
+| Translated from | [`requirements.md`](requirements.md) version 0.14.1 (2026-12-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`requirements.md`](requirements.md), which is the source of truth. If the two disagree, the Japanese original wins. Links point to the English version of a document where one exists ([external design](../external-design/external-design.en.md)); other links point to Japanese documents.
@@ -97,7 +97,7 @@ A requirement from the decision of 2026-11-25 ([design study](../architecture/de
 - Operation from generative AI is limited to testnet.
 - The client's own code makes every verification judgment (whether a card can be approved, strict decoding, the network match, the attestation judgment); generative AI only receives the results. The results keep apart what the client verified cryptographically, what the client checked only for consistency of the server's report, what the server reported and what the issuer wrote.
 - Generative AI must not be able to choose the private key, the server or the network. The mode must not start if an environment variable that may hold a private key (judged by its name) is set, and only allowlisted environment variables may reach the MCP dependencies.
-- The final decision to approve is made by the user at the confirmation prompt of the CLI's `approve` (an AI's decision is never taken as the user's consent). Drafting cards (the second stage) will be offered only after the CLI's `create` has a prompt that shows the content before signing (it has none today).
+- The final decision to approve is made by the user at the confirmation prompt of the CLI's `approve` (an AI's decision is never taken as the user's consent). Drafting cards (the second stage) will be offered only after the CLI's `create` has a prompt that shows the content before signing (`create` at a terminal on mainnet now shows it before saving and sending the card, which is signed in memory before that, TODO-107; on testnet it has none).
 
 ## 4. Non-functional requirements
 
@@ -131,3 +131,4 @@ A requirement from the decision of 2026-11-25 ([design study](../architecture/de
 |---|---|---|
 | 2026-11-22 | `requirements.md` 0.13.1 | First English translation (TODO-044). The Japanese change history (§7 of the original) is not translated |
 | 2026-11-25 | `requirements.md` 0.14.0 | Added operation from generative AI (FR-8, TODO-066), with the matching changes to NFR-4 and §6 |
+| 2026-12-26 | `requirements.md` 0.14.1 | Followed 0.14.1 (FR-8: `create` at a terminal on mainnet now has the prompt that shows the content. TODO-107) |

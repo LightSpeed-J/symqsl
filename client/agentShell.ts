@@ -31,9 +31,10 @@ export function isAgentShell(env: Readonly<Record<string, string | undefined>>):
  * Why this run may not sign, or `undefined` if it may. A run at a terminal is allowed even in an
  * assistant's shell, so that people can keep working together with one (user decision, 2026-12-26).
  * Known and accepted (risk R13): a tool that gives its commands a pseudo-terminal gets past this,
- * and `create` may then sign without a question. Only loosening the spending limits is refused there
- * too (`loosenedLimitsError`), so the loss stays within the default
- * limits for the tools listed above (one not listed could loosen them and answer the question). A real solution is TODO-104.
+ * and can type the answer to `create`'s question itself. Only loosening the spending limits is
+ * refused there too (`loosenedLimitsError`), so the loss stays within the default limits for the
+ * tools listed above (one not listed could loosen them and answer the question). A real solution is
+ * TODO-104.
  */
 export function agentSigningError(input: {
   network: SymbolNetwork;

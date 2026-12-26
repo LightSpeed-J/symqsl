@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document type | External design (also serves as the software interface specification) |
-| Translated from | [`external-design.md`](external-design.md) version 0.25.1 (2026-12-26) |
+| Translated from | [`external-design.md`](external-design.md) version 0.26.0 (2026-12-26) |
 | Target system | symqsl |
 
 > This is a translation of the Japanese original [`external-design.md`](external-design.md), which is the source of truth. If the two disagree, the Japanese original wins. Links to other project documents point to Japanese documents. Field names, paths and environment variable names are reproduced exactly as in the API; error-message examples are illustrative.
@@ -157,7 +157,9 @@ The CLI client does not trust this response unconditionally (to guard against a 
 - `network` does not match the network the user chose (`--network` or the `SYMQSL_NETWORK` environment variable; default `testnet`). A server without `network` is refused for either network, never taken as `testnet` (TODO-064 (7)). Because mainnet uses XYM with real value, the network is never inferred from the server's response; only the user's explicit choice decides it. `approve`, `pending`, `get`, `resubmit`, `claim`, `lookup`, `register`, `outbox` and `attest` (`create`, `cosign`, `revoke`, `check`) check this too.
 - The encoded message of the QSL card data exceeds the smaller of `maxMessageSize` and 1024 (`maxMessageSize` is used only to tighten the limit). An over-limit message is rejected by the node after the hash lock confirms, and the locked XYM is forfeited (TODO-037).
 
-On mainnet, these limits can be made looser than the defaults only at an interactive terminal; without one, or in a shell the CLI recognizes as an AI assistant's (even at a terminal), it exits without asking the server anything. At any other terminal, `create` shows the fees, the hash lock amount, its duration and the approval deadline, and needs an interactive yes (TODO-067).
+On mainnet, these limits can be made looser than the defaults only at an interactive terminal; without one, or in a shell the CLI recognizes as an AI assistant's (even at a terminal), it exits without asking the server anything. At any other terminal, `create` says in the question described next that they were loosened (TODO-067).
+
+On mainnet, `create` run at a terminal shows the signing account, the recipient, the server, the fees, the hash lock amount, its duration, the approval deadline and the QSO right before it saves and sends the card, whether or not limits were loosened, and needs an interactive yes. No option skips it. Where standard input is not a terminal, it shows them and sends the card without a question. `resubmit` sends the saved card as it is and does not ask (TODO-107).
 
 These checks only prevent fees, the hash lock amount, or its duration from being set too high or too low. They cannot prevent a malicious server from never announcing the aggregate after the hash lock confirms. In that case the hash lock expires and the locked XYM is forfeited (at most the hash lock amount limit per `create`).
 
@@ -861,3 +863,4 @@ Does what the CLI's `lookup` and `attest check` do (calls §3.2, §3.11 and §3.
 | 2026-12-25 | `external-design.md` 0.24.0 | Followed 0.24.0 (§3.5: `issuerSignature`, `approverSignature`, `maxFee` and `deadline`, and how a reader checks the card with them. §6.2, §6.4: `get_qsl_card`'s `verifiedByClient` and verdict lines to match. TODO-072) |
 | 2026-12-26 | `external-design.md` 0.25.0 | Followed 0.25.0 (`create --to-callsign` asks before an explicit key replaces a recorded one, before the first use of an attested key on mainnet, and before recording a first explicit key on mainnet (without a terminal it is sent but not recorded); on mainnet the limits can be loosened only at an interactive terminal, and not in a recognized AI assistant's shell. TODO-067) |
 | 2026-12-26 | `external-design.md` 0.25.1 | Followed 0.25.1 (`create` refuses a QSO time more than 5 minutes ahead of the local clock. TODO-073) |
+| 2026-12-26 | `external-design.md` 0.26.0 | Followed 0.26.0 (§3.2: on mainnet, `create` at a terminal always shows the whole card and asks before sending it. TODO-107) |

@@ -8,6 +8,10 @@ The repository (server, CLI and web page) and the standalone CLI package (`packa
 
 ## [Unreleased]
 
+### Security
+
+- **CLI:** on mainnet, `create` at a terminal always shows both accounts, the server, the cost, the approval deadline and the QSO, and asks before it saves and sends the card; no option skips the question. Before, a card addressed with `--recipient-public-key` alone, with a key typed at the prompt, was sent without a question, so a pasted command line could choose the recipient unseen. This one question replaces the separate ones about the signing account and about loosened limits. **A script you start from a terminal now stops at it**; where standard input is not a terminal (cron, CI, a pipe or a redirection) `create` still sends the card without a question, after showing it. `resubmit` does not ask either. Testnet is unchanged.
+
 ## [0.3.0] - 2026-12-26
 
 Some scripts need changes: **read the whole Security section before you update a script or an unattended job**; the changes that stop one are in bold. The API between the CLI and the server has not changed, so the CLI and the server can be updated separately from 0.2.0.
